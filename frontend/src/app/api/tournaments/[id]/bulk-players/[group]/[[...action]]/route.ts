@@ -10,14 +10,16 @@ async function forward(request: NextRequest, context: Context) {
   const tab = parseChampionSlot(group);
   if (tournament == null || tab == null) return new Response(null, { status: 422 });
   const analyze = action.length === 1 && action[0] === "analyze";
-  if (action.length && !analyze) return new Response(null, { status: 404 });
-  if (analyze ? request.method !== "POST" : request.method !== "GET" && request.method !== "PUT") {
+  const nameOnly = action.length === 1 && action[0] === "ocr-name";
+  const runsOcr = analyze || nameOnly;
+  if (action.length && !runsOcr) return new Response(null, { status: 404 });
+  if (runsOcr ? request.method !== "POST" : request.method !== "GET" && request.method !== "PUT") {
     return new Response(null, { status: 405 });
   }
   const language = request.nextUrl.searchParams.get("language") ?? "jpn+eng";
-  const suffix = analyze ? "/analyze?language=" + encodeURIComponent(language) : "";
+  const suffix = runsOcr ? "/" + action[0] + "?language=" + encodeURIComponent(language) : "";
   const result = await proxyBackend(request, "/api/tournaments/" + tournament + "/bulk-players/" + tab + suffix,
-    analyze ? 10 * 1024 * 1024 : 3 * 1024 * 1024);
+    (analyze ? 10 : nameOnly ? 1 : 3) * 1024 * 1024);
   result.headers.set("Cache-Control", "private, no-store");
   return result;
 }

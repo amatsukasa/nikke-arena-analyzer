@@ -14,8 +14,12 @@ import numpy as np
 from PIL import Image, UnidentifiedImageError
 import pytesseract
 
+from services.bracket_crop import refine_card
+
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 12_000_000
+MAX_NAME_BYTES = 1024 * 1024
+MAX_NAME_PIXELS = 140_000
 OCR_LANGUAGES = ("jpn+eng", "jpn", "eng", "chi_sim", "chi_tra", "kor", "fra")
 OCR_BUDGET = 13.0
 OCR_PER_LINE_TIMEOUT = 0.8
@@ -30,19 +34,20 @@ class BracketImageTooLarge(BracketImageError):
     pass
 
 
-def load_screenshot(raw, mime):
-    if len(raw) > MAX_IMAGE_BYTES:
+def load_screenshot(raw, mime, *, name_only=False):
+    if len(raw) > (MAX_NAME_BYTES if name_only else MAX_IMAGE_BYTES):
         raise BracketImageTooLarge()
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(BytesIO(raw)) as image:
                 width, height = image.size
-                if max(width, height) > 6000 or width * height > MAX_PIXELS:
+                if (max(width, height) > (1600 if name_only else 6000)
+                    or width * height > (MAX_NAME_PIXELS if name_only else MAX_PIXELS)):
                     raise BracketImageTooLarge()
                 if ({"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}.get(image.format) != mime
                     or getattr(image, "n_frames", 1) != 1
-                    or min(width, height) < 400
+                    or min(width, height) < (6 if name_only else 400)
                     or image.getexif().get(274, 1) not in (0, 1)):
                     raise BracketImageError()
                 return np.asarray(image.convert("RGB"))
@@ -106,8 +111,8 @@ def geometry(rgb):
     return unit, left, best[1] * height / small_height, light_board
 
 
-def outer_regions(rgb):
-    fit = geometry(rgb)
+def outer_regions(rgb, *, fit=None):
+    fit = fit if fit is not None else geometry(rgb)
     if fit is None:
         raise BracketImageError()
     unit, left, rows, light_board = fit
@@ -126,30 +131,63 @@ def outer_regions(rgb):
         yield position, "right" if right else "left", row + 1, tuple(map(round, icon)), tuple(map(round, name))
 
 
+def refined_regions(rgb):
+    fit = geometry(rgb)
+    if fit is None:
+        raise BracketImageError()
+    return [refine_card(rgb, *slot, fit[3]) for slot in outer_regions(rgb, fit=fit)]
+
+
 def crop(rgb, box):
     x1, y1, x2, y2 = box
     return rgb[y1:y2, x1:x2]
 
 
-def ocr_input(rgb, variant):
+def ocr_input(rgb, variant, *, scale=3, interpolation=cv2.INTER_CUBIC):
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    gray = cv2.resize(gray, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=interpolation)
     if variant != "plain":
         gray = cv2.bitwise_not(gray)
     if variant == "threshold":
         _, gray = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+    elif variant == "adaptive":
+        gray = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 11)
+    elif variant == "contrast":
+        gray = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(4, 2)).apply(gray)
     return cv2.copyMakeBorder(gray, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
 
 
-def recognized_text(image, language, timeout):
+def _east_asian_letter(char):
+    name = unicodedata.name(char, "")
+    return name.startswith(("CJK ", "HIRAGANA ", "KATAKANA ", "HANGUL "))
+
+
+def join_recognized_words(pieces, spatial_join):
+    words = []
+    previous = None
+    for current in pieces:
+        word, _confidence, left, _width, height = current
+        if previous is not None:
+            prior_word, _, prior_left, prior_width, prior_height = previous
+            gap = left - (prior_left + prior_width)
+            adjacent = (spatial_join and _east_asian_letter(prior_word[-1]) and _east_asian_letter(word[0])
+                        and gap <= .48 * min(height, prior_height))
+            if not adjacent:
+                words.append(" ")
+        words.append(word)
+        previous = current
+    return "".join(words)
+
+
+def recognized_text(image, language, timeout, *, psm=7, dictionary=False, spatial_join=False):
     # Pipe private crops to Tesseract so even a hard stop leaves no image file.
     ok, encoded = cv2.imencode(".png", image)
     if not ok:
         return "", 0
     try:
         result = subprocess.run(
-            [pytesseract.pytesseract.tesseract_cmd, "stdin", "stdout", "-l", language, "--psm", "7",
-             "-c", "load_system_dawg=0", "-c", "load_freq_dawg=0", "tsv"],
+            [pytesseract.pytesseract.tesseract_cmd, "stdin", "stdout", "-l", language, "--psm", str(psm),
+             *([] if dictionary else ["-c", "load_system_dawg=0", "-c", "load_freq_dawg=0"]), "-c", "tessedit_create_tsv=1"],
             input=encoded.tobytes(), capture_output=True, check=True, timeout=timeout,
             env={**os.environ, "OMP_THREAD_LIMIT": "1"},
         )
@@ -158,13 +196,17 @@ def recognized_text(image, language, timeout):
     except (OSError, subprocess.CalledProcessError):
         raise OSError("OCR language or executable unavailable") from None
     entries = csv.DictReader(StringIO(result.stdout.decode("utf-8", errors="replace")), delimiter="\t", quoting=csv.QUOTE_NONE)
-    pieces = [(row["text"].strip(), float(row["conf"])) for row in entries if row.get("text") and row.get("conf")]
-    pieces = [(word, confidence) for word, confidence in pieces if word and confidence >= 0]
+    pieces = []
+    for row in entries:
+        word = (row.get("text") or "").strip()
+        if word and row.get("conf") and float(row["conf"]) >= 0:
+            pieces.append((word, float(row["conf"]), int(row["left"]), int(row["width"]), int(row["height"])))
     if not pieces:
         return "", 0
-    text = " ".join(word for word, _ in pieces)
+    text = join_recognized_words(pieces, spatial_join)
     text = "".join(c for c in text if not unicodedata.category(c).startswith("C")).strip()
-    return text[:50], round(sum(len(word) * conf for word, conf in pieces) / sum(len(word) for word, _ in pieces))
+    confidence = sum(len(word) * conf for word, conf, *_ in pieces) / sum(len(word) for word, *_ in pieces)
+    return text[:50], round(confidence)
 
 
 def read_name(name, language, variant, deadline):
@@ -190,28 +232,62 @@ def read_name(name, language, variant, deadline):
     return text, confidence, timed_out
 
 
+def name_candidates(name, language, deadline, profiles):
+    candidates = {}
+    timeouts = 0
+    unavailable = False
+    for variant, psm in profiles:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            timeouts += 1
+            break
+        try:
+            candidate, _ = recognized_text(
+                ocr_input(name, variant), language, min(1.25, remaining), psm=psm, spatial_join=True,
+            )
+        except RuntimeError:
+            timeouts += 1
+            continue
+        except OSError:
+            unavailable = True
+            break
+        if candidate:
+            candidates.setdefault(candidate, []).append(f"{language} · PSM {psm} · {variant}")
+    return {
+        "candidates": [{"text": value, "sources": sources} for value, sources in candidates.items()],
+        "reason": ("language_unavailable" if unavailable else "review" if candidates else
+                   "timeout" if timeouts else "unread"),
+        "timeouts": timeouts,
+    }
+
+
+DEFAULT_PROFILES = (("contrast", 7), ("adaptive", 13))
+
+
+def analyze_name_crop(raw, mime, language):
+    name = load_screenshot(raw, mime, name_only=True)
+    return name_candidates(name, language, time.monotonic() + 5, (*DEFAULT_PROFILES, ("inverted", 8)))
+
+
 def analyze_bracket(raw, mime, language, *, variant="auto"):
     rgb = load_screenshot(raw, mime)
-    regions = list(outer_regions(rgb))
+    regions = refined_regions(rgb)
     deadline = time.monotonic() + OCR_BUDGET
     rows = []
     engine_error = False
-    for position, side, row, icon_box, name_box in regions:
-        name = crop(rgb, name_box)
-        text, confidence = "", 0
-        if engine_error:
-            reason = "language_unavailable"
-        else:
-            try:
-                text, confidence, timed_out = read_name(name, language, variant, deadline)
-                if not text:
-                    reason = "timeout" if timed_out else "unread"
-                else:
-                    reason = "low_confidence" if confidence < MIN_OCR_CONFIDENCE else "review"
-            except OSError:
-                engine_error = True
-                reason = "language_unavailable"
-        rows.append({"position": position, "side": side, "row": row, "icon_box": icon_box, "name_box": name_box,
-                     "icon": png_payload(crop(rgb, icon_box)), "name_image": png_payload(name),
-                     "text": text, "confidence": confidence, "reason": reason})
+    profiles = DEFAULT_PROFILES if variant == "auto" else ((variant, 7),)
+    for index, region in enumerate(regions):
+        name = crop(rgb, region.name)
+        # Give each of the eight slots an OCR opportunity before exhausting
+        # the shared request budget. Per-name correction has its own budget.
+        slot_deadline = time.monotonic() + max(0, deadline - time.monotonic()) / (len(regions) - index)
+        result = ({"candidates": [], "reason": "language_unavailable", "timeouts": 0}
+                  if engine_error else name_candidates(name, language, slot_deadline, profiles))
+        engine_error = result["reason"] == "language_unavailable"
+        rows.append({
+            **result, "position": region.position, "side": region.side, "row": region.row,
+            "icon_box": region.icon, "name_box": region.name, "card_box": region.card,
+            "icon_detected": region.icon_detected, "name_detected": region.name_detected,
+            "icon": png_payload(crop(rgb, region.icon)), "name_image": png_payload(name),
+        })
     return {"width": rgb.shape[1], "height": rgb.shape[0], "slots": rows}

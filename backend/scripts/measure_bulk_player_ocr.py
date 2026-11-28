@@ -34,14 +34,15 @@ def main():
             continue
         elapsed = monotonic() - start
         slots = data["slots"]
-        unread = sum(not slot["text"] for slot in slots)
-        low_confidence = sum(slot["reason"] == "low_confidence" for slot in slots)
+        candidate_sets = [[item["text"] for item in slot["candidates"]] for slot in slots]
+        unread = sum(not options for options in candidate_sets)
+        timeouts = sum(slot["timeouts"] for slot in slots)
         expected = reference.get(path.name)
-        metrics = f"candidate={len(slots) - unread} unread={unread} low_confidence={low_confidence}"
+        metrics = f"candidate={len(slots) - unread} unread={unread} timeouts={timeouts}"
         if isinstance(expected, list) and len(expected) == len(slots) and all(isinstance(name, str) for name in expected):
-            exact = sum(bool(slot["text"]) and canonical_name(slot["text"]) == canonical_name(name)
-                        for slot, name in zip(slots, expected))
-            metrics += f" exact={exact} wrong={len(slots) - unread - exact}"
+            exact = sum(any(canonical_name(text) == canonical_name(name) for text in options)
+                        for options, name in zip(candidate_sets, expected))
+            metrics += f" exact_in_candidates={exact} wrong={len(slots) - unread - exact}"
         rows = [slots[index]["icon_box"][1] for index in (0, 1, 4, 5)]
         print(f"{path.name}: {data['width']}x{data['height']} slots={len(slots)} y={rows} {metrics} seconds={elapsed:.2f}",
               flush=True)

@@ -212,7 +212,8 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 from services.image_processor import process_images, write_lossless_png
 from services.bracket_image import (
-    analyze_bracket, BracketImageError, BracketImageTooLarge, MAX_IMAGE_BYTES, OCR_LANGUAGES,
+    analyze_bracket, analyze_name_crop, BracketImageError, BracketImageTooLarge,
+    MAX_IMAGE_BYTES, MAX_NAME_BYTES, OCR_LANGUAGES,
 )
 from services import bulk_players
 from services.analysis_execution import AnalysisBusyError, AnalysisReservation, reserve_analysis_slot, run_cpu_analysis, shutdown_analysis_executor
@@ -7021,6 +7022,32 @@ async def analyze_bulk_player_image(
         raise HTTPException(500, "トーナメント画像を解析できませんでした。") from None
     for slot in result["slots"]:
         slot["suggested_number"] = positions[slot["position"]]
+    return bulk_player_response(result)
+
+
+@app.post("/api/tournaments/{tournament_id}/bulk-players/{group}/ocr-name")
+async def analyze_bulk_player_name(
+    tournament_id: int, group: int, request: Request, language: str = "jpn+eng",
+    db: Session = Depends(get_db), actor: models.AppUser = Depends(auth_module.get_current_user),
+    capacity: AnalysisReservation = Depends(require_analysis_capacity),
+):
+    bulk_player_tournament(tournament_id, group, db, actor)
+    if language not in OCR_LANGUAGES:
+        raise HTTPException(422, "OCR言語を確認してください。")
+    if request.headers.get("content-type") != "image/png":
+        raise HTTPException(422, "名前の切り出しはPNGを指定してください。")
+    raw = await bulk_players.bounded_body(request, MAX_NAME_BYTES)
+    try:
+        result = await run_cpu_analysis(
+            analyze_name_crop, raw, "image/png", language,
+            reservation=request_analysis_reservation(capacity),
+        )
+    except BracketImageTooLarge:
+        raise HTTPException(413, "名前の切り出しが容量または画素数の上限を超えています。") from None
+    except BracketImageError:
+        raise HTTPException(422, "名前の切り出しを確認してください。") from None
+    except Exception:
+        raise HTTPException(500, "名前を読み取れませんでした。") from None
     return bulk_player_response(result)
 
 
