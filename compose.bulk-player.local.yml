@@ -1,0 +1,48 @@
+name: nikke-bulk-player-local
+
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: bulk_local
+      POSTGRES_PASSWORD: bulk-local-password
+      POSTGRES_DB: nikke_bulk_player_local
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bulk_local -d nikke_bulk_player_local"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  backend:
+    build: ./backend
+    image: nikke-bulk-player-local-backend
+    environment:
+      DATABASE_URL: postgresql://bulk_local:bulk-local-password@db:5432/nikke_bulk_player_local
+      SECRET_KEY: bulk-player-test-local-no-production
+      FIRST_ADMIN_EMAIL: bulk-admin@example.test
+      FIRST_ADMIN_PASSWORD: bulk-local-admin
+      CORS_ORIGINS: http://localhost:3017
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /source
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/source:ro
+      - icons:/app/uploads
+    ports:
+      - "127.0.0.1:8017:8000"
+    command: sh -c "python /source/scripts/run_migrations.py && python /source/scripts/seed_bulk_player_local.py && uvicorn --app-dir /source main:app --host 0.0.0.0 --port 8000"
+
+volumes:
+  database:
+  icons:
+
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.117.32.0/24

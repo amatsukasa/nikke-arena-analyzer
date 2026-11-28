@@ -211,6 +211,10 @@ def _finalize_char_position_stats(char):
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 from services.image_processor import process_images, write_lossless_png
+from services.bracket_image import (
+    analyze_bracket, BracketImageError, BracketImageTooLarge, MAX_IMAGE_BYTES, OCR_LANGUAGES,
+)
+from services import bulk_players
 from services.analysis_execution import AnalysisBusyError, AnalysisReservation, reserve_analysis_slot, run_cpu_analysis, shutdown_analysis_executor
 
 
@@ -435,6 +439,7 @@ def run_stale_upload_cleanup():
                 models.Player.icon_url.isnot(None)
             ).all()
         }
+        bulk_players.sweep_unused_icons(PLAYER_ICONS_DIR, db, max_age_hours=stale_age_hours_from_env())
         cleanup_stale_uploads(
             referenced_icons,
             max_age_hours=stale_age_hours_from_env(),
@@ -2101,8 +2106,8 @@ def update_tournament_publication(
         tournament = require_locked_champion_tournament_manager(
             tournament_id, db, current_user
         )
-    elif not tournament.deck_registration_phases:
-        # Check readiness only after any in-progress legacy deck save has committed.
+    else:
+        # Publish against the same roster that a concurrent registration commits.
         tournament = require_legacy_registration_path(tournament_id, db, current_user)
     publish = body.get("published") is True
     readiness = get_publication_readiness(tournament, db)
@@ -3930,7 +3935,7 @@ def _get_player_details_by_player(tournament_id: int, player: models.Player | No
 
 
 
-def validated_player_icon_reference(url, tournament_id, db):
+def validated_player_icon_reference(url, tournament_id, db, *, player_id=None):
     if not url:
         return None
     if os.environ.get("PLAYER_ICON_WRITES_PAUSED") == "1":
@@ -3946,6 +3951,11 @@ def validated_player_icon_reference(url, tournament_id, db):
         if not _is_within(path, PLAYER_ICONS_DIR.resolve()) or not path.is_file():
             raise HTTPException(status_code=422, detail="Player icon file does not exist")
         return chosen
+    if normalized.startswith(f"/api/uploads/player_icons/tournament_{tournament_id}/") and bulk_players.ICON_NAME.fullmatch(Path(normalized).name):
+        player = db.get(models.Player, player_id) if player_id is not None else None
+        if player is not None and player.tournament_id == tournament_id and player.icon_url == normalized:
+            return normalized
+        raise HTTPException(status_code=422, detail="Invalid player icon reference")
     if normalized.startswith("/api/uploads/cropped/") and _private_upload_tournament_id(normalized.removeprefix("/api/uploads/"), db) == tournament_id:
         return normalized
     raise HTTPException(status_code=422, detail="Invalid player icon reference")
@@ -4046,8 +4056,10 @@ async def save_teams(
         teams = data.get("teams", [])
 
         with icon_mutation_lock(PLAYER_ICONS_DIR):
-            icon_url = validated_player_icon_reference(data.get("player_icon_url"), tournament_id, db)
             player = get_seed_player(tournament, seed_number, db)
+            icon_url = validated_player_icon_reference(
+                data.get("player_icon_url"), tournament_id, db, player_id=player.id if player else None
+            )
             previous_icon_url = player.icon_url if player else None
             if player is None:
                 player = create_seed_player(tournament, seed_number, db, icon_url=icon_url)
@@ -6958,3 +6970,102 @@ def update_private_player_name(
     response.headers["Cache-Control"] = "private, no-store"
     return {"id": player.id, "seed_number": player.seed_number, "champion_slot": player.champion_slot,
             "private_name": player.private_name, "created": created}
+
+
+def bulk_player_tournament(tournament_id, group, db, actor):
+    tournament = require_tournament_manager(tournament_id, db, actor)
+    require_unpublished_champion_edit(tournament)
+    bulk_players.positions(tournament, group)
+    return tournament
+
+
+def bulk_player_response(payload):
+    return JSONResponse(payload, headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/tournaments/{tournament_id}/bulk-players/{group}")
+def get_bulk_player_targets(
+    tournament_id: int, group: int, db: Session = Depends(get_db),
+    actor: models.AppUser = Depends(auth_module.get_current_user),
+):
+    tournament = bulk_player_tournament(tournament_id, group, db, actor)
+    return bulk_player_response(bulk_players.target_payload(
+        tournament, group, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR,
+    ))
+
+
+@app.post("/api/tournaments/{tournament_id}/bulk-players/{group}/analyze")
+async def analyze_bulk_player_image(
+    tournament_id: int, group: int, request: Request, language: str = "jpn+eng",
+    db: Session = Depends(get_db), actor: models.AppUser = Depends(auth_module.get_current_user),
+    capacity: AnalysisReservation = Depends(require_analysis_capacity),
+):
+    tournament = bulk_player_tournament(tournament_id, group, db, actor)
+    if language not in OCR_LANGUAGES:
+        raise HTTPException(422, "OCR言語を確認してください。")
+    mime = request.headers.get("content-type", "")
+    if mime not in {"image/png", "image/jpeg", "image/webp"}:
+        raise HTTPException(422, "PNG・JPEG・WebPの画像を指定してください。")
+    _, positions = bulk_players.positions(tournament, group)
+    raw = await bulk_players.bounded_body(request, MAX_IMAGE_BYTES)
+    try:
+        result = await run_cpu_analysis(
+            analyze_bracket, raw, mime, language,
+            reservation=request_analysis_reservation(capacity),
+        )
+    except BracketImageTooLarge:
+        raise HTTPException(413, "画像の容量または解像度の上限を超えています。") from None
+    except BracketImageError:
+        raise HTTPException(422, "初戦の8枠が確認できません。トーナメントの全体画像を選択してください。") from None
+    except Exception:
+        raise HTTPException(500, "トーナメント画像を解析できませんでした。") from None
+    for slot in result["slots"]:
+        slot["suggested_number"] = positions[slot["position"]]
+    return bulk_player_response(result)
+
+
+def bulk_player_public_name(field, number):
+    if field == "seed_number":
+        return automatic_player_name(number)
+    return automatic_champion_player_name(number, None)
+
+
+def persist_bulk_players(tournament_id, group, rows, icons, db, actor):
+    tournament = require_legacy_registration_path(tournament_id, db, actor)
+    if actor.role != "admin" and tournament.created_by != actor.id:
+        raise HTTPException(403, "Tournament manager required")
+    require_unpublished_champion_edit(tournament)
+    result = bulk_players.save_reviewed_roster(
+        tournament, group, rows, icons, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR,
+        bulk_player_public_name,
+    )
+    invalidate_dashboard_cache_safely(tournament_id)
+    return result
+
+
+@app.put("/api/tournaments/{tournament_id}/bulk-players/{group}")
+async def put_bulk_players(
+    tournament_id: int, group: int, request: Request, db: Session = Depends(get_db),
+    actor: models.AppUser = Depends(auth_module.get_current_user),
+):
+    bulk_player_tournament(tournament_id, group, db, actor)
+    rows = bulk_players.parse_reviewed_roster(await bulk_players.bounded_body(request, bulk_players.SAVE_BYTES))
+    icons = {}
+    if any(row.icon is not None for row in rows.values()):
+        try:
+            icons = await run_cpu_analysis(bulk_players.encode_icons, rows)
+        except AnalysisBusyError:
+            raise HTTPException(429, "画像処理が混み合っています。数秒後にお試しください。",
+                                headers={"Retry-After": "5"}) from None
+    try:
+        result = await run_in_threadpool(persist_bulk_players, tournament_id, group, rows, icons, db, actor)
+    except IntegrityError:
+        raise HTTPException(409, "枠の登録が競合しました。最新の状態を確認してください。") from None
+    except HTTPException:
+        raise
+    except OSError:
+        raise HTTPException(503, "画像を保存できませんでした。時間をおいて再試行してください。") from None
+    except Exception:
+        # Driver exceptions can include bound parameters with private names.
+        raise HTTPException(503, "指揮官を保存できませんでした。時間をおいて再試行してください。") from None
+    return bulk_player_response(result)

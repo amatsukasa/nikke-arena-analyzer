@@ -20,6 +20,8 @@ interface Props {
   iconUrl?: string | null;
   disabled?: boolean;
   busy?: boolean;
+  suggestedFile?: File | null;
+  confirmLabel?: string;
   onUpload: (file: File) => Promise<void>;
   onDelete?: () => Promise<void>;
   onSkip?: () => void;
@@ -27,7 +29,7 @@ interface Props {
   onCropSettingsChange: (settings: PlayerIconCropSettings) => void;
 }
 
-export default function PlayerIconEditor({ iconUrl, disabled, busy, onUpload, onDelete, onSkip, cropSettings, onCropSettingsChange }: Props) {
+export default function PlayerIconEditor({ iconUrl, disabled, busy, suggestedFile, confirmLabel, onUpload, onDelete, onSkip, cropSettings, onCropSettingsChange }: Props) {
   const [source, setSource] = useState<string | null>(null);
   const [area, setArea] = useState<Area | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -41,7 +43,7 @@ export default function PlayerIconEditor({ iconUrl, disabled, busy, onUpload, on
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !processing && !busy) cancel();
+      if (event.key === "Escape" && !processing && !busy) { event.preventDefault(); cancel(); }
       if (event.key === "Tab" && dialogRef.current) {
         const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])'));
         if (!focusable.length) return;
@@ -81,7 +83,7 @@ export default function PlayerIconEditor({ iconUrl, disabled, busy, onUpload, on
     <h3 className="mb-3 font-bold text-white">Player画像（任意）</h3>
     <div className="flex flex-wrap items-center gap-3">
       {iconUrl ? <img src={iconUrl} alt="現在のPlayer画像" className="h-20 w-20 rounded-full border-2 border-blue-500/40 object-cover" /> : <div className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-800 text-slate-500">未登録</div>}
-      {!disabled && <><label ref={chooserRef} tabIndex={0} className="cursor-pointer rounded-xl bg-slate-800 px-4 py-3 font-bold text-slate-200 hover:bg-slate-700"><ImagePlus className="mr-2 inline" size={18} />画像を選択<input className="hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { choose(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>{iconUrl && onDelete && <button type="button" disabled={busy||processing} onClick={() => void onDelete()} className="rounded-xl bg-red-950 px-4 py-3 font-bold text-red-300"><Trash2 className="mr-2 inline" size={18} />削除</button>}{onSkip&&<button type="button" onClick={onSkip} className="rounded-xl border border-slate-700 px-4 py-3 font-bold text-slate-300">次へ（編成登録）</button>}</>}
+      {!disabled && <>{suggestedFile && <button type="button" disabled={busy} className="rounded-xl bg-slate-800 px-4 py-3 font-bold" onClick={() => choose(suggestedFile)}>元画像から再切り出し</button>}<label ref={chooserRef} tabIndex={0} className="cursor-pointer rounded-xl bg-slate-800 px-4 py-3 font-bold text-slate-200 hover:bg-slate-700"><ImagePlus className="mr-2 inline" size={18} />画像を選択<input className="hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { choose(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>{iconUrl && onDelete && <button type="button" disabled={busy||processing} onClick={() => void onDelete()} className="rounded-xl bg-red-950 px-4 py-3 font-bold text-red-300"><Trash2 className="mr-2 inline" size={18} />削除</button>}{onSkip&&<button type="button" onClick={onSkip} className="rounded-xl border border-slate-700 px-4 py-3 font-bold text-slate-300">次へ（編成登録）</button>}</>}
     </div>
     {source && createPortal(
       <div
@@ -139,13 +141,13 @@ export default function PlayerIconEditor({ iconUrl, disabled, busy, onUpload, on
                 キャンセル
               </button>
               <button onClick={() => void confirm()} disabled={processing || busy || !area} className="flex-1 rounded-xl bg-blue-600 py-3 font-bold text-white disabled:opacity-50">
-                <Check className="mr-2 inline" size={18} />{processing || busy ? "処理中..." : "決定してアップロード"}
+                <Check className="mr-2 inline" size={18} />{processing || busy ? "処理中..." : (confirmLabel ?? "決定してアップロード")}
               </button>
             </div>
           </div>
         </div>
       </div>,
-      document.body,
+      chooserRef.current?.closest("dialog") ?? document.body,
     )}
   </section>;
 }
