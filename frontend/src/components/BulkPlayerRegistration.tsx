@@ -33,6 +33,38 @@ async function body<T>(response: Response): Promise<T> {
   throw new Error(typeof data.detail === "string" ? data.detail : "処理に失敗しました。");
 }
 
+async function cropNamePreviews(file: File, analysis: Analysis) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) return [];
+    const { width, height } = analysis;
+    // Portrait-mode and landscape-mode brackets use the same narrow bracket panel.
+    const panelWidth = Math.min(width, height * .56);
+    return analysis.slots.map(slot => {
+      const [left, top, right, bottom] = slot.icon_box;
+      const centerY = (top + bottom) / 2;
+      const iconOnLeft = slot.side === "left";
+      const edge = iconOnLeft ? right : left;
+      const overlap = panelWidth * (slot.icon_detected ? .018 : .03);
+      const length = panelWidth * .21;
+      const halfHeight = panelWidth * .052;
+      const x1 = Math.max(0, Math.floor(iconOnLeft ? edge - overlap : edge - length));
+      const x2 = Math.min(width, Math.ceil(iconOnLeft ? edge + length : edge + overlap));
+      const y1 = Math.max(0, Math.floor(centerY - halfHeight));
+      const y2 = Math.min(height, Math.ceil(centerY + halfHeight));
+      canvas.width = x2 - x1;
+      canvas.height = y2 - y1;
+      if (canvas.width < 1 || canvas.height < 1) return "";
+      context.drawImage(bitmap, x1, y1, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png");
+    });
+  } finally {
+    bitmap.close();
+  }
+}
+
 async function iconForSave(file: File) {
   const bitmap = await createImageBitmap(file);
   try {
@@ -62,7 +94,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
 }) {
   const base = "/api/tournaments/" + tournamentId + "/bulk-players/" + group;
   const [targets, setTargets] = useState<Target[]>([]);
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [analysis, setAnalysis] = useState<(Analysis & { namePreviews: string[] }) | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewImage, setPreviewImage] = useState<{ file: File; url: string } | null>(null);
   const preview = previewImage?.file === file ? previewImage.url : "";
@@ -114,7 +146,9 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
       const result = await body<Analysis>(await fetch(base + "/analyze", {
         method: "POST", headers: { "Content-Type": file.type }, body: file, signal: controller.signal,
       }));
-      setAnalysis(result);
+      const namePreviews = await cropNamePreviews(file, result).catch(() => []);
+      if (controller.signal.aborted) return;
+      setAnalysis({ ...result, namePreviews });
       setReviews(previous => previous.length ? previous : result.slots.map(slot => ({
         target: slot.position, name: null, useIcon: slot.icon_detected && !targets.find(target => target.position === slot.position)?.player?.icon_url,
       })));
@@ -254,6 +288,10 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
             {correcting === index && <BulkIconCorrection optionalFile={correctionFile} icon={icon} disabled={Boolean(busy)}
               onSet={value => { update(index, { customIcon: value, useIcon: true }); setCorrecting(null); }} />}
             {!slot.icon_detected && !row.customIcon && <p className="mt-2 text-sm text-amber-200">要確認 · アイコンの輪郭を特定できませんでした。</p>}
+            {analysis.namePreviews[index] ? <figure className="mt-3 space-y-1 text-sm">
+              <figcaption className="text-slate-300">画像上の指揮官名</figcaption>
+              <img src={analysis.namePreviews[index]} alt="トーナメント画像の指揮官名" className="block w-full max-w-xs rounded" />
+            </figure> : <p className="mt-3 text-sm text-slate-400">名前部分を表示できませんでした。元画像をご確認ください。</p>}
             <label className="mt-2 grid gap-1 text-sm">非公開ネーム（任意）
               <input className={controls} dir="auto" value={row.name ?? oldName}
                 onChange={event => { if (Array.from(event.target.value).length <= 50) update(index, { name: event.target.value }); }} />
