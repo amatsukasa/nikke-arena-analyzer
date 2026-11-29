@@ -8,7 +8,8 @@ import cv2
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from services.image_processor import (_find_round_tab_anchor, _find_character_card_centers,
-    _extract_modal_roi, _aligned_character_centers, _character_crop_left, process_images)
+    _extract_modal_roi, _aligned_character_centers, _character_crop_left, _load_deck_round,
+    DeckRoundMismatch, process_images)
 
 class FormalArenaLayoutTests(unittest.TestCase):
     def test_both_layouts_and_all_rounds_at_multiple_resolutions(self):
@@ -28,12 +29,40 @@ class FormalArenaLayoutTests(unittest.TestCase):
                         self.assertTrue(reliable)
                         self.assertLessEqual(abs(y-tab_y),1)
                         self.assertLessEqual(abs(x-(149+194*active)),2)
+                        self.assertEqual(_find_round_tab_anchor(image, strict=True), (y, x, True))
                         fallback,shift = _aligned_character_centers(x,reliable)
                         centers,grid = _find_character_card_centers(image,shift,fallback)
                         self.assertTrue(grid)
                         for i,center in enumerate(centers):
                             left = _character_crop_left(center,i)
                             self.assertEqual(image[y+200:y+360,left:left+160].shape,(160,160,3))
+
+    def test_strict_round_checks_ignore_decoration_but_reject_multiple_tabs(self):
+        for tab_y, height in ((30, 559), (121, 648), (291, 818)):
+            with self.subTest(height=height):
+                image = np.full((height, 1080, 3), 245, np.uint8)
+                cyan = (235, 175, 20)
+                cv2.rectangle(image, (460, tab_y + 100), (619, tab_y + 139), cyan, -1)
+                self.assertFalse(_find_round_tab_anchor(image, strict=True)[2])
+                cv2.rectangle(image, (80, tab_y), (223, tab_y + 59), cyan, -1)
+                self.assertEqual(_find_round_tab_anchor(image, strict=True), (tab_y, 152, True))
+                cv2.rectangle(image, (274, tab_y), (417, tab_y + 59), cyan, -1)
+                self.assertFalse(_find_round_tab_anchor(image, strict=True)[2])
+
+    def test_bulk_uses_verified_round_row_for_card_crops_beyond_legacy_search_band(self):
+        height, tab_y = 818, 291
+        image = np.full((height, 1080, 3), 245, np.uint8)
+        for index in range(5):
+            left = 60 + index * 194
+            cv2.rectangle(image, (left, tab_y), (left + 179, tab_y + 74),
+                          (235, 175, 20) if index == 0 else (150, 150, 150), -1)
+        with patch("services.image_processor.cv2.imread", return_value=image):
+            data, round_number = _load_deck_round("test.png", 0, True, 1)
+            self.assertEqual(round_number, 1)
+            self.assertEqual(data["y_tab"], tab_y)
+            self.assertTrue(_find_character_card_centers(image, 0, (), tab_y=tab_y)[1])
+            with self.assertRaises(DeckRoundMismatch):
+                _load_deck_round("test.png", 0, True, 2)
 
     def test_invalid_layout_is_rejected_before_output_or_matching(self):
         for image in (None, np.full((648,1080,3),245,np.uint8)):

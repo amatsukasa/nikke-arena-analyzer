@@ -74,10 +74,11 @@ def _aligned_character_centers(x_anchor, anchor_is_reliable):
     return tuple(center + shift for center in CHARACTER_CROP_CENTERS), shift
 
 
-def _is_alignment_anchor_reliable(width, height, area, modal_height):
+def _is_alignment_anchor_reliable(width, height, area, modal_height, *, height_range=None):
+    min_height, max_height = height_range or (0.04 * modal_height, 0.20 * modal_height)
     return (
         0.12 * NORMALIZED_MODAL_WIDTH <= width <= 0.25 * NORMALIZED_MODAL_WIDTH
-        and 0.04 * modal_height <= height <= 0.20 * modal_height
+        and min_height <= height <= max_height
         and area >= 0.20 * width * height
     )
 
@@ -91,34 +92,37 @@ def _find_round_tab_anchor(normalized_modal, *, strict=False):
         cv2.CHAIN_APPROX_SIMPLE,
     )
     modal_height = normalized_modal.shape[0]
-    y_limit = int(modal_height * (0.14 if strict else 0.35))
+    y_min, y_max = 0, int(modal_height * 0.35) - 1
+    height_range = None
+    if strict:
+        # The bulk client uses the same bottom-relative ROUND search band.
+        width = normalized_modal.shape[1]
+        y_min, y_max = modal_height - 0.54 * width, modal_height - 0.44 * width
+        height_range = (0.03 * width, 0.12 * width)
     valid = []
     for contour in contours:
         x, y, width, height = cv2.boundingRect(contour)
-        if y < y_limit and _is_alignment_anchor_reliable(
-            width, height, cv2.contourArea(contour), modal_height
+        if y_min <= y <= y_max and _is_alignment_anchor_reliable(
+            width, height, cv2.contourArea(contour), modal_height, height_range=height_range
         ):
             valid.append(contour)
     if not valid or (strict and len(valid) != 1):
         return 400, 540, False
     contour = max(valid, key=cv2.contourArea)
     x, y, width, height = cv2.boundingRect(contour)
-    reliable = _is_alignment_anchor_reliable(
-        width,
-        height,
-        cv2.contourArea(contour),
-        modal_height,
-    )
-    return y, x + width // 2, reliable
+    return y, x + width // 2, True
 
 
-def _find_character_card_centers(normalized_modal, global_shift, fallback_centers):
+def _find_character_card_centers(normalized_modal, global_shift, fallback_centers, *, tab_y=None):
     """Use the five ROUND tab bounds as the five character-column centers."""
     gray = cv2.cvtColor(normalized_modal, cv2.COLOR_BGR2GRAY)
     height = normalized_modal.shape[0]
-    y_tab, _, reliable = _find_round_tab_anchor(normalized_modal)
+    if tab_y is None:
+        tab_y, _, reliable = _find_round_tab_anchor(normalized_modal)
+    else:
+        reliable = True
     # Preserve legacy grid-only callers; real uploads require a reliable anchor.
-    band_end = min(height, y_tab + 110) if reliable else int(height * 0.22)
+    band_end = min(height, tab_y + 110) if reliable else int(height * 0.22)
     tab_band = gray[:band_end]
     if tab_band.size == 0:
         return fallback_centers, False
@@ -135,7 +139,7 @@ def _find_character_card_centers(normalized_modal, global_shift, fallback_center
         if (
             0.14 * NORMALIZED_MODAL_WIDTH <= width <= 0.22 * NORMALIZED_MODAL_WIDTH
             and 0.08 * height <= tab_height <= 0.20 * height
-            and (abs(y - y_tab) <= 8 if reliable else y < 0.17 * height)
+            and (abs(y - tab_y) <= 8 if reliable else y < 0.17 * height)
         ):
             candidates.append((x, x + width, x + width / 2))
 
@@ -181,6 +185,7 @@ def _resolve_round_character_centers(rounds_data):
         first_round["img"],
         first_shift,
         first_fallback,
+        tab_y=first_round.get("y_tab"),
     )
     if first_reliable:
         return [first_centers] * len(rounds_data)
@@ -195,6 +200,7 @@ def _resolve_round_character_centers(rounds_data):
             round_data["img"],
             global_shift,
             fallback,
+            tab_y=round_data.get("y_tab"),
         )
         centers_by_round.append(centers)
     return centers_by_round
@@ -238,24 +244,27 @@ def _load_deck_round(path, image_index, pre_cropped, expected_round):
         (NORMALIZED_MODAL_WIDTH, normalized_height),
     )
 
-    # モーダル内でシアンのタブを探し、Round順・Y位置・X補正に使う。
-    y_anchor_tab, x_anchor_tab, alignment_anchor_is_reliable = (
-        _find_round_tab_anchor(img_res)
-    )
+    # Use the same anchor for bulk ROUND verification and the card grid.
+    anchor = None
+    if expected_round is not None:
+        candidate = _find_round_tab_anchor(img_res, strict=True)
+        _, x, reliable = candidate
+        if reliable:
+            detected_round = next(
+                (index for index, center in enumerate(CHARACTER_CROP_CENTERS, 1) if abs(center - x) <= 24),
+                None,
+            )
+            if detected_round is not None:
+                if detected_round != expected_round:
+                    raise DeckRoundMismatch()
+                anchor = candidate
+    y_anchor_tab, x_anchor_tab, alignment_anchor_is_reliable = anchor or _find_round_tab_anchor(img_res)
 
     if not alignment_anchor_is_reliable:
         logger.warning("deck_layout_rejected image_index=%d reason=round_tab", image_index)
         raise ValueError("ROUNDタブを検出できません。対応する編成画像を指定してください")
     if y_anchor_tab + 360 > img_res.shape[0]:
         raise ValueError("キャラクター領域が画像の範囲外です")
-    if expected_round is not None:
-        _, x, reliable = _find_round_tab_anchor(img_res, strict=True)
-        detected_round = next(
-            (index for index, center in enumerate(CHARACTER_CROP_CENTERS, 1) if abs(center - x) <= 24),
-            None,
-        ) if reliable else None
-        if detected_round is not None and detected_round != expected_round:
-            raise DeckRoundMismatch()
     logger.info("deck_layout image_index=%d width=1080 height=%d tab_y=%d tab_x=%d",
                 image_index, img_res.shape[0], y_anchor_tab, x_anchor_tab)
     return {

@@ -1,28 +1,37 @@
 import type { Calibration } from "./bulkDeckGrouping";
-import type { DeckImageProfile } from "./bulkDeckImage";
+import type { AnalysisPanel } from "./deckAnalysisPanel";
 
-// Profile validated on the supplied portrait capture layout. Coordinates are
-// relative to the detected panel, so its pixel size can vary.
-const panel = [70, 1247, 1061, 549] as const;
-const preview = [70, 840, 1061, 956] as const;
-type Box = readonly [number, number, number, number];
-function relative(box: Box, origin: Box): [number, number, number, number] {
-  return [
-    (box[0] - origin[0]) / origin[2], (box[1] - origin[1]) / origin[3],
-    box[2] / origin[2], box[3] / origin[3],
-  ];
+// Relative to the blue profile header, with x measured across the full modal.
+export const BULK_DECK_HEADER_REGIONS = {
+  commander: [178 / 1061, 263 / 382, 307 / 1061, 40 / 382],
+  title: [159 / 1061, 170 / 382, 289 / 1061, 66 / 382],
+  union: [176 / 1061, 305 / 382, 225 / 1061, 34 / 382],
+} as const;
+
+export function findDeckHeaderTop(rgba: Uint8ClampedArray, width: number, panel: AnalysisPanel): number | null {
+  const { x, y, width: span } = panel;
+  const insets = [.012, .025].map(fraction => Math.max(1, Math.round(span * fraction)));
+  const blueAt = (column: number, row: number) => {
+    const offset = (row * width + column) * 4;
+    const r = rgba[offset], g = rgba[offset + 1], b = rgba[offset + 2];
+    return b >= 105 && b >= r + 50 && g >= r + 25;
+  };
+
+  // Walk up the blue side rails. Text, emblems and the new line between the
+  // profile and ROUND do not affect the rails.
+  const limit = Math.max(0, Math.floor(y - span * .56));
+  const gap = Math.max(2, Math.round(span * .025));
+  let top = y;
+  for (let row = y - 1; row >= limit; row--) {
+    if (insets.some(inset => blueAt(x + inset, row)) &&
+        insets.some(inset => blueAt(x + span - 1 - inset, row))) {
+      top = row;
+    } else if (top - row > gap) {
+      break;
+    }
+  }
+  return top > limit && y - top >= span * .22 ? top : null;
 }
-
-export const BULK_DECK_PROFILE: DeckImageProfile = {
-  preview: relative(preview, panel),
-  roundTop: [0, .14],
-  panelAspect: [1.85, 2.02],
-  regions: {
-    commander: relative([248, 1128, 307, 40], preview),
-    title: relative([229, 1035, 289, 66], preview),
-    union: relative([246, 1170, 225, 34], preview),
-  },
-};
 
 // Midpoints and half-gap from the labelled calibration subset (4 commanders).
 // The other 4 commanders were held out from this threshold calculation.

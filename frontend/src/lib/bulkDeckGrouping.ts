@@ -79,10 +79,11 @@ export function assessDeckAssignments(
   };
 }
 
-export function findAbsoluteRound(rgba: Uint8ClampedArray, width: number, height: number,
-  topRange: [number, number] = [0, .35],
-): Round | null {
-  const rows = Math.floor(height * .35);
+export function findAbsoluteRound(rgba: Uint8ClampedArray, width: number, height: number): Round | null {
+  // The tabs and cards share a grid. Measure the selected tab from the lower
+  // edge in units of the panel width, even when more UI is shown above the tabs.
+  const minTop = height - width * .54, maxTop = height - width * .44;
+  const rows = Math.min(height, Math.max(0, Math.ceil(maxTop + width * .12) + 1));
   const mask = new Uint8Array(width * rows);
   for (let i = 0; i < mask.length; i++) {
     const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
@@ -112,9 +113,9 @@ export function findAbsoluteRound(rgba: Uint8ClampedArray, width: number, height
         queue[count++] = next;
       }
     }
-    if (top / height < topRange[0] || top / height > topRange[1]) continue;
+    if (top < minTop || top > maxTop) continue;
     const w = right - left + 1, h = bottom - top + 1;
-    if (w < width * .12 || w > width * .25 || h < height * .04 || h > height * .20 || count < w * h * .20) continue;
+    if (w < width * .12 || w > width * .25 || h < width * .03 || h > width * .12 || count < w * h * .20) continue;
     const center = (left + w / 2) * 1080 / width;
     const index = centers.findIndex(expected => Math.abs(expected - center) <= 24);
     if (index < 0) return null;

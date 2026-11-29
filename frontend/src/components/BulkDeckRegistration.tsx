@@ -7,7 +7,7 @@ import {
   assessDeckAssignments, compareFrames, groupFrames, type Pair, type Round,
 } from "../lib/bulkDeckGrouping";
 import { scanDeckFile, type ScannedDeckFrame } from "../lib/bulkDeckImage";
-import { BULK_DECK_CALIBRATION, BULK_DECK_PROFILE } from "../lib/bulkDeckProfile";
+import { BULK_DECK_CALIBRATION } from "../lib/bulkDeckProfile";
 import { useBulkDeckAnalysis, type BulkDeckAssignment } from "../hooks/useBulkDeckAnalysis";
 import BulkDeckResults from "./BulkDeckResults";
 
@@ -130,7 +130,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, revisio
       const batch: Item[] = [];
       for (const [index, file] of files.entries()) {
         if (!mounted.current) return;
-        batch.push({ file, frame: await scanDeckFile(file, index, BULK_DECK_PROFILE) });
+        batch.push({ file, frame: await scanDeckFile(file, index) });
         if (mounted.current) setProgress(index + 1);
       }
       if (!mounted.current) return;
@@ -154,7 +154,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, revisio
     running.current = true;
     setLoading(true); setMessage(""); invalidate();
     try {
-      const frame = await scanDeckFile(file, index, BULK_DECK_PROFILE);
+      const frame = await scanDeckFile(file, index);
       if (!mounted.current) return;
       const nextItems = items.map(item => item.frame.index === index ? { file, frame } : item);
       const comparison = compareFrames(nextItems.map(item => item.frame));
@@ -177,7 +177,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, revisio
     if (index == null || !entry || analysis.busy || running.current) return false;
     running.current = true;
     try {
-      const frame = await scanDeckFile(file, index, BULK_DECK_PROFILE);
+      const frame = await scanDeckFile(file, index);
       if (!mounted.current) return false;
       if (frame.status !== "valid") throw new Error("画像を差し替えられません。 " + frame.issues.join("、"));
       if (frame.round != null && frame.round !== entry.round) throw new Error(caption(entry.round) + " の画像を選択してください。");
@@ -310,7 +310,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, revisio
   return <div className="min-w-0 space-y-5">
     {!locked && <section className="rounded-xl border border-slate-700 p-4">
       <p>編成画像40枚を読み込み、プレイヤーごとに5枚を確認します。登録先の枠はご自身で確認してください。</p>
-      <p className="mt-1 text-sm text-slate-400">対応する撮影画面は検証済みの縦長レイアウトです。画像はブラウザ内で処理します。</p>
+      <p className="mt-1 text-sm text-slate-400">画像の振り分けはブラウザ内で行います。</p>
       <label className="mt-4 block cursor-pointer rounded-xl border-2 border-dashed border-slate-600 p-4"
         onDragOver={event => event.preventDefault()}
         onDrop={event => { event.preventDefault(); if (event.dataTransfer.files.length) void choose(Array.from(event.dataTransfer.files)); }}>

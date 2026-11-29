@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { assessDeckAssignments, calibrate, compareFrames, findAbsoluteRound, groupFrames, makeFeature } from "../src/lib/bulkDeckGrouping.ts";
+import { findDeckHeaderTop } from "../src/lib/bulkDeckProfile.ts";
 
 const centers = [152, 346, 540, 734, 928];
 
-function fakePanel(rounds, withLowerIcon = false) {
-  const w = 480, h = 248;
+function fakePanel(rounds, { height = 248, tabY = 13, iconY } = {}) {
+  const w = 480, h = height;
   const rgba = new Uint8ClampedArray(w*h*4).fill(255);
   function draw(x, y, width, height) {
     for (let row = y; row < y + height; row++) {
@@ -15,9 +16,9 @@ function fakePanel(rounds, withLowerIcon = false) {
       }
     }
   }
-  for (const n of rounds) draw(Math.round(centers[n-1]*w/1080)-40, 13, 80, 33);
-  if (withLowerIcon) draw(Math.round(centers[2]*w/1080)-30, 68, 60, 16);
-  return [rgba, w, h, [0, .14]];
+  for (const n of rounds) draw(Math.round(centers[n-1]*w/1080)-40, tabY, 80, 30);
+  if (iconY != null) draw(Math.round(centers[2]*w/1080)-30, iconY, 60, 16);
+  return [rgba, w, h];
 }
 
 function fakeFeature(seed) {
@@ -44,9 +45,34 @@ function fixture() {
 }
 
 test("absolute ROUND uses the selected cyan bar and rejects multiple valid tabs", () => {
-  for (let round = 1; round <= 5; round++) assert.equal(findAbsoluteRound(...fakePanel([round], true)), round);
-  assert.equal(findAbsoluteRound(...fakePanel([1, 2])), null);
-  assert.equal(findAbsoluteRound(...fakePanel([], true)), null);
+  for (const geometry of [
+    { height: 248, tabY: 13, iconY: 68 },
+    { height: 288, tabY: 54, iconY: 93 },
+    { height: 348, tabY: 114, iconY: 155 },
+  ]) {
+    for (let round = 1; round <= 5; round++) {
+      assert.equal(findAbsoluteRound(...fakePanel([round], geometry)), round);
+    }
+    assert.equal(findAbsoluteRound(...fakePanel([1, 2], geometry)), null);
+    assert.equal(findAbsoluteRound(...fakePanel([], geometry)), null);
+  }
+});
+
+test("profile header follows the detected blue borders across position and scale changes", () => {
+  for (const [x, top, span, headerHeight, panelHeight] of [
+    [36, 66, 400, 144, 205], [68, 121, 620, 198, 340],
+  ]) {
+    const width = 800, y = top + headerHeight;
+    const pixels = new Uint8ClampedArray(width * (y + panelHeight) * 4).fill(255);
+    const panel = { x, y, width: span, height: panelHeight, area: span * panelHeight };
+    assert.equal(findDeckHeaderTop(pixels, width, panel), null);
+    for (let row = top; row < y - 3; row++) {
+      for (const col of [x + Math.round(span * .012), x + span - 1 - Math.round(span * .012)]) {
+        pixels.set([12, 68, 125, 255], (row * width + col) * 4);
+      }
+    }
+    assert.equal(findDeckHeaderTop(pixels, width, panel), top);
+  }
 });
 
 test("blank comparison images supply no matching feature", () => {

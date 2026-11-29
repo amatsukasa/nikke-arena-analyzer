@@ -28,14 +28,12 @@ if (samples.length !== 40) throw new Error("Expected exactly 40 timestamp-ordere
   if (wrongImage) await page.locator("#wrong-image").setInputFiles(wrongImage);
   const result = await page.evaluate(async () => {
    const e=window.deckBatchExperiment;
-   const profile=e.BULK_DECK_PROFILE;
-   if (!e.validProfile(profile)) throw new Error("Invalid profile");
    const files=Array.from(document.querySelector("input").files);
    const start=performance.now();
    const frames=[];
    let maxHeap=0;
    for (const [id,file] of files.entries()) {
-    frames.push(await e.scanDeckFile(file,id,profile));
+    frames.push(await e.scanDeckFile(file,id));
     maxHeap=Math.max(maxHeap,performance.memory?.usedJSHeapSize ?? 0);
    }
    const msScan=performance.now()-start;
@@ -98,7 +96,7 @@ if (samples.length !== 40) throw new Error("Expected exactly 40 timestamp-ordere
    scenario("ambiguousName",frames.map(f=>f.index>=5&&f.index<10?{...f,features:{...f.features,commander:frames[0].features.commander}}:f));
    scenario("noUnion",frames.map(f=>({...f,features:{...f.features,union:undefined}})));
    const wrongFile=document.querySelector("#wrong-image").files[0];
-   if(wrongFile) scenario("nonDeckImage",replace(2,await e.scanDeckFile(wrongFile,2,profile)));
+   if(wrongFile) scenario("nonDeckImage",replace(2,await e.scanDeckFile(wrongFile,2)));
    const unknown=e.makeFeature(Uint8ClampedArray.from({length:88*24*4},(_,i)=>
      i%4===3?255:((Math.imul(i,2654435761)>>>24)&255)),88,24);
    scenario("foreignCommanderSimulated",replace(2,{digest:"foreign",features:{...frames[2].features,commander:unknown}}));
@@ -110,7 +108,7 @@ if (samples.length !== 40) throw new Error("Expected exactly 40 timestamp-ordere
      c.getContext("2d").drawImage(b,0,0,c.width,c.height); b.close();
      const blob=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",.92));
      c.width=c.height=0;
-     resized.push(await e.scanDeckFile(new File([blob],"scaled.jpg",{type:"image/jpeg"}),f.index,profile));
+     resized.push(await e.scanDeckFile(new File([blob],"scaled.jpg",{type:"image/jpeg"}),f.index));
    }
    scenario("sameCaptureDownscaledJpeg",resized);
    const toData = blob => new Promise(resolve=>{const reader=new FileReader(); reader.onload=()=>resolve(reader.result);reader.readAsDataURL(blob);});
@@ -120,7 +118,7 @@ if (samples.length !== 40) throw new Error("Expected exactly 40 timestamp-ordere
      previews.push({id:f.index+1,w:image.width,h:image.height,src:await toData(f.preview),boxes:f.annotations});
      image.close();
    }
-   return {profile,trained,grouped,accuracy:accuracy(grouped),shuffled,scenarios,previews,
+   return {headerRegions:e.BULK_DECK_HEADER_REGIONS,trained,grouped,accuracy:accuracy(grouped),shuffled,scenarios,previews,
       counts:{panel:frames.filter(f=>f.panel).length,round:frames.filter(f=>f.round===truth[f.index].round).length},
       msScan,msPairs,maxHeap,previewBytes:frames.reduce((a,f)=>a+(f.preview?.size??0),0),
       frames:frames.map(f=>({index:f.index,panel:f.panel,round:f.round,issues:f.issues,annotations:f.annotations})),
