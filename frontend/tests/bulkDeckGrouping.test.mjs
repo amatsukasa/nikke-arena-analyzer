@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calibrate, compareFrames, findAbsoluteRound, groupFrames, makeFeature } from "../src/lib/bulkDeckGrouping.ts";
+import { assessDeckAssignments, calibrate, compareFrames, findAbsoluteRound, groupFrames, makeFeature } from "../src/lib/bulkDeckGrouping.ts";
 
 const centers = [152, 346, 540, 734, 928];
 
@@ -33,7 +33,7 @@ function fakeFeature(seed) {
 function fixture() {
   const features = Array.from({ length: 8 }, (_, i) => fakeFeature(i));
   const frames = features.flatMap((commander, group) => centers.map((_, round) => ({
-    index: group * 5 + round, round: round + 1, digest: group + ":" + round,
+    index: group * 5 + round, round: round + 1, digest: group + ":" + round, status: "valid",
     features: { commander }, issues: [],
   })));
   const labels = Object.fromEntries(frames.map(f => [f.index, {
@@ -82,4 +82,38 @@ test("overlapping labelled distributions or an ambiguous name cannot force a gro
   const result = groupFrames(sameName, pairs, rule);
   assert.equal(Object.keys(result.reviews).length, 8);
   assert.equal(result.groups[0][1], null);
+});
+
+test("manual ROUND changes preserve automatic reshoot evidence", () => {
+  const { frames, rule } = fixture();
+  const grid = frames.map(f => f.index);
+  const modified = frames.map(f => f.index === 2 ? { ...f, round: 2 } : f);
+  const result = assessDeckAssignments(modified, grid, compareFrames(modified), { 2: 3 }, {}, rule);
+  assert.deepEqual(result.counts, [8, 8, 8, 8, 8]);
+  assert.equal(result.ready, true);
+  assert.equal(result.warnings.length, 2);
+  assert.match(result.warnings.join(), /ROUND 2 が重複/);
+  assert.match(result.warnings.join(), /ROUND 3 に補正/);
+});
+
+test("bad images with a preview block analysis while valid unknown ROUND can be corrected", () => {
+  const { frames, comparison, rule } = fixture();
+  const grid = frames.map(f => f.index);
+  for (const status of ["unreadable", "not_deck", "crop_failed"]) {
+    const modified = frames.map(f => f.index === 2 ? { ...f, status, preview: {} } : f);
+    const result = assessDeckAssignments(modified, grid, comparison, { 2: 3 }, {}, rule);
+    assert.deepEqual(result.failures.map(frame => frame.index), [2]);
+    assert.equal(result.ready, false);
+  }
+  const unknown = frames.map(f => f.index === 2 ? { ...f, round: null } : f);
+  assert.equal(assessDeckAssignments(unknown, grid, comparison, { 2: 3 }, {}, rule).ready, true);
+});
+
+test("suspected duplicate commander across rows needs review without blocking ambiguous evidence", () => {
+  const { frames, rule } = fixture();
+  const grid = frames.map(f => f.index);
+  const modified = frames.map(f => f.index >= 5 && f.index < 10 ? { ...f, features: frames[0].features } : f);
+  const result = assessDeckAssignments(modified, grid, compareFrames(modified), {}, {}, rule);
+  assert.equal(result.ready, true);
+  assert.deepEqual(result.warnings, ["枠 1 と 2 · 同一指揮官の可能性。元画像を確認し、重複なら差し替えてください。"]);
 });

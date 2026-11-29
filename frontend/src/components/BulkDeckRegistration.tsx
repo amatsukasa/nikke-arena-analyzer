@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n/I18nProvider";
 import { localizePath } from "../i18n/config";
 import {
-  compareFrames, groupFrames, type Pair, type Round,
+  assessDeckAssignments, compareFrames, groupFrames, type Pair, type Round,
 } from "../lib/bulkDeckGrouping";
 import { scanDeckFile, type ScannedDeckFrame } from "../lib/bulkDeckImage";
 import { BULK_DECK_CALIBRATION, BULK_DECK_PROFILE } from "../lib/bulkDeckProfile";
@@ -58,41 +58,6 @@ function Inspect({ item, close }: { item: Item; close: () => void }) {
   </dialog>;
 }
 
-function assess(items: Item[], grid: (number | null)[], pairs: Pair[], overrides: Record<number, Round>, scanNotes: Record<number, string>) {
-  const counts = ROUNDS.map(n => items.filter(({ frame }) => (overrides[frame.index] ?? frame.round) === n).length);
-  const byId = new Map(items.map(({ frame }) => [frame.index, frame]));
-  const slots = grid.filter((value): value is number => value != null);
-  const digests = new Map<string, number[]>();
-  for (const { frame } of items) if (frame.digest) digests.set(frame.digest, [...(digests.get(frame.digest) ?? []), frame.index]);
-  const duplicates = Array.from(digests.values()).filter(ids => ids.length > 1).flat();
-  const roundProblems = grid.flatMap((id, i) => {
-    if (id == null) return [];
-    const round = overrides[id] ?? byId.get(id)?.round;
-    return round === ROUNDS[i % 5] ? [] : [i];
-  });
-  const failures = items.filter(({ frame }) => !frame.preview).map(({ frame }) => frame.index);
-  const pairLookup = new Map(pairs.map(pair => [pair.first + ":" + pair.second, pair.regions]));
-  const warnings = items.flatMap(({ frame }) => frame.issues.length ? ["画像 " + (frame.index + 1) + " · " + frame.issues.join("、")] : []);
-  for (const id of slots) {
-    if (/候補差|相互比較/.test(scanNotes[id] ?? "")) warnings.push("画像 " + (id + 1) + " · 自動割当を保留した画像");
-  }
-  for (let row = 0; row < PLAYER_COUNT; row++) {
-    const members = grid.slice(row * 5, row * 5 + 5).filter((id): id is number => id != null);
-    if (members.some((a, i) => members.slice(i + 1).some(b => {
-      const result = pairLookup.get(Math.min(a, b) + ":" + Math.max(a, b));
-      if (result?.commander.edges == null || result.commander.edges < BULK_DECK_CALIBRATION.threshold) return true;
-      return (["title", "union"] as const).some(region => {
-        const score = result[region].edges;
-        const min = BULK_DECK_CALIBRATION.auxiliary[region];
-        return score != null && min != null && score < min;
-      });
-    }))) warnings.push("枠 " + (row + 1) + " · 指揮官の相互照合に要確認");
-  }
-  return { counts, duplicates, roundProblems, failures, warnings, filled: slots.length,
-    ready: items.length === IMAGE_COUNT && new Set(slots).size === IMAGE_COUNT &&
-      counts.every(n => n === PLAYER_COUNT) && !duplicates.length && !roundProblems.length && !failures.length };
-}
-
 export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckTarget[]; champion: boolean }) {
   const [items, setItems] = useState<Item[]>([]);
   const [grid, setGrid] = useState(blank);
@@ -116,7 +81,7 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
   }, []);
 
   const [pairs, setPairs] = useState<Pair[]>([]);
-  const validation = useMemo(() => assess(items, grid, pairs, overrides, scanNotes), [items, grid, pairs, overrides, scanNotes]);
+  const validation = useMemo(() => assessDeckAssignments(items.map(item => item.frame), grid, pairs, overrides, scanNotes, BULK_DECK_CALIBRATION), [items, grid, pairs, overrides, scanNotes]);
   const unassigned = items.filter(({ frame }) => !grid.includes(frame.index));
   const targetLabel = (i: number) => (champion ? "対抗戦枠 " : "シード ") + targets[i].number;
 
@@ -130,7 +95,9 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
   async function choose(files: File[]) {
     if (running.current) return;
     if (files.length !== IMAGE_COUNT) {
-      setMessage(files.length + "枚が選択されました。必要枚数は40枚です。");
+      invalidate();
+      setMessage(files.length + "枚が選択されました。必要枚数は40枚です。"
+        + (items.length ? " 前の40枚を表示しています。解析する場合は割当を再確認してください。" : ""));
       return;
     }
     running.current = true;
@@ -149,6 +116,9 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
       setPairs(comparison);
       setItems(batch); setOverrides({}); setScanNotes(grouped.reviews);
       setGrid(grouped.groups.length === PLAYER_COUNT ? grouped.groups.flat() : blank());
+    } catch {
+      if (mounted.current) setMessage("画像の取り込みに失敗しました。もう一度選択してください。"
+        + (items.length ? " 前の40枚を表示しています。解析する場合は割当を再確認してください。" : ""));
     } finally {
       running.current = false;
       if (mounted.current) setLoading(false);
@@ -163,11 +133,14 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
       const frame = await scanDeckFile(file, index, BULK_DECK_PROFILE);
       if (!mounted.current) return;
       const nextItems = items.map(item => item.frame.index === index ? { file, frame } : item);
+      const comparison = compareFrames(nextItems.map(item => item.frame));
       setItems(nextItems);
-      setPairs(compareFrames(nextItems.map(item => item.frame)));
+      setPairs(comparison);
       setOverrides(current => { const next = { ...current }; delete next[index]; return next; });
       setScanNotes(current => { const next = { ...current }; delete next[index]; return next; });
       setMessage("画像 " + (index + 1) + " を差し替えました。ROUNDと並びを再確認してください。");
+    } catch {
+      if (mounted.current) setMessage("画像の差し替えに失敗しました。前の画像を保持しました。再試行できます。");
     } finally {
       running.current = false;
       if (mounted.current) setLoading(false);
@@ -248,6 +221,7 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
         {!item.frame.round && <option value="">未判定</option>}
         {ROUNDS.map(round => <option key={round} value={round}>{round}</option>)}
       </select></label>
+      <span className="text-slate-400">自動判定 {item.frame.round ? caption(item.frame.round) : "未判定"}</span>
     </div>;
   }
 
@@ -275,7 +249,10 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
           </li>)}
         </ul>
         {!!validation.duplicates.length && <p role="alert" className="mt-2 text-amber-200">同じファイルが重複 · 画像 {validation.duplicates.map(id => id + 1).join("、")}</p>}
-        {!!validation.failures.length && <p role="alert" className="mt-2 text-amber-200">画像を読み込めません · 画像 {validation.failures.map(id => id + 1).join("、")}</p>}
+        {!!validation.failures.length && <div role="alert" className="mt-2 text-amber-200">
+          <p>解析できない画像があります。対応する編成画像に差し替えてください。</p>
+          <ul>{validation.failures.map(frame => <li key={frame.index}>画像 {frame.index + 1} · {frame.issues.join("、")}</li>)}</ul>
+        </div>}
         {!!validation.roundProblems.length && <p role="alert" className="mt-2 text-amber-200">列とROUNDが一致しない画像、またはROUND未判定の画像があります。</p>}
         {!!validation.warnings.length && <details className="mt-2 text-sm text-amber-200">
           <summary>要確認 {validation.warnings.length}件</summary><ul>{validation.warnings.map(note => <li key={note}>{note}</li>)}</ul>

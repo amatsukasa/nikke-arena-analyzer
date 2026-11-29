@@ -2,6 +2,7 @@
 export const REGIONS = ["commander", "title", "union"] as const;
 export type Region = typeof REGIONS[number];
 export type Round = 1 | 2 | 3 | 4 | 5;
+export type DeckImageStatus = "valid" | "unreadable" | "not_deck" | "crop_failed";
 export type Rect = [number, number, number, number]; // left, top, width, height
 export type Feature = { width: number; height: number; pixels: Float32Array; edges: Float32Array };
 export type DeckFrame = {
@@ -14,6 +15,69 @@ export type DeckFrame = {
 export type Truth = { commander: string; round: Round };
 type Metric = "edges" | "ncc" | "pixel";
 export type Calibration = { threshold: number; margin: number; auxiliary: Partial<Record<"title" | "union", number>> };
+
+export function assessDeckAssignments(
+  frames: (DeckFrame & { status: DeckImageStatus })[], grid: (number | null)[], pairs: Pair[],
+  overrides: Record<number, Round>, scanNotes: Record<number, string>, calibration: Calibration,
+) {
+  const rounds = [1, 2, 3, 4, 5] as const;
+  const byId = new Map(frames.map(frame => [frame.index, frame]));
+  const slots = grid.filter((id): id is number => id != null);
+  const effectiveRound = (id: number) => overrides[id] ?? byId.get(id)?.round;
+  const counts = rounds.map(round => frames.filter(frame => effectiveRound(frame.index) === round).length);
+  const digests = new Map<string, number[]>();
+  for (const frame of frames) {
+    if (frame.digest) digests.set(frame.digest, [...(digests.get(frame.digest) ?? []), frame.index]);
+  }
+  const duplicates = Array.from(digests.values()).filter(ids => ids.length > 1).flat();
+  const roundProblems = grid.flatMap((id, i) => id != null && effectiveRound(id) !== rounds[i % 5] ? [i] : []);
+  const failures = frames.filter(frame => frame.status !== "valid");
+  const warnings = new Set(frames.filter(frame => frame.status === "valid").flatMap(frame =>
+    frame.issues.length ? [`画像 ${frame.index + 1} · ${frame.issues.join("、")}`] : []));
+  const lookup = new Map(pairs.map(pair => [pairKey(pair.first, pair.second), pair.regions]));
+  const likelySame = (a: number, b: number, threshold = calibration.threshold) => {
+    const scores = lookup.get(pairKey(a, b));
+    return scores?.commander.edges != null && scores.commander.edges >= threshold
+      && (["title", "union"] as const).every(region => {
+        const score = scores[region].edges, min = calibration.auxiliary[region];
+        return score == null || min == null || score >= min;
+      });
+  };
+  for (const id of slots) {
+    const automatic = byId.get(id)?.round, manual = overrides[id];
+    if (automatic && manual && automatic !== manual) {
+      warnings.add(`画像 ${id + 1} · 自動ROUND ${automatic} を ROUND ${manual} に補正。元画像のタブを確認してください。`);
+    }
+    if (/候補差|相互比較|ROUNDが重複/.test(scanNotes[id] ?? "")) {
+      warnings.add(`画像 ${id + 1} · ${scanNotes[id]}`);
+    }
+  }
+  const rows = Array.from({ length: 8 }, (_, row) => grid.slice(row * 5, row * 5 + 5).filter(id => id != null));
+  for (const [row, members] of rows.entries()) {
+    if (members.some((a, i) => members.slice(i + 1).some(b => !likelySame(a, b)))) {
+      warnings.add(`枠 ${row + 1} · 指揮官の相互照合に要確認`);
+    }
+    for (const [i, a] of members.entries()) for (const b of members.slice(i + 1)) {
+      const automatic = byId.get(a)?.round;
+      if (automatic && automatic === byId.get(b)?.round && likelySame(a, b)) {
+        warnings.add(`画像 ${a + 1} と ${b + 1} · 同じ指揮官の自動ROUND ${automatic} が重複。元画像を確認し、再撮影の重複なら差し替えてください。`);
+      }
+    }
+    for (const [offset, other] of rows.slice(row + 1).entries()) {
+      // Independent same-ROUND pairs across different rounds are stronger than one similar name.
+      const matchingRounds = rounds.filter(round => members.some(a => byId.get(a)?.round === round
+        && other.some(b => byId.get(b)?.round === round && likelySame(a, b, calibration.threshold + calibration.margin / 2))));
+      if (matchingRounds.length >= 3) {
+        warnings.add(`枠 ${row + 1} と ${row + offset + 2} · 同一指揮官の可能性。元画像を確認し、重複なら差し替えてください。`);
+      }
+    }
+  }
+  return {
+    counts, duplicates, roundProblems, failures, warnings: Array.from(warnings), filled: slots.length,
+    ready: frames.length === 40 && slots.length === 40 && new Set(slots).size === 40 && slots.every(id => byId.has(id))
+      && counts.every(count => count === 8) && !duplicates.length && !roundProblems.length && !failures.length,
+  };
+}
 
 export function findAbsoluteRound(rgba: Uint8ClampedArray, width: number, height: number,
   topRange: [number, number] = [0, .35],

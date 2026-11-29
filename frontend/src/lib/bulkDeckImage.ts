@@ -1,5 +1,5 @@
 import { findAnalysisPanel } from "./deckAnalysisPanel";
-import { findAbsoluteRound, makeFeature, REGIONS, type DeckFrame, type Rect, type Region } from "./bulkDeckGrouping";
+import { findAbsoluteRound, makeFeature, REGIONS, type DeckFrame, type DeckImageStatus, type Rect, type Region } from "./bulkDeckGrouping";
 
 // Fractions of the detected white panel. This region may include the header above it.
 export type DeckImageProfile = {
@@ -9,6 +9,7 @@ export type DeckImageProfile = {
   panelAspect?: [number, number];
 };
 export type ScannedDeckFrame = DeckFrame & {
+  status: DeckImageStatus;
   panel: Rect | null;
   preview: Blob | null;
   annotations: Partial<Record<Region, Rect>>;
@@ -48,7 +49,7 @@ function previewBlob(canvas: HTMLCanvasElement) {
 
 export async function scanDeckFile(file: File, index: number, profile?: DeckImageProfile): Promise<ScannedDeckFrame> {
   const frame: ScannedDeckFrame = {
-    index, panel: null, preview: null, round: null, digest: "", features: {}, annotations: {}, issues: [],
+    index, status: "unreadable", panel: null, preview: null, round: null, digest: "", features: {}, annotations: {}, issues: [],
   };
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || !file.size || file.size > 20 * 1024 * 1024) {
     frame.issues.push("対応する画像形式または容量を確認");
@@ -65,18 +66,21 @@ export async function scanDeckFile(file: File, index: number, profile?: DeckImag
       frame.issues.push("画像解像度が上限を超過");
       return frame;
     }
+    frame.status = "crop_failed";
     const width = Math.min(720, bitmap.width);
     const height = Math.max(1, Math.round(bitmap.height * width / bitmap.width));
     const context = setCanvas(canvas, width, height);
     context.drawImage(bitmap, 0, 0, width, height);
     const box = findAnalysisPanel(context.getImageData(0, 0, width, height).data, width, height);
     if (!box) {
+      frame.status = "not_deck";
       frame.issues.push("白いモーダル領域を検出できない");
       frame.preview = await previewBlob(canvas);
       return frame;
     }
     frame.panel = [box.x / width, box.y / height, box.width / width, box.height / height];
     if (profile?.panelAspect && (box.width / box.height < profile.panelAspect[0] || box.width / box.height > profile.panelAspect[1])) {
+      frame.status = "not_deck";
       frame.issues.push("モーダルの縦横比が検証対象外");
       frame.preview = await previewBlob(canvas);
       return frame;
@@ -107,6 +111,10 @@ export async function scanDeckFile(file: File, index: number, profile?: DeckImag
     const normalized = setCanvas(canvas, normalizedWidth, normalizedHeight);
     normalized.drawImage(bitmap, x, y, w, h, 0, 0, normalizedWidth, normalizedHeight);
     frame.preview = await previewBlob(canvas);
+    if (!frame.preview) {
+      frame.issues.push("確認用モーダルの書き出しに失敗");
+      return frame;
+    }
     for (const key of REGIONS) {
       const [rx, ry, rw, rh] = profile.regions[key];
       const featureWidth = 88, featureHeight = 24;
@@ -116,6 +124,7 @@ export async function scanDeckFile(file: File, index: number, profile?: DeckImag
       frame.annotations[key] = profile.regions[key];
     }
     if (!frame.features.commander) frame.issues.push("指揮官名の輪郭を確認できない");
+    frame.status = "valid";
     return frame;
   } catch {
     frame.issues.push("画像の読み込みまたは切り抜きに失敗");
