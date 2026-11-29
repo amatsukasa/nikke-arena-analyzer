@@ -150,7 +150,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
       if (controller.signal.aborted) return;
       setAnalysis({ ...result, namePreviews });
       setReviews(previous => previous.length ? previous : result.slots.map(slot => ({
-        target: slot.position, name: null, useIcon: slot.icon_detected && !targets.find(target => target.position === slot.position)?.player?.icon_url,
+        target: slot.position, name: null, useIcon: false,
       })));
     } catch (caught) {
       if (!controller.signal.aborted) setError((caught as Error).message);
@@ -186,6 +186,19 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
     } catch {
       setError("切り出し元を準備できませんでした。画像を手動で選択してください。");
     }
+  }
+
+  const canBulkSelectIcon = reviews.map((row, index) =>
+    Boolean(row.customIcon || analysis?.slots[index]?.icon_detected)
+    && !targets.find(target => target.position === row.target)?.player?.icon_url);
+  const selectedIconCount = reviews.filter(row => row.useIcon).length;
+
+  function setBulkIconSelection(enabled: boolean) {
+    setVerify(false);
+    setReviews(rows => rows.map((row, index) => ({
+      ...row,
+      useIcon: enabled && (row.useIcon || canBulkSelectIcon[index]),
+    })));
   }
 
   const completeMapping = reviews.length === 8 && new Set(reviews.map(row => row.target)).size === 8;
@@ -258,6 +271,19 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
           </span>)}
         </div>
       </details>}
+      {analysis && <div className="space-y-2 rounded-xl border border-slate-700 p-3 text-sm">
+        <p role="status" className="font-semibold">保存するアイコン {selectedIconCount} / {reviews.length} 件</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={controls} onClick={() => setBulkIconSelection(true)}
+            disabled={!canBulkSelectIcon.some((eligible, index) => eligible && !reviews[index].useIcon)}>
+            未登録アイコンを一括でオン
+          </button>
+          <button type="button" className={controls} onClick={() => setBulkIconSelection(false)} disabled={selectedIconCount === 0}>
+            すべてオフ
+          </button>
+        </div>
+        <p className="text-slate-400">既存アイコンの変更や輪郭を検出できなかったアイコンの登録は、各枠で選択できます。</p>
+      </div>}
       {analysis && <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {analysis.slots.map((slot, index) => {
           const row = reviews[index];
@@ -286,7 +312,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
               <button type="button" className={controls} onClick={() => void openCorrection(slot, index)}>アイコンを切り出し直す</button>
             </div>
             {correcting === index && <BulkIconCorrection optionalFile={correctionFile} icon={icon} disabled={Boolean(busy)}
-              onSet={value => { update(index, { customIcon: value, useIcon: true }); setCorrecting(null); }} />}
+              onSet={value => { update(index, { customIcon: value }); setCorrecting(null); }} />}
             {!slot.icon_detected && !row.customIcon && <p className="mt-2 text-sm text-amber-200">要確認 · アイコンの輪郭を特定できませんでした。</p>}
             {analysis.namePreviews[index] ? <figure className="mt-3 space-y-1 text-sm">
               <figcaption className="text-slate-300">画像上の指揮官名</figcaption>
