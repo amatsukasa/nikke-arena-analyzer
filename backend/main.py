@@ -215,6 +215,7 @@ from services.bracket_image import (
     analyze_bracket, BracketImageError, BracketImageTooLarge, MAX_IMAGE_BYTES,
 )
 from services import bulk_players
+from services.deck_uploads import deck_form, stage_deck_images
 from services.analysis_execution import AnalysisBusyError, AnalysisReservation, reserve_analysis_slot, run_cpu_analysis, shutdown_analysis_executor
 
 
@@ -2907,8 +2908,6 @@ def get_champion_player_by_id(
 
 
 CHAMPION_DECK_MAX_IMAGES = 5
-CHAMPION_DECK_MAX_IMAGE_BYTES = 20 * 1024 * 1024
-CHAMPION_DECK_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 CHAMPION_ICON_MAX_BYTES = 10 * 1024 * 1024
 CHAMPION_ICON_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 CHAMPION_ICON_MAX_WIDTH = 10_000
@@ -3111,43 +3110,17 @@ async def analyze_champion_deck(
     _analysis_capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
     # Authorization and ownership checks deliberately precede multipart parsing/decoding.
-    _, player = require_champion_player_manager(
+    tournament, player = require_champion_player_manager(
         tournament_id, player_id, db, current_user
     )
-    form = await request.form(
-        max_files=CHAMPION_DECK_MAX_IMAGES,
-        max_fields=CHAMPION_DECK_MAX_IMAGES,
-        max_part_size=CHAMPION_DECK_MAX_IMAGE_BYTES,
-    )
-    images = form.getlist("images")
-    if not 1 <= len(images) <= CHAMPION_DECK_MAX_IMAGES:
-        raise HTTPException(status_code=422, detail="Provide between one and five images")
-    pre_cropped_flags = [
-        str(value).strip().lower() in {"1", "true", "yes", "on"}
-        for value in form.getlist("image_pre_cropped")
-    ]
+    require_unpublished_champion_edit(tournament)
+    validate_champion_slot(player.champion_slot)
     saved_paths: list[str] = []
     analysis_output_paths: list[str] = []
     keep_analysis_outputs = False
     try:
-        for index, image in enumerate(images):
-            if getattr(image, "content_type", None) not in CHAMPION_DECK_IMAGE_TYPES:
-                raise HTTPException(status_code=422, detail="Unsupported image MIME type")
-            suffix = Path(image.filename or "deck.png").suffix.lower() or ".png"
-            file_path = os.path.join(
-                UPLOAD_DIR,
-                f"champion_t{tournament_id}_p{player.id}_{secrets.token_hex(6)}_{index}{suffix}",
-            )
-            saved_paths.append(file_path)
-            total = 0
-            with open(file_path, "wb") as output:
-                while chunk := await image.read(1024 * 1024):
-                    total += len(chunk)
-                    if total > CHAMPION_DECK_MAX_IMAGE_BYTES:
-                        raise HTTPException(status_code=413, detail="Image exceeds 20 MB")
-                    output.write(chunk)
-            if total == 0:
-                raise HTTPException(status_code=422, detail="Empty image files are not allowed")
+        async with deck_form(request, CHAMPION_DECK_MAX_IMAGES, CHAMPION_DECK_MAX_IMAGES) as form:
+            pre_cropped_flags = await stage_deck_images(form, saved_paths, UPLOAD_DIR, CHAMPION_DECK_MAX_IMAGES)
         try:
             result = await run_cpu_analysis(
                 process_images,
@@ -3166,10 +3139,11 @@ async def analyze_champion_deck(
                 detail="画像解析が混み合っています。数秒後にもう一度お試しください。",
                 headers={"Retry-After": "5"},
             ) from exc
+        except ValueError as exc:
+            raise HTTPException(422, "編成画像からキャラクター領域を検出できません。") from exc
         except HTTPException:
             raise
         except Exception as exc:
-            print(f"[champion-deck] analysis failed tournament={tournament_id} player={player.id}: {exc}")
             raise HTTPException(status_code=500, detail="Deck analysis failed") from exc
         # The legacy analyzer uses its third argument only for result/file labels.
         result["suggested_player_name"] = player.name
@@ -4268,65 +4242,52 @@ def persist_full64_player_icon(tournament_id, seed_number, data, db, current_use
 @app.post("/api/analyze/deck")
 async def analyze_deck(
     request: Request,
+    db: Session = Depends(get_db),
+    current_user: models.AppUser = Depends(auth_module.get_current_user),
     _analysis_capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
-    # Starlette 1.x ではマルチパートの1パートあたりデフォルト1MBの制限がある。
-    # PC/タブレットのスクリーンショットは1MBを超える場合があるため、
-    # Request.form() を直接使用して max_part_size を 20MB に引き上げる。
-    MAX_PART_SIZE = 20 * 1024 * 1024  # 20MB per file
-    form = await request.form(max_files=20, max_fields=20, max_part_size=MAX_PART_SIZE)
-
-    try:
-        tournament_id = int(form["tournament_id"])
-    except (KeyError, ValueError):
-        raise HTTPException(status_code=422, detail="tournament_id が不正です")
-    try:
-        seed_number = int(form["seed_number"])
-    except (KeyError, ValueError):
-        raise HTTPException(status_code=422, detail="seed_number が不正です")
-
-    images = form.getlist("images")
-    pre_cropped_flags = [
-        str(value).strip().lower() in {"1", "true", "yes", "on"}
-        for value in form.getlist("image_pre_cropped")
-    ]
-    if not images:
-        raise HTTPException(status_code=422, detail="images が指定されていません")
-
     saved_paths = []
+    output_paths = []
+    keep_outputs = False
     try:
-        for idx, image in enumerate(images):
-            original_name = Path(image.filename or "deck.png").name
-            file_location = (
-                f"{UPLOAD_DIR}/tour_{tournament_id}_seed_{seed_number}"
-                f"_img_{idx}_{original_name}"
-            )
-            saved_paths.append(file_location)
-            with open(file_location, "wb") as buffer:
-                shutil.copyfileobj(image.file, buffer)
+        async with deck_form(request, CHAMPION_DECK_MAX_IMAGES, CHAMPION_DECK_MAX_IMAGES + 2) as form:
+            try:
+                tournament_id = int(form["tournament_id"])
+                seed_number = int(form["seed_number"])
+            except (KeyError, TypeError, ValueError):
+                raise HTTPException(422, "大会IDとシード番号を確認してください。") from None
+            if not 0 < tournament_id <= 2_147_483_647 or not 1 <= seed_number <= 64:
+                raise HTTPException(422, "大会IDとシード番号を確認してください。")
+            tournament = require_tournament_manager(tournament_id, db, current_user)
+            require_unpublished_champion_edit(tournament)
+            # Individual first-time registration may legitimately start from an empty seed.
+            get_seed_player(tournament, seed_number, db)
+            pre_cropped_flags = await stage_deck_images(form, saved_paths, UPLOAD_DIR, CHAMPION_DECK_MAX_IMAGES)
 
         try:
-            return await run_cpu_analysis(
+            result = await run_cpu_analysis(
                 process_images,
                 saved_paths,
                 tournament_id,
                 seed_number,
                 pre_cropped_flags=pre_cropped_flags,
+                created_output_paths=output_paths,
                 reservation=request_analysis_reservation(_analysis_capacity),
             )
+            keep_outputs = True
+            return result
         except AnalysisBusyError as e:
             raise HTTPException(
                 status_code=429,
                 detail="画像解析が混み合っています。数秒後にもう一度お試しください。",
                 headers={"Retry-After": "5"},
             ) from e
-        except Exception as e:
-            import traceback
-            print(f"[analyze_deck] process_images でエラーが発生しました: {e}")
-            traceback.print_exc()
-            raise HTTPException(status_code=500, detail=str(e))
+        except ValueError as exc:
+            raise HTTPException(422, "編成画像からキャラクター領域を検出できません。") from exc
+        except Exception as exc:
+            raise HTTPException(500, "編成画像の解析に失敗しました。") from exc
     finally:
-        for path in saved_paths:
+        for path in saved_paths + ([] if keep_outputs else output_paths):
             delete_upload_file(path)
 
 @app.post("/api/analyze/match_result")

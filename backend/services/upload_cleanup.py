@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -11,6 +12,7 @@ CROPPED_DIR = (UPLOAD_ROOT / "cropped").resolve()
 PLAYER_ICONS_DIR = (UPLOAD_ROOT / "player_icons").resolve()
 
 TEMP_ROOT_PREFIXES = ("tour_", "match_")
+DECK_INPUT_NAME = re.compile(r"(?:deck_input_[a-z0-9_]+\.tmp|champion_t\d+_p\d+_[0-9a-f]{12}_\d+\.[^/]+)")
 TEMP_CROP_PREFIX = "crop_"
 PLAYER_ICON_PREFIX = "player_icon_"
 
@@ -68,7 +70,7 @@ def cleanup_stale_uploads(
     一時アップロードファイルを削除する。
 
     対象:
-    - uploads/ 直下の tour_* / match_* 一時ファイル（stale）
+    - uploads/ 直下の試合・編成解析の一時入力ファイル（stale）
     - uploads/cropped/ 内の crop_*.png（一時解析画像）
     - uploads/cropped/ 内の player_icon_*.png（未参照かつ stale）
 
@@ -84,7 +86,7 @@ def cleanup_stale_uploads(
         for path in UPLOAD_ROOT.iterdir():
             if (
                 path.is_file()
-                and path.name.startswith(TEMP_ROOT_PREFIXES)
+                and (path.name.startswith(TEMP_ROOT_PREFIXES) or DECK_INPUT_NAME.fullmatch(path.name))
                 and path.stat().st_mtime < cutoff
             ):
                 deleted += int(delete_upload_file(path))

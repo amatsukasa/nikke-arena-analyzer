@@ -21,6 +21,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
+from starlette.datastructures import Headers  # noqa: E402
 
 from database import Base, SessionLocal, engine  # noqa: E402
 import main  # noqa: E402
@@ -29,23 +30,24 @@ import schemas  # noqa: E402
 from services import upload_cleanup  # noqa: E402
 
 
-class FakeForm:
-    def __init__(self, images, flags=None):
-        self.values = {"images": images, "image_pre_cropped": flags or []}
-
-    def getlist(self, key):
-        return self.values.get(key, [])
-
-
 class FakeRequest:
+    headers = Headers({"Content-Type": "multipart/form-data; boundary=test-deck"})
+
     def __init__(self, images, flags=None):
-        self.form_data = FakeForm(images, flags)
+        self.images = images
+        self.flags = flags or []
         self.form_called = False
 
-    async def form(self, **kwargs):
+    async def stream(self):
         self.form_called = True
-        self.form_kwargs = kwargs
-        return self.form_data
+        for flag in self.flags:
+            yield f'--test-deck\r\nContent-Disposition: form-data; name="image_pre_cropped"\r\n\r\n{flag}\r\n'.encode()
+        for image in self.images:
+            yield (f'--test-deck\r\nContent-Disposition: form-data; name="images"; filename="{image.filename}"\r\n'
+                   f'Content-Type: {image.content_type}\r\n\r\n').encode()
+            yield await image.read()
+            yield b"\r\n"
+        yield b"--test-deck--\r\n"
 
 
 class ChampionTeamsApiTest(unittest.TestCase):
@@ -165,7 +167,9 @@ class ChampionTeamsApiTest(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, status)
 
     @staticmethod
-    def _upload(content=b"image", content_type="image/png", name="deck.png"):
+    def _upload(content=None, content_type="image/png", name="deck.png"):
+        if content is None:
+            content = cv2.imencode(".png", np.zeros((20, 20, 3), dtype=np.uint8))[1].tobytes()
         return UploadFile(BytesIO(content), filename=name, headers={"content-type": content_type})
 
     def test_save_five_teams_orders_response_and_supports_null_seed(self):
@@ -471,7 +475,7 @@ class ChampionTeamsApiTest(unittest.TestCase):
 
     def test_analyze_one_and_five_images_keep_crop_urls_until_save(self):
         for count in (1, 5):
-            request = FakeRequest([self._upload(content=f"image-{index}".encode()) for index in range(count)])
+            request = FakeRequest([self._upload() for _ in range(count)])
             observed_paths = []
             retained_paths = []
             def fake_process(paths, tournament_id, reference, **kwargs):
@@ -595,6 +599,13 @@ class ChampionTeamsApiTest(unittest.TestCase):
                 asyncio.run(main.analyze_champion_deck(tournament_id, player_id, request, self.db, user))
             self.assertEqual(raised.exception.status_code, status)
             self.assertFalse(request.form_called)
+        self.champion.publication_status = "published"
+        self.db.commit()
+        request = FakeRequest([self._upload()])
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(main.analyze_champion_deck(self.champion.id, self.player.id, request, self.db, self.owner))
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertFalse(request.form_called)
         expected = {
             ("POST", "/api/tournaments/{tournament_id}/players/by-id/{player_id}/analyze-deck", main.analyze_champion_deck),
             ("PUT", "/api/tournaments/{tournament_id}/players/by-id/{player_id}/teams", main.save_champion_teams),

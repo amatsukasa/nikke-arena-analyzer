@@ -64,6 +64,20 @@ class UploadCleanupTests(unittest.TestCase):
             )
         )
 
+    def test_stale_deck_input_cleanup_does_not_remove_other_files_or_fresh_inputs(self):
+        old_input = self.root / "deck_input_zxy123_4.tmp"
+        old_champion = self.root / "champion_t1_p5_0123456789ab_0.png"
+        unrelated = self.root / "champion_title.png"
+        fresh = self.root / "deck_input_abcdefg1.tmp"
+        for path in (old_input, old_champion, unrelated):
+            self.make_stale(path)
+        fresh.write_bytes(b"image")
+        self.assertEqual(upload_cleanup.cleanup_stale_uploads(set()), 2)
+        self.assertFalse(old_input.exists())
+        self.assertFalse(old_champion.exists())
+        self.assertTrue(unrelated.exists())
+        self.assertTrue(fresh.exists())
+
     def test_registered_crop_cleanup_only_deletes_temporary_crops(self):
         crop = self.cropped / "crop_t1_s1_r1_c1.png"
         preview = self.cropped / "crop_t1_s1_r1_c1_preview.webp"
