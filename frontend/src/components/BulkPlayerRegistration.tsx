@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/I18nProvider";
 import { localizePath } from "../i18n/config";
 import PlayerIconEditor from "./PlayerIconEditor";
-import BulkPlayerNameCrop, { OCR_OPTIONS, previewNameCrop, shiftNameBox, type Box } from "./BulkPlayerNameCrop";
 import { usePlayerIconCropSettings } from "../hooks/usePlayerIconCropSettings";
 
 type Target = {
@@ -17,39 +16,15 @@ type Slot = {
   position: number;
   side: "left" | "right";
   row: number;
-  icon_box: Box;
-  name_box: Box;
-  card_box: Box;
+  icon_box: [number, number, number, number];
   icon_detected: boolean;
-  name_detected: boolean;
   icon: string;
-  name_image: string;
-  candidates: Candidate[];
-  reason: string;
 };
-type Candidate = { text: string; sources: string[] };
-type NameOcr = { candidates: Candidate[]; reason: string };
-type EditedNameCrop = NameOcr & { box: Box; preview: string };
 type Analysis = { width: number; height: number; slots: Slot[] };
 type Review = { target: number; name: string | null; useIcon: boolean; customIcon?: string };
 const MAX_BYTES = 10 * 1024 * 1024;
 const controls = "rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 disabled:opacity-50";
 const png = (data: string) => "data:image/png;base64," + data;
-const reasons: Record<string, string> = {
-  review: "候補を確認", unread: "読み取りなし", edited: "切り出し補正済み・OCR未実行",
-  timeout: "読み取り時間超過", language_unavailable: "選択した言語モデルが未導入",
-};
-
-function mergeCandidates(previous: Candidate[], next: Candidate[]) {
-  const unique = new Map<string, Set<string>>();
-  for (const candidate of [...previous, ...next]) {
-    const sources = unique.get(candidate.text) ?? new Set<string>();
-    for (const source of candidate.sources) sources.add(source);
-    unique.set(candidate.text, sources);
-  }
-  return Array.from(unique, ([text, sources]) => ({ text, sources: Array.from(sources) }));
-}
-
 async function body<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}));
   if (response.ok) return data;
@@ -90,14 +65,9 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
-  const [language, setLanguage] = useState("jpn+eng");
   const [reviews, setReviews] = useState<Review[]>([]);
   const [verify, setVerify] = useState(false);
-  const [busy, setBusy] = useState<"" | "analysis" | "name" | "save">("");
-  const [nameEditor, setNameEditor] = useState<number | null>(null);
-  const [nameLanguage, setNameLanguage] = useState(language);
-  const [nameCrops, setNameCrops] = useState<Record<number, EditedNameCrop>>({});
-  const [nameNotice, setNameNotice] = useState("");
+  const [busy, setBusy] = useState<"" | "analysis" | "save">("");
   const [error, setError] = useState("");
   const [correcting, setCorrecting] = useState<number | null>(null);
   const [correctionFile, setCorrectionFile] = useState<File | null>(null);
@@ -131,7 +101,6 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
       setError("10 MiB以下のPNG・JPEG・WebP画像を選択してください。"); return;
     }
     setFile(selected); setError(""); setAnalysis(null); setReviews([]); setVerify(false); setCorrecting(null);
-    setNameEditor(null); setNameCrops({}); setNameNotice("");
   }
 
   async function analyze() {
@@ -141,16 +110,10 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
     active.current = controller;
     setError(""); setBusy("analysis"); setVerify(false);
     try {
-      const result = await body<Analysis>(await fetch(base + "/analyze?language=" + encodeURIComponent(language), {
+      const result = await body<Analysis>(await fetch(base + "/analyze", {
         method: "POST", headers: { "Content-Type": file.type }, body: file, signal: controller.signal,
       }));
-      setAnalysis(previous => previous ? {
-        ...result,
-        slots: result.slots.map(slot => ({
-          ...slot,
-          candidates: mergeCandidates(previous.slots.find(item => item.position === slot.position)?.candidates ?? [], slot.candidates),
-        })),
-      } : result);
+      setAnalysis(result);
       setReviews(previous => previous.length ? previous : result.slots.map(slot => ({
         target: slot.position, name: null, useIcon: slot.icon_detected && !targets.find(target => target.position === slot.position)?.player?.icon_url,
       })));
@@ -168,7 +131,6 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
 
   async function openCorrection(slot: Slot, index: number) {
     if (!file) return;
-    setNameEditor(null);
     setCorrecting(index);
     setCorrectionFile(null);
     try {
@@ -191,60 +153,6 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
     }
   }
 
-  async function applyNameCrop(slot: Slot, box: Box, read: boolean, share: boolean) {
-    if (!file || !analysis || running.current) return;
-    running.current = true;
-    const controller = new AbortController();
-    active.current = controller;
-    setBusy("name"); setVerify(false); setError(""); setNameNotice("");
-    try {
-      const image = await createImageBitmap(file);
-      try {
-        const current = await previewNameCrop(image, box);
-        const previous = nameCrops[slot.position];
-        const unchanged = previous && previous.box.every((value, index) => value === box[index]);
-        const preserved = unchanged ? previous.candidates : [];
-        const edits: Record<number, EditedNameCrop> = {
-          [slot.position]: { box, preview: current.preview, candidates: preserved,
-            reason: unchanged ? previous.reason : "edited" },
-        };
-        if (share) {
-          const dx = (box[0] + box[2] - slot.name_box[0] - slot.name_box[2]) / 2;
-          const dy = (box[1] + box[3] - slot.name_box[1] - slot.name_box[3]) / 2;
-          const height = slot.card_box[3] - slot.card_box[1];
-          for (const other of analysis.slots) {
-            if (other.position === slot.position || nameCrops[other.position]) continue;
-            const ratio = (other.card_box[3] - other.card_box[1]) / height;
-            const moved = shiftNameBox(other.name_box, dx * ratio, dy * ratio, image.width, image.height);
-            if (moved.every((value, index) => value === other.name_box[index])) continue;
-            const cropped = await previewNameCrop(image, moved);
-            edits[other.position] = { box: moved, preview: cropped.preview, candidates: [], reason: "edited" };
-          }
-          setNameNotice((Object.keys(edits).length - 1) + "件の未補正枠に移動量を適用しました。各枠の切り出しを再確認してください。");
-        }
-        setNameCrops(old => ({ ...old, ...edits }));
-        if (!read || controller.signal.aborted) {
-          setNameEditor(null);
-          return;
-        }
-        const result = await body<NameOcr>(await fetch(base + "/ocr-name?language=" + encodeURIComponent(nameLanguage), {
-          method: "POST", headers: { "Content-Type": "image/png" }, body: current.blob, signal: controller.signal,
-        }));
-        setNameCrops(old => ({
-          ...old, [slot.position]: { ...edits[slot.position], reason: result.reason,
-            candidates: mergeCandidates(preserved, result.candidates) },
-        }));
-        setNameEditor(null);
-      } finally {
-        image.close();
-      }
-    } catch (caught) {
-      if (!controller.signal.aborted) setError((caught as Error).message);
-    } finally {
-      active.current = null; running.current = false; setBusy("");
-    }
-  }
-
   const completeMapping = reviews.length === 8 && new Set(reviews.map(row => row.target)).size === 8;
   const numberLabel = champion ? "対抗戦枠" : "シード";
   async function save() {
@@ -263,7 +171,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ players }),
       }));
       committed.current = true;
-      setSaved(true); setAnalysis(null); setFile(null); setReviews([]); setTargets([]); setNameCrops({});
+      setSaved(true); setAnalysis(null); setFile(null); setReviews([]); setTargets([]);
     } catch (caught) {
       setError(committed.current ? "保存しました。大会画面を再読み込みしてください。" : (caught as Error).message);
     } finally {
@@ -294,17 +202,11 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
           <input type="file" className="block max-w-full pt-2" accept="image/png,image/jpeg,image/webp"
             onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} />
         </label>
-        <label className="grid gap-1 text-sm">名前のOCR言語
-          <select value={language} className={controls} onChange={event => setLanguage(event.target.value)}>
-            {OCR_OPTIONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-          </select>
-        </label>
         <button type="button" className={controls} disabled={!file || targets.length !== 8 || Boolean(busy)} onClick={() => void analyze()}>
-          {busy === "analysis" ? "8枠を読み取り中…" : analysis ? "この言語で再読み取り" : "画像を読み取る"}
+          {busy === "analysis" ? "8枠を読み取り中…" : analysis ? "画像を読み取り直す" : "画像を読み取る"}
         </button>
       </div>
-      <p className="text-sm text-slate-400">簡体字・繁体字・韓国語・フランス語の読み取りには追加の言語モデルが必要です。名前は空欄のまま登録できます。</p>
-      {nameNotice && <p role="status" className="text-sm text-amber-200">{nameNotice}</p>}
+      <p className="text-sm text-slate-400">非公開ネームは任意入力です。</p>
       {analysis && preview && <details open className="rounded-xl border border-slate-700 p-3">
         <summary className="cursor-pointer font-bold">ゲーム画面のタブ・初戦位置を照合</summary>
         <p className="my-2 text-sm text-amber-200">画像のタブ番号は自動確定されません。ゲーム画面と大会のトーナメント表を見比べてください。</p>
@@ -324,9 +226,6 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
           const target = targets.find(item => item.position === row.target)!;
           const oldName = target.player?.private_name ?? "";
           const icon = row.customIcon ?? slot.icon;
-          const edited = nameCrops[slot.position];
-          const candidates = edited?.candidates ?? slot.candidates;
-          const reason = edited?.reason ?? slot.reason;
           return <section key={slot.position} className="min-w-0 rounded-xl border border-slate-700 p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-bold">{slot.side === "left" ? "左" : "右"}側・上から{slot.row}番目</h3>
@@ -341,35 +240,16 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
             <div className="flex flex-wrap items-center gap-3">
               {target.player?.icon_url && <img src={target.player.icon_url} alt="既存アイコン" className="h-12 w-12 rounded-full object-cover" />}
               <img src={png(icon)} alt="切り出した指揮官アイコン" className="h-14 w-14 rounded-full object-cover" />
-              <img src={edited?.preview ?? png(slot.name_image)} alt="元画像の名前部分" className="h-auto max-h-14 max-w-[70%] rounded object-contain" />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <label className="text-sm"><input type="checkbox" checked={row.useIcon} onChange={event => update(index, { useIcon: event.target.checked })} />
                 {" "}{target.player?.icon_url ? "既存アイコンを変更" : "アイコンを登録"}
               </label>
               <button type="button" className={controls} onClick={() => void openCorrection(slot, index)}>アイコンを切り出し直す</button>
-              <button type="button" className={controls} onClick={() => {
-                setCorrecting(null); setNameLanguage(language); setNameEditor(slot.position);
-              }}>名前を切り出し直す</button>
             </div>
             {correcting === index && <BulkIconCorrection optionalFile={correctionFile} icon={icon} disabled={Boolean(busy)}
               onSet={value => { update(index, { customIcon: value, useIcon: true }); setCorrecting(null); }} />}
-            {nameEditor === slot.position && preview && <BulkPlayerNameCrop
-              source={preview} width={analysis.width} height={analysis.height} card={slot.card_box}
-              initial={edited?.box ?? slot.name_box} language={nameLanguage} setLanguage={setNameLanguage}
-              busy={Boolean(busy)} onClose={() => setNameEditor(null)}
-              onApply={(box, read, share) => void applyNameCrop(slot, box, read, share)} />}
             {!slot.icon_detected && !row.customIcon && <p className="mt-2 text-sm text-amber-200">要確認 · アイコンの輪郭を特定できませんでした。</p>}
-            {!slot.name_detected && !edited && <p className="mt-2 text-sm text-amber-200">要確認 · 名前1行の位置を特定できませんでした。</p>}
-            <p className="mt-2 text-sm text-slate-400">{reasons[reason] ?? "要確認"}</p>
-            {candidates.map(candidate => <div key={candidate.text} className="mt-1 flex flex-wrap items-center gap-2">
-              <div className="min-w-0">
-                <span className="select-text break-all" dir="auto">{candidate.text}</span>
-                <p className="text-xs text-slate-400">{candidate.sources.join(" / ")}</p>
-              </div>
-              <button type="button" className={controls} onClick={() => update(index, { name: candidate.text })}>候補を使う</button>
-              <button type="button" className={controls} onClick={() => void navigator.clipboard.writeText(candidate.text).catch(() => setError("候補を選択してコピーしてください。"))}>コピー</button>
-            </div>)}
             <label className="mt-2 grid gap-1 text-sm">非公開ネーム（任意）
               <input className={controls} dir="auto" value={row.name ?? oldName}
                 onChange={event => { if (Array.from(event.target.value).length <= 50) update(index, { name: event.target.value }); }} />

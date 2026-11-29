@@ -192,47 +192,20 @@ class BulkPlayersTest(unittest.TestCase):
                                          headers={"content-type": "image/png"}).status_code, 413)
         self.assertEqual(self.client.post(analyze, content=b"x", headers={"content-type": "image/svg+xml"}).status_code, 422)
 
-    def test_timeout_returns_editable_slots_with_no_saved_images(self):
-        with patch("services.bracket_image.recognized_text", side_effect=RuntimeError):
-            response = self.client.post(self.base() + "/analyze", content=screenshot(), headers={"content-type": "image/png"})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers["cache-control"], "private, no-store")
-        self.assertEqual([slot["reason"] for slot in response.json()["slots"]], ["timeout"] * 8)
-        self.assertEqual([slot["suggested_number"] for slot in response.json()["slots"]], list(range(1, 9)))
-        self.assertEqual(list(self.root.iterdir()), [])
-        self.assertEqual(self.client.get("/api/uploads/cropped/crop_t1_s1_000000000000_r1_c1.png").status_code, 404)
-
-    def test_name_ocr_only_reads_one_region_and_keeps_candidates_distinct(self):
-        raw = png(Image.new("RGB", (100, 24), "black"))
-        url = self.base(group=8) + "/ocr-name?language=fra"
-        with patch("services.bracket_image.recognized_text", side_effect=[
-            ("Nom", 20), ("Autre", 95), ("Nom", 30),
-        ]) as ocr:
-            response = self.client.post(url, content=raw, headers={"content-type": "image/png"})
+    def test_analysis_returns_only_icon_data_and_preserves_existing_names(self):
+        response = self.client.post(self.base(group=8) + "/analyze", content=screenshot(),
+                                    headers={"content-type": "image/png"})
         self.assertEqual(response.status_code, 200)
         self.assertIn("no-store", response.headers["cache-control"])
-        self.assertEqual([item["text"] for item in response.json()["candidates"]], ["Nom", "Autre"])
-        self.assertEqual(len(response.json()["candidates"][0]["sources"]), 2)
-        self.assertEqual([call.args[1] for call in ocr.call_args_list], ["fra"] * 3)
+        slots = response.json()["slots"]
+        self.assertEqual([slot["suggested_number"] for slot in slots], list(range(57, 65)))
+        self.assertEqual(set(slots[0]), {"position", "row", "side", "icon", "icon_box", "icon_detected", "suggested_number"})
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(self.client.post(self.base() + "/ocr-name").status_code, 404)
+        url = self.base(group=8)
+        self.assertEqual(self.client.put(url, json=self.payload(url)).status_code, 200)
         with self.session() as db:
-            self.assertEqual(db.query(models.Player).count(), 1)
-        self.assertEqual(self.client.post(self.base(tid=3) + "/ocr-name", content=raw,
-                                          headers={"content-type": "image/png"}).status_code, 409)
-        self.actor = SimpleNamespace(id=9, role="contributor")
-        self.assertEqual(self.client.post(url, content=raw, headers={"content-type": "image/png"}).status_code, 403)
-
-    def test_name_crop_limits_and_timeout(self):
-        url = self.base() + "/ocr-name"
-        headers = {"content-type": "image/png"}
-        self.assertEqual(self.client.post(url, content=b"bad image", headers=headers).status_code, 422)
-        self.assertEqual(self.client.post(url, content=b"a" * (1024 * 1024 + 1), headers=headers).status_code, 413)
-        too_many_pixels = png(Image.new("RGB", (1500, 100), "black"))
-        self.assertEqual(self.client.post(url, content=too_many_pixels, headers=headers).status_code, 413)
-        raw = png(Image.new("RGB", (100, 24), "black"))
-        with patch("services.bracket_image.recognized_text", side_effect=RuntimeError):
-            response = self.client.post(url, content=raw, headers=headers)
-        self.assertEqual(response.json()["reason"], "timeout")
-        self.assertEqual(response.json()["timeouts"], 3)
+            self.assertEqual(db.get(models.Player, 33).private_name, "Old")
 
     def test_sweep_clears_orphaned_bulk_files_only(self):
         root = self.root / "player_icons"
