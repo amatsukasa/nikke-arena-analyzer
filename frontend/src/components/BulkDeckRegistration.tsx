@@ -103,13 +103,13 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
   const [message, setMessage] = useState("");
   const [selection, setSelection] = useState<Selection | null>(null);
   const [inspection, setInspection] = useState<number | null>(null);
-  const [rowFrom, setRowFrom] = useState(0);
-  const [rowTo, setRowTo] = useState(1);
+  const [rowMoveNotice, setRowMoveNotice] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [anomalyConfirmed, setAnomalyConfirmed] = useState(false);
   const [finished, setFinished] = useState(false);
   const running = useRef(false);
   const mounted = useRef(true);
+  const rowHeaders = useRef<(HTMLTableCellElement | null)[]>([]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -124,6 +124,7 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
     setConfirmed(false);
     setAnomalyConfirmed(false);
     setFinished(false);
+    setRowMoveNotice("");
   }
 
   async function choose(files: File[]) {
@@ -191,17 +192,22 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
     if (grid[cell] != null) setSelection({ cell });
   }
 
-  function reorderRows() {
-    if (running.current || rowFrom === rowTo) return;
+  function moveRow(row: number, direction: -1 | 1) {
+    const destination = row + direction;
+    if (running.current || destination < 0 || destination >= targets.length) return;
     setGrid(current => {
       const next = current.slice();
-      for (let i = 0; i < 5; i++) {
-        const a = rowFrom * 5 + i, b = rowTo * 5 + i;
+      for (let col = 0; col < ROUNDS.length; col++) {
+        const a = row * ROUNDS.length + col, b = destination * ROUNDS.length + col;
         [next[a], next[b]] = [next[b], next[a]];
       }
       return next;
     });
     setSelection(null); invalidate();
+    setRowMoveNotice(`${targetLabel(row)}と${targetLabel(destination)}の編成を入れ替えました。`);
+    const header = rowHeaders.current[destination];
+    const nextButton = header?.querySelector<HTMLButtonElement>(`button[data-direction="${direction}"]:enabled`);
+    (nextButton ?? header?.querySelector<HTMLButtonElement>("button:enabled"))?.focus();
   }
 
   function drag(event: React.DragEvent, source: Selection) {
@@ -276,14 +282,9 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
         </details>}
       </div>
 
-      <div className="flex flex-wrap items-end gap-2">
-        {[{ label: "交換元の行", value: rowFrom, set: setRowFrom }, { label: "交換先の行", value: rowTo, set: setRowTo }].map(field =>
-          <label key={field.label} className="grid gap-1 text-sm">{field.label}
-            <select className={control} value={field.value} onChange={event => field.set(Number(event.target.value))}>
-              {targets.map((target, i) => <option key={target.id} value={i}>{targetLabel(i)}</option>)}
-            </select>
-          </label>)}
-        <button type="button" className={control} disabled={rowFrom === rowTo} onClick={reorderRows}>行を交換</button>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="basis-full text-sm text-slate-300">▲▼で編成5枚を隣の枠と入れ替えられます。</p>
+        <p role="status" className="sr-only">{rowMoveNotice}</p>
         <p role="status" className="text-sm text-slate-400">{selection ? "移動先を選んでください。" : <>
           画像を選んでから移動先をタップすると交換できます。<span className="hidden lg:inline"> ドラッグでも交換できます。</span>
         </>}</p>
@@ -299,10 +300,26 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
           <tbody role="rowgroup" className="block space-y-4 lg:table-row-group lg:space-y-0">
             {targets.map((target, row) => <tr key={target.id} role="row"
               className="grid grid-cols-2 gap-2 rounded-xl border border-slate-700 p-2 align-top lg:table-row lg:rounded-none lg:border-0 lg:border-t lg:p-0">
-            <th role="rowheader" scope="row" className="col-span-2 block min-w-0 p-2 lg:table-cell lg:p-3">
-              {target.icon_url && <img src={target.icon_url} alt="" className="mb-2 h-10 w-10 rounded-full object-cover" />}
-              <span className="text-sm">{targetLabel(row)}</span>
-              {target.private_name && <span dir="auto" className="block break-all text-xs font-normal text-slate-300">{target.private_name}</span>}
+            <th role="rowheader" scope="row" className="col-span-2 block min-w-0 p-2 lg:table-cell lg:p-3"
+              ref={header => { rowHeaders.current[row] = header; }}>
+              <div className="flex items-start justify-between gap-2 lg:flex-col">
+                <div className="min-w-0">
+                  {target.icon_url && <img src={target.icon_url} alt="" className="mb-2 h-10 w-10 rounded-full object-cover" />}
+                  <span className="text-sm">{targetLabel(row)}</span>
+                  {target.private_name && <span dir="auto" className="block break-all text-xs font-normal text-slate-300">{target.private_name}</span>}
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  {([-1, 1] as const).map(direction => {
+                    const label = direction === -1 ? "一つ上へ移動" : "一つ下へ移動";
+                    return <button key={direction} type="button" data-direction={direction}
+                      aria-label={`${targetLabel(row)}の編成5枚を${label}`} title={label}
+                      className="min-h-11 min-w-11 rounded-lg border border-slate-600 bg-slate-900 text-sm text-slate-200 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-30"
+                      disabled={row + direction < 0 || row + direction >= targets.length} onClick={() => moveRow(row, direction)}>
+                      {direction === -1 ? "▲" : "▼"}
+                    </button>;
+                  })}
+                </div>
+              </div>
             </th>
             {ROUNDS.map((round, col) => {
               const cell = row * 5 + col, index = grid[cell], item = index == null ? null : items[index];
