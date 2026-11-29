@@ -7003,6 +7003,28 @@ def persist_bulk_players(tournament_id, group, rows, icons, db, actor):
     return result
 
 
+def require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, *, lock=False):
+    if not (0 < tournament_id <= 2_147_483_647 and 0 < player_id <= 2_147_483_647 and 1 <= round_number <= 5):
+        raise HTTPException(422, "大会・指揮官・ROUNDの指定を確認してください。")
+    try:
+        tournament = (require_legacy_registration_path if lock else require_tournament_manager)(tournament_id, db, actor)
+    except HTTPException as error:
+        if error.status_code == 404:
+            raise HTTPException(404, {"code": "tournament_missing", "message": "大会が見つかりません。"}) from None
+        raise
+    if actor.role != "admin" and tournament.created_by != actor.id:
+        raise HTTPException(403, "大会の編集権限がありません。")
+    require_unpublished_champion_edit(tournament)
+    field, allowed = bulk_players.positions(tournament, group)
+    player = db.query(models.Player).filter(
+        models.Player.id == player_id, models.Player.tournament_id == tournament_id,
+        getattr(models.Player, field).in_(allowed.values()),
+    ).first()
+    if player is None:
+        raise HTTPException(404, {"code": "roster_changed", "message": "対象の指揮官が登録先の枠にいません。"})
+    return tournament, player
+
+
 @app.post("/api/tournaments/{tournament_id}/bulk-decks/{group}/players/{player_id}/rounds/{round_number}")
 async def analyze_bulk_deck(
     tournament_id: int, group: int, player_id: int, round_number: int, request: Request,
@@ -7010,16 +7032,7 @@ async def analyze_bulk_deck(
     actor: models.AppUser = Depends(auth_module.get_current_user),
     capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
-    if not (0 < tournament_id <= 2_147_483_647 and 0 < player_id <= 2_147_483_647 and 1 <= round_number <= 5):
-        raise HTTPException(422, "大会・指揮官・ROUNDの指定を確認してください。")
-    tournament = bulk_player_tournament(tournament_id, group, db, actor)
-    field, allowed = bulk_players.positions(tournament, group)
-    player = db.query(models.Player).filter(
-        models.Player.id == player_id, models.Player.tournament_id == tournament_id,
-        getattr(models.Player, field).in_(allowed.values()),
-    ).first()
-    if player is None:
-        raise HTTPException(404, "指定した枠に指揮官が登録されていません。")
+    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor)
     data = await read_single_deck(request)
     try:
         analysis = await run_cpu_analysis(
@@ -7045,7 +7058,8 @@ async def analyze_bulk_deck(
         "teams": [{"team_number": round_number, "characters": [
             {
                 "character_id": character.get("predicted_character_id"),
-                "collection_level": character.get("collection_level"),
+                "collection_level": None if character.get("predicted_character_id") == EMPTY_SLOT_CHARACTER_ID
+                    else character.get("collection_level") or "unknown",
                 "collection_confidence": character.get("collection_confidence"),
                 "confidence": character.get("confidence"),
                 "unresolved": character.get("predicted_character_id") is None,

@@ -13,7 +13,7 @@ export type BulkDeckAssignment = Readonly<{
   targetNumber: number;
   round: Round;
 }>;
-type AnalysisResult =
+export type BulkDeckAnalysisResult =
   | { status: "success"; team: RegistrationTeam; detectedRound: Round | null }
   | { status: "failure"; message: string };
 
@@ -21,6 +21,20 @@ class AnalysisBusy extends Error {
   constructor(message: string, readonly waitMs: number) {
     super(message);
   }
+}
+
+class AnalysisPaused extends Error {}
+
+export function bulkDeckRoundPath(tournamentId: number, group: number, entry: BulkDeckAssignment) {
+  return `/api/tournaments/${tournamentId}/bulk-decks/${group}/players/${entry.playerId}/rounds/${entry.round}`;
+}
+
+export function bulkDeckError(data: unknown, fallback: string) {
+  if (data && typeof data === "object" && "detail" in data && data.detail &&
+    typeof data.detail === "object" && "message" in data.detail && typeof data.detail.message === "string") {
+    return data.detail.message;
+  }
+  return apiErrorMessage(data, fallback);
 }
 
 function waitForCapacity(signal: AbortSignal, delay: number) {
@@ -42,7 +56,7 @@ async function analyzeOne(tournamentId: number, group: number, entry: BulkDeckAs
   const timeout = AbortSignal.timeout(60_000);
   try {
     const response = await fetch(
-      `/api/tournaments/${tournamentId}/bulk-decks/${group}/players/${entry.playerId}/rounds/${entry.round}?pre_cropped=${prepared.preCropped}`,
+      bulkDeckRoundPath(tournamentId, group, entry) + "?pre_cropped=" + prepared.preCropped,
       {
         method: "POST", body: prepared.file, headers: { "Content-Type": prepared.file.type },
         signal: AbortSignal.any([signal, timeout]),
@@ -51,7 +65,13 @@ async function analyzeOne(tournamentId: number, group: number, entry: BulkDeckAs
     const data = await response.json().catch(() => null);
     timeout.throwIfAborted();
     if (!response.ok) {
-      const message = apiErrorMessage(data, "画像解析に失敗しました。再試行できます。");
+      const message = bulkDeckError(data, "画像解析に失敗しました。再試行できます。");
+      const code = data?.code ?? data?.detail?.code;
+      if (response.status === 401 || response.status === 403
+        || (response.status === 404 && ["tournament_missing", "roster_changed"].includes(code))
+        || (response.status === 409 && ["tournament_published", "registration_changed"].includes(code))) {
+        throw new AnalysisPaused(message);
+      }
       if (response.status === 429) {
         const seconds = Number(response.headers.get("Retry-After")) || 5;
         throw new AnalysisBusy(message, Math.max(1, Math.min(seconds, 5)) * 1000);
@@ -76,11 +96,12 @@ async function analyzeOne(tournamentId: number, group: number, entry: BulkDeckAs
 export function useBulkDeckAnalysis(tournamentId: number, group: number) {
   const active = useRef<AbortController | null>(null);
   const [batch, setBatch] = useState<readonly BulkDeckAssignment[]>([]);
-  const [results, setResults] = useState<Partial<Record<number, AnalysisResult>>>({});
+  const [results, setResults] = useState<Partial<Record<number, BulkDeckAnalysisResult>>>({});
   const [current, setCurrent] = useState<BulkDeckAssignment | null>(null);
   const [busy, setBusy] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [paused, setPaused] = useState("");
   useEffect(() => () => {
     const controller = active.current;
     active.current = null;
@@ -93,15 +114,21 @@ export function useBulkDeckAnalysis(tournamentId: number, group: number) {
     active.current = controller;
     setBusy(true);
     setCancelled(false);
+    setPaused("");
     try {
       for (const [index, entry] of entries.entries()) {
         if (active.current !== controller) return;
         setCurrent(entry);
-        let result: AnalysisResult;
+        let result: BulkDeckAnalysisResult;
         let waitMs = 0;
         try {
           result = await analyzeOne(tournamentId, group, entry, controller.signal);
         } catch (error) {
+          if (active.current !== controller) return;
+          if (error instanceof AnalysisPaused) {
+            setPaused(error.message);
+            return;
+          }
           if (error instanceof AnalysisBusy) waitMs = error.waitMs;
           result = { status: "failure", message: error instanceof TypeError
             ? "通信に失敗しました。接続を確認して再試行してください。"
@@ -148,10 +175,40 @@ export function useBulkDeckAnalysis(tournamentId: number, group: number) {
     setBatch([]);
     setResults({});
     setCancelled(false);
+    setPaused("");
+  }
+
+  async function replaceAndAnalyze(cell: number, file: File) {
+    const original = batch.find(entry => entry.cell === cell);
+    if (!original || active.current) return false;
+    const entry = { ...original, file };
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setPaused("");
+    setCancelled(false);
+    setCurrent(entry);
+    try {
+      const result = await analyzeOne(tournamentId, group, entry, controller.signal);
+      if (active.current !== controller) return false;
+      setBatch(previous => previous.map(item => item.cell === cell ? entry : item));
+      setResults(previous => ({ ...previous, [cell]: result }));
+      return true;
+    } catch (error) {
+      if (active.current !== controller) return false;
+      if (error instanceof AnalysisPaused) setPaused(error.message);
+      throw error;
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setCurrent(null);
+        setBusy(false);
+      }
+    }
   }
 
   return {
-    batch, results, current, busy, cancelled, waiting, start, cancel, clear,
+    batch, results, current, busy, cancelled, waiting, paused, start, cancel, clear, replaceAndAnalyze,
     retryFailed: () => void run(batch.filter(entry => results[entry.cell]?.status === "failure")),
     resume: () => void run(batch.filter(entry => !results[entry.cell])),
   };
