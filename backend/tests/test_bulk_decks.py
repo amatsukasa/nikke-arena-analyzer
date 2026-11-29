@@ -172,7 +172,13 @@ class BulkDeckTest(unittest.TestCase):
         self.assertEqual(self.client.post(source.replace("/slots/2", "/slots/1") + "/template", json=choice).status_code, 422)
         self.actor = SimpleNamespace(id=9, role="contributor")
         self.assertEqual(self.client.post(source + "/template", json=choice).status_code, 403)
+        self.actor = SimpleNamespace(id=1, role="contributor")
+        with patch("services.template_matcher.predict_character_match", return_value=SimpleNamespace(character_id=1)):
+            self.assertEqual(self.client.post(source + "/template", json=choice).status_code, 403)
         self.actor = SimpleNamespace(id=1, role="admin")
+        with patch.object(bulk_deck_templates, "write_accepted_template", side_effect=OSError):
+            self.assertEqual(self.client.post(source + "/template", json=choice).status_code, 500)
+        self.assertEqual(list(directory.iterdir()), [old])
         installed = self.client.post(source + "/template", json=choice).json()
         self.assertTrue(installed["added"])
         self.assertEqual(installed["filename"], "char_1_002_alt.png")

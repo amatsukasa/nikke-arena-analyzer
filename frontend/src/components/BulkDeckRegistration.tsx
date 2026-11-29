@@ -9,8 +9,7 @@ import {
 import { scanDeckFile, type ScannedDeckFrame } from "../lib/bulkDeckImage";
 import { BULK_DECK_CALIBRATION, BULK_DECK_PROFILE } from "../lib/bulkDeckProfile";
 import { useBulkDeckAnalysis, type BulkDeckAssignment } from "../hooks/useBulkDeckAnalysis";
-import { useCharacterCatalog } from "../hooks/useCharacterCatalog";
-import { COLLECTION_OPTIONS } from "../lib/collectionPresentation";
+import BulkDeckResults from "./BulkDeckResults";
 
 const PLAYER_COUNT = 8;
 const ROUNDS = [1, 2, 3, 4, 5] as const;
@@ -24,9 +23,11 @@ const caption = (n: number) => "ROUND " + String(n).padStart(2, "0");
 
 export type RegisteredDeckTarget = {
   number: number;
+  position: number;
   id: number;
   icon_url: string | null;
   private_name: string | null;
+  has_deck: boolean;
 };
 type Item = { file: File; frame: ScannedDeckFrame };
 type Selection = { cell: number } | { unassigned: number };
@@ -44,7 +45,7 @@ function Preview({ blob, label, enlarged }: { blob: Blob | null; label: string; 
     loading={enlarged ? "eager" : "lazy"} /> : <span className="py-5 text-xs text-slate-400">プレビューなし</span>;
 }
 
-function Inspect({ item, close }: { item: Item; close: () => void }) {
+function Inspect({ item, characters, close }: { item: Item; characters: string[] | null; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [original, setOriginal] = useState(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -57,12 +58,18 @@ function Inspect({ item, close }: { item: Item; close: () => void }) {
       </button>
       <button type="button" className={control} onClick={close}>閉じる</button>
     </div>
-    <Preview blob={original ? item.file : item.frame.preview} label={original ? "元スクリーンショット" : "確認用モーダル"} enlarged />
+    <div className={characters ? "grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem]" : ""}>
+      <Preview blob={original ? item.file : item.frame.preview} label={original ? "元スクリーンショット" : "確認用モーダル"} enlarged />
+      {characters && <section className="space-y-2 rounded-lg border border-slate-700 p-3 text-sm">
+        <h3 className="font-semibold">編成の確認結果</h3>
+        <ol className="list-inside list-decimal space-y-1">{characters.map((name, index) => <li key={index}>{name}</li>)}</ol>
+      </section>}
+    </div>
   </dialog>;
 }
 
-export function BulkDeckReview({ tournamentId, group, targets, champion }: {
-  tournamentId: number; group: number; targets: RegisteredDeckTarget[]; champion: boolean;
+export function BulkDeckReview({ tournamentId, group, targets, champion, revision, back }: {
+  tournamentId: number; group: number; targets: RegisteredDeckTarget[]; champion: boolean; revision: string; back: string;
 }) {
   const [items, setItems] = useState<Item[]>([]);
   const [grid, setGrid] = useState(blank);
@@ -73,13 +80,15 @@ export function BulkDeckReview({ tournamentId, group, targets, champion }: {
   const [message, setMessage] = useState("");
   const [selection, setSelection] = useState<Selection | null>(null);
   const [inspection, setInspection] = useState<number | null>(null);
+  const [comparisonCharacters, setComparisonCharacters] = useState<string[] | null>(null);
   const [rowMoveNotice, setRowMoveNotice] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [anomalyConfirmed, setAnomalyConfirmed] = useState(false);
   const analysis = useBulkDeckAnalysis(tournamentId, group);
   const locked = analysis.batch.length > 0;
-  const { characters } = useCharacterCatalog<{ id: number; name: string }>();
-  const characterNames = useMemo(() => new Map(characters.map(character => [character.id, character.name])), [characters]);
+  const [saved, setSaved] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const reviewBusyRef = useRef(false);
   const successes = Object.values(analysis.results).filter(result => result?.status === "success").length;
   const failures = Object.values(analysis.results).filter(result => result?.status === "failure").length;
   const pending = analysis.batch.length - successes - failures;
@@ -160,6 +169,45 @@ export function BulkDeckReview({ tournamentId, group, targets, champion }: {
       running.current = false;
       if (mounted.current) setLoading(false);
     }
+  }
+
+  async function replaceResult(cell: number, file: File) {
+    const index = grid[cell];
+    const entry = analysis.batch.find(item => item.cell === cell);
+    if (index == null || !entry || analysis.busy || running.current) return false;
+    running.current = true;
+    try {
+      const frame = await scanDeckFile(file, index, BULK_DECK_PROFILE);
+      if (!mounted.current) return false;
+      if (frame.status !== "valid") throw new Error("画像を差し替えられません。 " + frame.issues.join("、"));
+      if (frame.round != null && frame.round !== entry.round) throw new Error(caption(entry.round) + " の画像を選択してください。");
+      const nextItems = items.map(item => item.frame.index === index ? { file, frame } : item);
+      const frames = nextItems.map(item => item.frame);
+      const nextPairs = compareFrames(frames);
+      const nextOverrides = { ...overrides };
+      delete nextOverrides[index];
+      if (frame.round == null) nextOverrides[index] = entry.round;
+      const nextNotes = { ...scanNotes };
+      delete nextNotes[index];
+      const check = assessDeckAssignments(frames, grid, nextPairs, nextOverrides, nextNotes, BULK_DECK_CALIBRATION);
+      if (!check.ready) throw new Error("重複または割当との不一致があります。差し替え画像を確認してください。");
+      const row = Math.floor(cell / ROUNDS.length) + 1;
+      const warnings = check.warnings.filter(note => !validation.warnings.includes(note)
+        || new RegExp(`(?:画像 ${index + 1}|枠 ${row}|と ${row})(?:\\D|$)`).test(note));
+      if (warnings.length && !window.confirm("元画像を確認し、この枠に差し替えますか？\n" + warnings.join("\n"))) return false;
+      if (!await analysis.replaceAndAnalyze(cell, file) || !mounted.current) return false;
+      setItems(nextItems); setPairs(nextPairs); setOverrides(nextOverrides); setScanNotes(nextNotes);
+      return true;
+    } finally {
+      running.current = false;
+    }
+  }
+
+  function completeSave() {
+    setSaved(true);
+    setInspection(null);
+    analysis.clear();
+    setItems([]); setGrid(blank()); setPairs([]); setOverrides({}); setScanNotes({});
   }
 
   function exchange(from: Selection, destination: number) {
@@ -254,8 +302,13 @@ export function BulkDeckReview({ tournamentId, group, targets, champion }: {
     </div>;
   }
 
+  if (saved) return <section role="status" className="space-y-3 rounded-xl border border-emerald-600 bg-emerald-950 p-4">
+    <p className="font-bold">8人分の初回編成40件を保存しました。</p>
+    <a href={back} className="inline-block underline">大会・タブへ戻る</a>
+  </section>;
+
   return <div className="min-w-0 space-y-5">
-    <section className="rounded-xl border border-slate-700 p-4">
+    {!locked && <section className="rounded-xl border border-slate-700 p-4">
       <p>編成画像40枚を読み込み、プレイヤーごとに5枚を確認します。登録先の枠はご自身で確認してください。</p>
       <p className="mt-1 text-sm text-slate-400">対応する撮影画面は検証済みの縦長レイアウトです。画像はブラウザ内で処理します。</p>
       <label className="mt-4 block cursor-pointer rounded-xl border-2 border-dashed border-slate-600 p-4"
@@ -267,7 +320,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion }: {
       </label>
       {loading && <p role="status" className="mt-3">画像を処理しています · {progress}/40</p>}
       {message && <p role="status" className="mt-3 text-amber-200">{message}</p>}
-    </section>
+    </section>}
 
     {items.length > 0 && <fieldset disabled={loading} className="w-full min-w-0 space-y-4">
       <div className="rounded-xl border border-slate-700 p-4">
@@ -293,18 +346,24 @@ export function BulkDeckReview({ tournamentId, group, targets, champion }: {
         {analysis.current && <p>{targetNumberLabel(analysis.current.targetNumber)} · {caption(analysis.current.round)} を解析中</p>}
         {analysis.waiting && <p className="text-sm text-amber-200">サーバーが混み合っています。少し待って次の画像に進みます。</p>}
         {analysis.cancelled && <p className="text-sm text-amber-200">送信を停止しました。成功済みの結果を保持しました。処理中だった画像はサーバーで完了まで動く場合があります。</p>}
+        {analysis.paused && <div role="alert" className="space-y-1 text-sm text-amber-200">
+          <p>解析を一時停止しました。{analysis.paused}</p>
+          <p>別タブでログインや大会の状態を確認し、問題を解消してから再開してください。認識結果はこの画面に保持されています。</p>
+        </div>}
         <div className="flex flex-wrap gap-2">
           {analysis.busy ? <button type="button" className={control} onClick={analysis.cancel}>解析をキャンセル</button> : <>
-            {pending > 0 && <button type="button" className={control} onClick={analysis.resume}>未処理の画像を解析</button>}
-            {failures > 0 && <button type="button" className={control} onClick={analysis.retryFailed}>失敗した画像だけ再解析</button>}
-            <button type="button" className={control} onClick={() => {
+            {pending > 0 && <button type="button" className={control} disabled={reviewBusy}
+              onClick={() => { if (!reviewBusyRef.current) analysis.resume(); }}>未処理の画像を解析</button>}
+            {failures > 0 && <button type="button" className={control} disabled={reviewBusy}
+              onClick={() => { if (!reviewBusyRef.current) analysis.retryFailed(); }}>失敗した画像だけ再解析</button>}
+            <button type="button" className={control} disabled={reviewBusy} onClick={() => {
+              if (reviewBusyRef.current) return;
               if (!window.confirm("解析結果を破棄して割当の編集に戻りますか？")) return;
               analysis.clear();
               invalidate();
             }}>割当の編集に戻る</button>
           </>}
         </div>
-        <p className="text-sm text-slate-400">認識結果はこの画面で確認できます。編成の保存は次の段階で対応します。</p>
       </div> : <div className="flex flex-wrap items-center gap-2">
         <p className="basis-full text-sm text-slate-300">▲▼で編成5枚を隣の枠と入れ替えられます。</p>
         <p role="status" className="sr-only">{rowMoveNotice}</p>
@@ -314,7 +373,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion }: {
         {selection && <button type="button" className={control} onClick={() => setSelection(null)}>選択解除</button>}
       </div>}
 
-      <div className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-slate-700">
+      {!locked && <div className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-slate-700">
         <table role="table" aria-label="指揮官別の編成画像" className="block w-full table-fixed text-left lg:table">
           <thead role="rowgroup" className="sr-only bg-slate-900 text-xs lg:not-sr-only lg:table-header-group">
             <tr role="row"><th role="columnheader" scope="col" className="w-32 p-3">登録先</th>{ROUNDS.map(round =>
@@ -346,9 +405,6 @@ export function BulkDeckReview({ tournamentId, group, targets, champion }: {
             </th>
             {ROUNDS.map((round, col) => {
               const cell = row * 5 + col, index = grid[cell], item = index == null ? null : items[index];
-              const result = analysis.results[cell];
-              const reviewing = result?.status === "success" && (result.detectedRound == null
-                || result.team.characters.some(character => character.id == null || character.collection_level === "unknown"));
               const active = selection && "cell" in selection && selection.cell === cell;
               const alert = validation.roundProblems.includes(cell) || (index != null && validation.duplicates.includes(index));
               return <td key={round} role="cell" className={"block min-w-0 rounded-lg border border-slate-700 align-top lg:table-cell lg:rounded-none lg:border-0 lg:border-l " + (active ? "bg-blue-950" : alert ? "bg-amber-950/45" : "")}
@@ -362,25 +418,11 @@ export function BulkDeckReview({ tournamentId, group, targets, champion }: {
                     <span className="block pt-1">画像 {item.frame.index + 1}{alert ? " · 要確認" : ""}</span></> : "未割当"}
                 </button>
                 {item && itemControls(item)}
-                {locked && <div className="border-t border-slate-700 p-2 text-xs">
-                  {analysis.current?.cell === cell ? <p>解析中</p> : !result ? <p className="text-slate-400">未処理</p>
-                    : result.status === "failure" ? <p className="break-words text-amber-200">失敗 · {result.message}</p>
-                    : <details>
-                      <summary className={reviewing ? "text-amber-200" : "text-emerald-300"}>{reviewing ? "要確認" : "解析成功"} · 5枠の認識結果</summary>
-                      {result.detectedRound == null && <p className="mt-1 text-amber-200">元画像のROUNDを確認してください。</p>}
-                      <ol className="mt-2 list-inside list-decimal space-y-1 break-words">
-                        {result.team.characters.map((character, i) => <li key={i}>
-                          {character.id === 9999 ? "空き枠" : character.id == null ? "未判定" : characterNames.get(character.id) ?? `ID ${character.id}`}
-                          {character.id !== 9999 && ` · ${COLLECTION_OPTIONS.find(option => option.value === character.collection_level)?.label ?? character.collection_level ?? "未判定"}`}
-                        </li>)}
-                      </ol>
-                    </details>}
-                </div>}
               </td>;
             })}
           </tr>)}</tbody>
         </table>
-      </div>
+      </div>}
 
       {unassigned.length > 0 && <section>
         <h2 className="mb-2 font-semibold">未割当の画像</h2>
@@ -411,12 +453,18 @@ export function BulkDeckReview({ tournamentId, group, targets, champion }: {
         <p className="text-sm text-slate-400">押すと、画像を1枚ずつ送信してキャラクターを認識します。</p>
       </section>}
     </fieldset>}
-    {inspection != null && items[inspection] && <Inspect item={items[inspection]} close={() => setInspection(null)} />}
+    {locked && <BulkDeckResults tournamentId={tournamentId} group={group} champion={champion} targets={targets} revision={revision}
+      batch={analysis.batch} results={analysis.results} busy={analysis.busy}
+      inspecting={(cell, characters) => { setComparisonCharacters(characters); setInspection(grid[cell]); }}
+      onReplace={replaceResult} onSaved={completeSave}
+      onOperationChange={value => { reviewBusyRef.current = value; setReviewBusy(value); }} />}
+    {inspection != null && items[inspection] && <Inspect item={items[inspection]} characters={comparisonCharacters}
+      close={() => { setInspection(null); setComparisonCharacters(null); }} />}
   </div>;
 }
 
 export default function BulkDeckRegistrationLink({ tournamentId, group }: { tournamentId: number; group: number }) {
   const { locale } = useI18n();
   return <a href={localizePath("/tournament/" + tournamentId + "/bulk-decks", locale) + "?group=" + group}
-    className="inline-block rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white">編成一括登録（試作）</a>;
+    className="inline-block rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white">編成一括登録</a>;
 }
