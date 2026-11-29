@@ -245,7 +245,7 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
     </div>;
   }
 
-  return <div className="space-y-5">
+  return <div className="min-w-0 space-y-5">
     <section className="rounded-xl border border-slate-700 p-4">
       <p>編成画像40枚を読み込み、プレイヤーごとに5枚を確認します。登録先の枠はご自身で確認してください。</p>
       <p className="mt-1 text-sm text-slate-400">対応する撮影画面は検証済みの縦長レイアウトです。画像はブラウザ内で処理します。</p>
@@ -253,14 +253,14 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
         onDragOver={event => event.preventDefault()}
         onDrop={event => { event.preventDefault(); if (event.dataTransfer.files.length) void choose(Array.from(event.dataTransfer.files)); }}>
         編成画像を40枚選択、またはドロップ
-        <input className="mt-2 block" type="file" multiple accept={ACCEPT} disabled={loading}
+        <input className="mt-2 block max-w-full" type="file" multiple accept={ACCEPT} disabled={loading}
           onChange={event => { if (event.currentTarget.files?.length) void choose(Array.from(event.currentTarget.files)); event.currentTarget.value = ""; }} />
       </label>
       {loading && <p role="status" className="mt-3">画像を処理しています · {progress}/40</p>}
       {message && <p role="status" className="mt-3 text-amber-200">{message}</p>}
     </section>
 
-    {items.length > 0 && <fieldset disabled={loading} className="min-w-0 space-y-4">
+    {items.length > 0 && <fieldset disabled={loading} className="w-full min-w-0 space-y-4">
       <div className="rounded-xl border border-slate-700 p-4">
         <p className="font-semibold">割当済み {validation.filled}/40 · 未割当 {unassigned.length}</p>
         <ul className="mt-2 flex flex-wrap gap-2 text-sm">
@@ -284,15 +284,22 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
             </select>
           </label>)}
         <button type="button" className={control} disabled={rowFrom === rowTo} onClick={reorderRows}>行を交換</button>
-        <p className="text-sm text-slate-400">{selection ? "移動先のセルを選んでください。" : "画像を選択してから別のセルをタップするか、ドラッグで交換できます。"}</p>
+        <p role="status" className="text-sm text-slate-400">{selection ? "移動先を選んでください。" : <>
+          画像を選んでから移動先をタップすると交換できます。<span className="hidden lg:inline"> ドラッグでも交換できます。</span>
+        </>}</p>
         {selection && <button type="button" className={control} onClick={() => setSelection(null)}>選択解除</button>}
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-slate-700">
-        <table className="w-full min-w-[1000px] table-fixed text-left">
-          <thead className="bg-slate-900 text-xs"><tr><th className="w-32 p-3">登録先</th>{ROUNDS.map(round => <th key={round} className="p-3">{caption(round)}</th>)}</tr></thead>
-          <tbody>{targets.map((target, row) => <tr key={target.id} className="border-t border-slate-700 align-top">
-            <th scope="row" className="p-3">
+      <div className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-slate-700">
+        <table role="table" aria-label="指揮官別の編成画像" className="block w-full table-fixed text-left lg:table">
+          <thead role="rowgroup" className="sr-only bg-slate-900 text-xs lg:not-sr-only lg:table-header-group">
+            <tr role="row"><th role="columnheader" scope="col" className="w-32 p-3">登録先</th>{ROUNDS.map(round =>
+              <th key={round} role="columnheader" scope="col" className="p-3">{caption(round)}</th>)}</tr>
+          </thead>
+          <tbody role="rowgroup" className="block space-y-4 lg:table-row-group lg:space-y-0">
+            {targets.map((target, row) => <tr key={target.id} role="row"
+              className="grid grid-cols-2 gap-2 rounded-xl border border-slate-700 p-2 align-top lg:table-row lg:rounded-none lg:border-0 lg:border-t lg:p-0">
+            <th role="rowheader" scope="row" className="col-span-2 block min-w-0 p-2 lg:table-cell lg:p-3">
               {target.icon_url && <img src={target.icon_url} alt="" className="mb-2 h-10 w-10 rounded-full object-cover" />}
               <span className="text-sm">{targetLabel(row)}</span>
               {target.private_name && <span dir="auto" className="block break-all text-xs font-normal text-slate-300">{target.private_name}</span>}
@@ -301,11 +308,12 @@ export function BulkDeckReview({ targets, champion }: { targets: RegisteredDeckT
               const cell = row * 5 + col, index = grid[cell], item = index == null ? null : items[index];
               const active = selection && "cell" in selection && selection.cell === cell;
               const alert = validation.roundProblems.includes(cell) || (index != null && validation.duplicates.includes(index));
-              return <td key={round} className={"border-l border-slate-700 align-top " + (active ? "bg-blue-950" : alert ? "bg-amber-950/45" : "")}
+              return <td key={round} role="cell" className={"block min-w-0 rounded-lg border border-slate-700 align-top lg:table-cell lg:rounded-none lg:border-0 lg:border-l " + (active ? "bg-blue-950" : alert ? "bg-amber-950/45" : "")}
                 onDragEnter={allowDrop} onDragOver={allowDrop} onDrop={event => dropFrame(event, cell)}>
                 <button type="button" aria-label={targetLabel(row) + " " + caption(round)} aria-pressed={Boolean(active)}
                   className="block min-h-12 w-full p-2 text-left text-xs" draggable={Boolean(item) && !loading}
                   onClick={() => selectCell(cell)} onDragStart={event => drag(event, { cell })}>
+                  <span className="mb-1 block font-semibold text-slate-300 lg:hidden">{caption(round)}</span>
                   {item ? <><Preview blob={item.frame.preview} label={"編成画像 " + (item.frame.index + 1)} />
                     <span className="block pt-1">画像 {item.frame.index + 1}{alert ? " · 要確認" : ""}</span></> : "未割当"}
                 </button>

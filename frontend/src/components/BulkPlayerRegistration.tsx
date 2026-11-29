@@ -64,7 +64,8 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
   const [targets, setTargets] = useState<Target[]>([]);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState("");
+  const [previewImage, setPreviewImage] = useState<{ file: File; url: string } | null>(null);
+  const preview = previewImage?.file === file ? previewImage.url : "";
   const [reviews, setReviews] = useState<Review[]>([]);
   const [verify, setVerify] = useState(false);
   const [busy, setBusy] = useState<"" | "analysis" | "save">("");
@@ -87,9 +88,9 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
 
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
-    if (!file) { setPreview(""); return; }
+    if (!file) { setPreviewImage(null); return; }
     const url = URL.createObjectURL(file);
-    setPreview(url);
+    setPreviewImage({ file, url });
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
@@ -197,9 +198,9 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
     {!saved && <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files); }}
-          className="block cursor-pointer rounded-xl border-2 border-dashed border-slate-500 p-4">
-          トーナメント画像を選択・ドロップ
-          <input type="file" className="block max-w-full pt-2" accept="image/png,image/jpeg,image/webp"
+          className="block cursor-pointer rounded-xl border-2 border-dashed border-slate-500 p-4 focus-within:ring-2 focus-within:ring-cyan-300">
+          {file ? "別のトーナメント画像を選択・ドロップ" : "トーナメント画像を選択・ドロップ"}
+          <input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp"
             onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} />
         </label>
         <button type="button" className={controls} disabled={!file || targets.length !== 8 || Boolean(busy)} onClick={() => void analyze()}>
@@ -207,12 +208,15 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
         </button>
       </div>
       <p className="text-sm text-slate-400">非公開ネームは任意入力です。</p>
-      {analysis && preview && <details open className="rounded-xl border border-slate-700 p-3">
-        <summary className="cursor-pointer font-bold">ゲーム画面のタブ・初戦位置を照合</summary>
-        <p className="my-2 text-sm text-amber-200">画像のタブ番号は自動確定されません。ゲーム画面と大会のトーナメント表を見比べてください。</p>
-        <div className="relative mx-auto w-fit">
-          <img src={preview} alt="選択したトーナメント画像" className="max-h-[60dvh] max-w-full object-contain" />
-          {analysis.slots.map((slot, i) => <span key={slot.position} className="pointer-events-none absolute grid place-items-center border-2 border-cyan-300 bg-black/40 text-xs font-bold"
+      {file && <p role="status" className="break-all text-sm text-cyan-200">
+        {busy === "analysis" ? "読み取り中" : analysis ? "読み取り済み" : "選択済み"} · {file.name}
+      </p>}
+      {preview && <details key={preview} open className="rounded-xl border border-slate-700 p-3">
+        <summary className="cursor-pointer font-bold">{analysis ? "ゲーム画面のタブ・初戦位置を照合" : "選択した画像のプレビュー"}</summary>
+        {analysis && <p className="my-2 text-sm text-amber-200">画像のタブ番号は自動確定されません。ゲーム画面と大会のトーナメント表を見比べてください。</p>}
+        <div className="relative mx-auto mt-2 w-fit max-w-full">
+          <img src={preview} alt="選択したトーナメント画像" className="block max-h-[60dvh] max-w-full" />
+          {analysis?.slots.map((slot, i) => <span key={slot.position} className="pointer-events-none absolute grid place-items-center border-2 border-cyan-300 bg-black/40 text-xs font-bold"
             style={{ left: slot.icon_box[0] / analysis.width * 100 + "%", top: slot.icon_box[1] / analysis.height * 100 + "%",
               width: (slot.icon_box[2] - slot.icon_box[0]) / analysis.width * 100 + "%",
               height: (slot.icon_box[3] - slot.icon_box[1]) / analysis.height * 100 + "%" }}>
