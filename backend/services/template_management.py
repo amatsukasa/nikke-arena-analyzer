@@ -11,7 +11,7 @@ import threading
 from typing import Iterator
 
 
-TEMPLATE_NAME = re.compile(r"^char_(?P<char_id>\d+)(?:_(?P<generation>\d{3}))?\.png$")
+TEMPLATE_NAME = re.compile(r"^char_(?P<char_id>\d+)(?:_(?P<generation>\d{3,})(?P<alternate>_alt)?)?\.png$")
 _PROCESS_LOCK = threading.RLock()
 
 
@@ -20,6 +20,7 @@ class TemplateName:
     character_id: int
     generation: int
     filename: str
+    alternate: bool = False
 
 
 def parse_template_name(filename: str) -> TemplateName:
@@ -32,6 +33,7 @@ def parse_template_name(filename: str) -> TemplateName:
         character_id=int(match.group("char_id")),
         generation=int(match.group("generation") or 0),
         filename=filename,
+        alternate=bool(match.group("alternate")),
     )
 
 
@@ -68,21 +70,27 @@ def list_template_paths(root: Path) -> list[Path]:
     return sorted(result, key=lambda item: (parse_template_name(item.name).character_id, parse_template_name(item.name).generation))
 
 
+def representative_priority(path: Path):
+    parsed = parse_template_name(path.name)
+    return not parsed.alternate, parsed.generation
+
+
 def representative_template(root: Path, character_id: int) -> Path | None:
     candidates = [
         path for path in list_template_paths(root)
         if parse_template_name(path.name).character_id == character_id
     ]
-    return max(candidates, key=lambda item: parse_template_name(item.name).generation, default=None)
+    return max(candidates, key=representative_priority, default=None)
 
 
-def next_template_name(root: Path, character_id: int) -> str:
+def next_template_name(root: Path, character_id: int, *, alternate=False) -> str:
     generations = [
         parse_template_name(path.name).generation
         for path in list_template_paths(root)
         if parse_template_name(path.name).character_id == character_id
     ]
-    return f"char_{character_id}_{max(generations, default=0) + 1:03d}.png"
+    suffix = "_alt" if alternate else ""
+    return f"char_{character_id}_{max(generations, default=0) + 1:03d}{suffix}.png"
 
 
 def find_duplicate(root: Path, digest: str) -> Path | None:
@@ -155,7 +163,8 @@ def restore_from_quarantine(upload_root: Path, character_id: int, filename: str)
     active_root.mkdir(parents=True, exist_ok=True)
     destination = safe_template_path(active_root, filename, character_id)
     if destination.exists():
-        destination = safe_template_path(active_root, next_template_name(active_root, character_id), character_id)
+        destination = safe_template_path(active_root, next_template_name(
+            active_root, character_id, alternate=parse_template_name(filename).alternate), character_id)
     os.replace(source, destination)
     return source, destination
 
@@ -188,7 +197,7 @@ def reassign_active_template(
         os.replace(source, destination)
         return source, destination, True
     destination = safe_template_path(
-        active_root, next_template_name(active_root, target_character_id), target_character_id
+        active_root, next_template_name(active_root, target_character_id, alternate=parse_template_name(filename).alternate), target_character_id
     )
     os.replace(source, destination)
     return source, destination, False

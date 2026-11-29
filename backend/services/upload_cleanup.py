@@ -13,6 +13,7 @@ PLAYER_ICONS_DIR = (UPLOAD_ROOT / "player_icons").resolve()
 
 TEMP_ROOT_PREFIXES = ("tour_", "match_")
 DECK_INPUT_NAME = re.compile(r"(?:deck_input_[a-z0-9_]+\.tmp|champion_t\d+_p\d+_[0-9a-f]{12}_\d+\.[^/]+)")
+BULK_TEMPLATE_STAGING_NAME = re.compile(r"\.bulk_template_[a-z0-9_]+\.tmp")
 TEMP_CROP_PREFIX = "crop_"
 PLAYER_ICON_PREFIX = "player_icon_"
 
@@ -109,6 +110,11 @@ def cleanup_stale_uploads(
             )
             if is_stale_crop or is_unused_icon:
                 deleted += int(delete_upload_file(path))
+
+    # Only staged files belonging to the explicit bulk template operation.
+    for path in (UPLOAD_ROOT / "templates").glob(".bulk_template_*.tmp"):
+        if BULK_TEMPLATE_STAGING_NAME.fullmatch(path.name) and path.is_file() and not path.is_symlink() and path.stat().st_mtime < cutoff:
+            deleted += int(delete_upload_file(path))
 
     if deleted:
         print(f"[Cleanup] Removed {deleted} stale upload files")

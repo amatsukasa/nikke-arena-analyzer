@@ -208,6 +208,84 @@ class DeckRoundMismatch(ValueError):
     pass
 
 
+def _load_deck_round(path, image_index, pre_cropped, expected_round):
+    detected_round = None
+    img = (
+        cv2.imdecode(np.frombuffer(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if isinstance(path, (bytes, bytearray))
+        else cv2.imread(path)
+    )
+    if img is None:
+        raise ValueError("画像を読み込めません")
+
+    # --- モーダルウィンドウ（白い背景領域）の精密検出プロセス ---
+    # 切り出し済み画像は全体をモーダルとして扱い、二重切り出しを防ぐ。
+    # 未切り出し画像は従来の白領域検出へフォールバックする。
+    modal_roi = _extract_modal_roi(img, pre_cropped=pre_cropped)
+
+    m_x, m_y, m_w, m_h = modal_roi
+    img_modal = img[m_y:m_y+m_h, m_x:m_x+m_w]
+
+    # モーダルを 1080px 幅に正規化
+    if m_w <= 0 or m_h <= 0:
+        raise ValueError("編成画像の縦横比を確認してください")
+    scale = NORMALIZED_MODAL_WIDTH / m_w
+    normalized_height = int(m_h * scale)
+    if not 1 <= normalized_height <= MAX_NORMALIZED_MODAL_HEIGHT:
+        raise ValueError("編成画像の縦横比を確認してください")
+    img_res = cv2.resize(
+        img_modal,
+        (NORMALIZED_MODAL_WIDTH, normalized_height),
+    )
+
+    # モーダル内でシアンのタブを探し、Round順・Y位置・X補正に使う。
+    y_anchor_tab, x_anchor_tab, alignment_anchor_is_reliable = (
+        _find_round_tab_anchor(img_res)
+    )
+
+    if not alignment_anchor_is_reliable:
+        logger.warning("deck_layout_rejected image_index=%d reason=round_tab", image_index)
+        raise ValueError("ROUNDタブを検出できません。対応する編成画像を指定してください")
+    if y_anchor_tab + 360 > img_res.shape[0]:
+        raise ValueError("キャラクター領域が画像の範囲外です")
+    if expected_round is not None:
+        _, x, reliable = _find_round_tab_anchor(img_res, strict=True)
+        detected_round = next(
+            (index for index, center in enumerate(CHARACTER_CROP_CENTERS, 1) if abs(center - x) <= 24),
+            None,
+        ) if reliable else None
+        if detected_round is not None and detected_round != expected_round:
+            raise DeckRoundMismatch()
+    logger.info("deck_layout image_index=%d width=1080 height=%d tab_y=%d tab_x=%d",
+                image_index, img_res.shape[0], y_anchor_tab, x_anchor_tab)
+    return {
+        "img": img_res, "y_tab": y_anchor_tab, "source_image_index": image_index,
+        "x_anchor": x_anchor_tab, "alignment_anchor_is_reliable": alignment_anchor_is_reliable,
+    }, detected_round
+
+
+def _crop_face(round_data, center_x, character_index):
+    img = round_data["img"]
+    y = round_data["y_tab"] + 200
+    x = _character_crop_left(center_x, character_index)
+    return img[max(0, y):min(img.shape[0], y + 160), max(0, x):min(img.shape[1], x + 160)]
+
+
+def is_empty_character_face(face):
+    return np.count_nonzero(cv2.cvtColor(face, cv2.COLOR_BGR2HSV)[:, :, 1] > 80) < 200
+
+
+def crop_deck_slot(data, pre_cropped, expected_round, position):
+    if not 1 <= position <= 5:
+        raise ValueError("Invalid position")
+    round_data, _ = _load_deck_round(data, 0, pre_cropped, expected_round)
+    centers = _resolve_round_character_centers([round_data])[0]
+    face = _crop_face(round_data, centers[position - 1], position - 1)
+    if face.shape[:2] != (160, 160):
+        raise ValueError("Invalid character crop")
+    return face
+
+
 def process_images(
     image_paths,
     tournament_id,
@@ -227,66 +305,10 @@ def process_images(
     pre_cropped_flags = pre_cropped_flags or []
     detected_round = None
     for image_index, path in enumerate(image_paths):
-        img = (
-            cv2.imdecode(np.frombuffer(path, dtype=np.uint8), cv2.IMREAD_COLOR)
-            if isinstance(path, (bytes, bytearray))
-            else cv2.imread(path)
-        )
-        if img is None:
-            raise ValueError("画像を読み込めません")
-            
-        # --- モーダルウィンドウ（白い背景領域）の精密検出プロセス ---
-        # 切り出し済み画像は全体をモーダルとして扱い、二重切り出しを防ぐ。
-        # 未切り出し画像は従来の白領域検出へフォールバックする。
-        pre_cropped = (
-            image_index < len(pre_cropped_flags)
-            and bool(pre_cropped_flags[image_index])
-        )
-        modal_roi = _extract_modal_roi(img, pre_cropped=pre_cropped)
+        pre_cropped = image_index < len(pre_cropped_flags) and bool(pre_cropped_flags[image_index])
+        round_data, detected_round = _load_deck_round(path, image_index, pre_cropped, expected_round)
+        rounds_data.append(round_data)
 
-        m_x, m_y, m_w, m_h = modal_roi
-        img_modal = img[m_y:m_y+m_h, m_x:m_x+m_w]
-        
-        # モーダルを 1080px 幅に正規化
-        if m_w <= 0 or m_h <= 0:
-            raise ValueError("編成画像の縦横比を確認してください")
-        scale = NORMALIZED_MODAL_WIDTH / m_w
-        normalized_height = int(m_h * scale)
-        if not 1 <= normalized_height <= MAX_NORMALIZED_MODAL_HEIGHT:
-            raise ValueError("編成画像の縦横比を確認してください")
-        img_res = cv2.resize(
-            img_modal,
-            (NORMALIZED_MODAL_WIDTH, normalized_height),
-        )
-        
-        # モーダル内でシアンのタブを探し、Round順・Y位置・X補正に使う。
-        y_anchor_tab, x_anchor_tab, alignment_anchor_is_reliable = (
-            _find_round_tab_anchor(img_res)
-        )
-            
-        if not alignment_anchor_is_reliable:
-            logger.warning("deck_layout_rejected image_index=%d reason=round_tab", image_index)
-            raise ValueError("ROUNDタブを検出できません。対応する編成画像を指定してください")
-        if y_anchor_tab + 360 > img_res.shape[0]:
-            raise ValueError("キャラクター領域が画像の範囲外です")
-        if expected_round is not None:
-            _, x, reliable = _find_round_tab_anchor(img_res, strict=True)
-            detected_round = next(
-                (index for index, center in enumerate(CHARACTER_CROP_CENTERS, 1) if abs(center - x) <= 24),
-                None,
-            ) if reliable else None
-            if detected_round is not None and detected_round != expected_round:
-                raise DeckRoundMismatch()
-        logger.info("deck_layout image_index=%d width=1080 height=%d tab_y=%d tab_x=%d",
-                    image_index, img_res.shape[0], y_anchor_tab, x_anchor_tab)
-        rounds_data.append({
-            "img": img_res, 
-            "y_tab": y_anchor_tab,
-            "source_image_index": image_index,
-            "x_anchor": x_anchor_tab,  # ラウンド判定用X座標
-            "alignment_anchor_is_reliable": alignment_anchor_is_reliable,
-        })
-        
     # X座標の昇順でソート（左=ROUND01 ～ 右=ROUND05）
     rounds_data.sort(key=lambda r: r["x_anchor"])
     centers_by_round = _resolve_round_character_centers(rounds_data)
@@ -294,10 +316,6 @@ def process_images(
     # プレイヤー情報の取得 (自動抽出は廃止し、デフォルト値を返す)
     player_name = f"Player {seed_number}"
     player_icon_url = None
-    
-    # 2. キャラクターアイコンの切り抜き
-    y_offset = 200 
-    w_crop, h_crop = 160, 160
     
     # 保存先ディレクトリ
     cropped_dir = "uploads/cropped"
@@ -310,33 +328,16 @@ def process_images(
     teams = []
     
     for r_idx, (r_data, centers) in enumerate(zip(rounds_data, centers_by_round)):
-        img = r_data["img"]
-        y_tab_r = r_data["y_tab"]
-        y_crop = y_tab_r + y_offset
-        
         team = []
         for c_idx, center_x in enumerate(centers):
-            x_crop = _character_crop_left(center_x, c_idx, w_crop)
-            
-            # 画像切り抜き (境界チェック付き)
-            y_start = max(0, y_crop)
-            y_end = min(img.shape[0], y_crop + h_crop)
-            x_start = max(0, x_crop)
-            x_end = min(img.shape[1], x_crop + w_crop)
-            
-            face = img[y_start:y_end, x_start:x_end]
-            
+            face = _crop_face(r_data, center_x, c_idx)
+
             if face is None or face.size == 0:
                 team.append({"image_url": None, "predicted_character_id": None, "confidence": 0})
                 continue
             
             # 空枠（EMPTY SLOT）の判定：全体がほぼ灰色であるかを確認
-            hsv_face = cv2.cvtColor(face, cv2.COLOR_BGR2HSV)
-            # 彩度(S)が80以上のピクセル数をカウント
-            high_sat_pixels = np.sum(hsv_face[:, :, 1] > 80)
-            
-            # 彩度の高いピクセルが極端に少ない（200px未満）場合は空枠とみなす
-            if high_sat_pixels < 200:
+            if is_empty_character_face(face):
                 team.append({
                     "image_url": None,
                     "predicted_character_id": 9999,

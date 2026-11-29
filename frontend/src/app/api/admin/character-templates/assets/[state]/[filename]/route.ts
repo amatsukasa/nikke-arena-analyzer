@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { proxyBackend } from "../../../../../../../lib/backendProxy";
 
 const ALLOWED_STATES = new Set(["active", "quarantine"]);
-const TEMPLATE_FILENAME = /^char_\d+(?:_\d{3})?\.png$/;
+const TEMPLATE_FILENAME = /^char_\d+(?:_\d{3,}(?:_alt)?)?\.png$/;
 
 export async function GET(
   request: NextRequest,
