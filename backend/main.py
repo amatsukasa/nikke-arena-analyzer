@@ -215,7 +215,7 @@ from services.image_processor import process_images, write_lossless_png
 from services.bracket_image import (
     analyze_bracket, BracketImageError, BracketImageTooLarge, MAX_IMAGE_BYTES,
 )
-from services import bulk_deck_templates, bulk_players
+from services import bulk_deck_templates, bulk_decks, bulk_players
 from services.deck_uploads import deck_form, read_single_deck, stage_deck_images
 from services.image_processor import DeckRoundMismatch
 from services.analysis_execution import AnalysisBusyError, AnalysisReservation, reserve_analysis_slot, run_cpu_analysis, shutdown_analysis_executor
@@ -3323,9 +3323,9 @@ def save_champion_teams(
     response_data = None
     try:
         if phase_initial:
-            db.add(models.ArenaDeckRegistration(tournament_id=tournament_id,player_id=player.id,phase="initial",qualification="initial",teams=[
+            arena_phases.append_registration(tournament, player.id, "initial", "initial", [
                 {"team_number":number,"characters":[{"id":cid,"collection_level":level} for cid,level in zip(ids,collections)]}
-                for number,ids,collections,_ in normalized]))
+                for number,ids,collections,_ in normalized], db)
         else:
             for extra_set in existing_sets[1:]:
                 db.delete(extra_set)
@@ -3333,15 +3333,7 @@ def save_champion_teams(
                 db.delete(old_team)
             db.flush()
             for team_number, ids, collections, _ in normalized:
-                db.add(models.DeckTeam(
-                    deck_set=deck_set,
-                    team_number=team_number,
-                    char1_id=ids[0], char2_id=ids[1], char3_id=ids[2],
-                    char4_id=ids[3], char5_id=ids[4],
-                    collection1=collections[0], collection2=collections[1],
-                    collection3=collections[2], collection4=collections[3],
-                    collection5=collections[4],
-                ))
+                bulk_decks.add_legacy_team(db, deck_set, team_number, ids, collections)
         install_registration_templates(template_sources, tournament, player, current_user, db, created_template_paths)
         db.flush()
         db.commit()
@@ -4120,21 +4112,7 @@ async def save_teams(
                     collection_levels.append(None)
             collection_levels = (collection_levels + [None] * 5)[:5]
             
-            deck_team = models.DeckTeam(
-                deck_set_id=deck_set.id,
-                team_number=team_data.get("team_number"),
-                char1_id=char_ids[0],
-                char2_id=char_ids[1],
-                char3_id=char_ids[2],
-                char4_id=char_ids[3],
-                char5_id=char_ids[4],
-                collection1=collection_levels[0],
-                collection2=collection_levels[1],
-                collection3=collection_levels[2],
-                collection4=collection_levels[3],
-                collection5=collection_levels[4],
-            )
-            db.add(deck_team)
+            bulk_decks.add_legacy_team(db, deck_set, team_data.get("team_number"), char_ids, collection_levels)
             
             # 解析時に不明だった画像を人が補正した場合だけ自動学習する。
             for char_info in chars:
@@ -7008,6 +6986,51 @@ def persist_bulk_players(tournament_id, group, rows, icons, db, actor):
     )
     invalidate_dashboard_cache_safely(tournament_id)
     return result
+
+
+@app.get("/api/tournaments/{tournament_id}/bulk-decks/{group}")
+def get_bulk_deck_targets(tournament_id: int, group: int, db: Session = Depends(get_db),
+                          actor: models.AppUser = Depends(auth_module.get_current_user)):
+    tournament = bulk_player_tournament(tournament_id, group, db, actor)
+    return bulk_player_response(bulk_decks.targets_payload(tournament, group, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR))
+
+
+def persist_bulk_decks(tournament_id, group, body, db, actor):
+    tournament = require_legacy_registration_path(tournament_id, db, actor)
+    if actor.role != "admin" and tournament.created_by != actor.id:
+        raise HTTPException(403, "大会の編集権限がありません。")
+    require_unpublished_champion_edit(tournament)
+    try:
+        result = bulk_decks.persist(tournament, group, body, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "編成の保存が既存データと競合しました。") from None
+    except Exception:
+        db.rollback()
+        raise
+    if result["changed_players"]:
+        invalidate_dashboard_cache_safely(tournament_id)
+    return result
+
+
+@app.put("/api/tournaments/{tournament_id}/bulk-decks/{group}")
+async def put_bulk_decks(tournament_id: int, group: int, request: Request, db: Session = Depends(get_db),
+                         actor: models.AppUser = Depends(auth_module.get_current_user)):
+    from pydantic import ValidationError
+    bulk_player_tournament(tournament_id, group, db, actor)
+    raw = await bulk_players.bounded_body(request, 128 * 1024)
+    try:
+        body = bulk_decks.BulkDeckSave.model_validate_json(raw)
+    except ValidationError:
+        raise HTTPException(422, "初回編成8人×5件と登録先を確認してください。") from None
+    try:
+        result = await run_in_threadpool(persist_bulk_decks, tournament_id, group, body, db, actor)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(500, "編成の保存を確認できませんでした。再試行できます。") from None
+    return bulk_player_response(result)
 
 
 def require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, *, lock=False):

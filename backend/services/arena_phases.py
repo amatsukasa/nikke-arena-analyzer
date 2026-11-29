@@ -313,6 +313,13 @@ def validate_teams(teams, db):
     return sorted(cleaned, key=lambda t: t["team_number"])
 
 
+def append_registration(tournament, player_id, phase, qualification, teams, db):
+    registration = models.ArenaDeckRegistration(tournament_id=tournament.id, player_id=player_id,
+        phase=phase, qualification=qualification, teams=teams)
+    db.add(registration)
+    return registration
+
+
 def save_registration(tournament, player_id, phase, payload, db, *, commit=True):
     _, nodes, qualifications, current_registration = context(tournament, db)
     qualification = qualifications.get((player_id, phase))
@@ -325,9 +332,7 @@ def save_registration(tournament, player_id, phase, payload, db, *, commit=True)
         raise HTTPException(409, "Registration changed; reload before saving")
     teams = validate_teams(payload.get("teams"), db)
     previous_teams, _ = current_registration(player_id, phase)
-    registration = models.ArenaDeckRegistration(tournament_id=tournament.id, player_id=player_id,
-        phase=phase, qualification=qualification, teams=teams)
-    db.add(registration)
+    registration = append_registration(tournament, player_id, phase, qualification, teams, db)
     db.flush()
     if supported(tournament) and tournament.registration_scope == "full_64" and previous_teams:
         if phase == "initial":
