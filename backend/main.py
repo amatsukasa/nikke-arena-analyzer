@@ -215,7 +215,8 @@ from services.bracket_image import (
     analyze_bracket, BracketImageError, BracketImageTooLarge, MAX_IMAGE_BYTES,
 )
 from services import bulk_players
-from services.deck_uploads import deck_form, stage_deck_images
+from services.deck_uploads import deck_form, read_single_deck, stage_deck_images
+from services.image_processor import DeckRoundMismatch
 from services.analysis_execution import AnalysisBusyError, AnalysisReservation, reserve_analysis_slot, run_cpu_analysis, shutdown_analysis_executor
 
 
@@ -7000,6 +7001,59 @@ def persist_bulk_players(tournament_id, group, rows, icons, db, actor):
     )
     invalidate_dashboard_cache_safely(tournament_id)
     return result
+
+
+@app.post("/api/tournaments/{tournament_id}/bulk-decks/{group}/players/{player_id}/rounds/{round_number}")
+async def analyze_bulk_deck(
+    tournament_id: int, group: int, player_id: int, round_number: int, request: Request,
+    pre_cropped: bool = False, db: Session = Depends(get_db),
+    actor: models.AppUser = Depends(auth_module.get_current_user),
+    capacity: AnalysisReservation = Depends(require_analysis_capacity),
+):
+    if not (0 < tournament_id <= 2_147_483_647 and 0 < player_id <= 2_147_483_647 and 1 <= round_number <= 5):
+        raise HTTPException(422, "大会・指揮官・ROUNDの指定を確認してください。")
+    tournament = bulk_player_tournament(tournament_id, group, db, actor)
+    field, allowed = bulk_players.positions(tournament, group)
+    player = db.query(models.Player).filter(
+        models.Player.id == player_id, models.Player.tournament_id == tournament_id,
+        getattr(models.Player, field).in_(allowed.values()),
+    ).first()
+    if player is None:
+        raise HTTPException(404, "指定した枠に指揮官が登録されていません。")
+    data = await read_single_deck(request)
+    try:
+        analysis = await run_cpu_analysis(
+            process_images, [data], tournament_id, player_id,
+            pre_cropped_flags=[pre_cropped], write_crops=False, expected_round=round_number,
+            reservation=request_analysis_reservation(capacity), response_timeout=45,
+        )
+    except DeckRoundMismatch:
+        raise HTTPException(422, "元画像の選択中ROUNDが割当先と一致しません。") from None
+    except TimeoutError:
+        raise HTTPException(504, "画像解析が時間内に完了しませんでした。") from None
+    except AnalysisBusyError:
+        raise HTTPException(429, "画像解析が混み合っています。少し待って再試行してください。",
+                            headers={"Retry-After": "5"}) from None
+    except ValueError:
+        raise HTTPException(422, "編成画像からキャラクター領域を検出できません。") from None
+    except Exception:
+        raise HTTPException(500, "編成画像の解析に失敗しました。") from None
+    characters = analysis["suggested_teams"][0]
+    return bulk_player_response({
+        "tournament_id": tournament_id, "group": group, "player_id": player_id,
+        "round_number": round_number, "detected_round": analysis["detected_round"],
+        "teams": [{"team_number": round_number, "characters": [
+            {
+                "character_id": character.get("predicted_character_id"),
+                "collection_level": character.get("collection_level"),
+                "collection_confidence": character.get("collection_confidence"),
+                "confidence": character.get("confidence"),
+                "unresolved": character.get("predicted_character_id") is None,
+                "round_number": round_number, "position": position,
+            }
+            for position, character in enumerate(characters, 1)
+        ]}],
+    })
 
 
 @app.put("/api/tournaments/{tournament_id}/bulk-players/{group}")

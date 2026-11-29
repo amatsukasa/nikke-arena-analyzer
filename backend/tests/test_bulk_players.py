@@ -69,6 +69,9 @@ class BulkPlayersTest(unittest.TestCase):
         root = patch("main.UPLOAD_DIR", str(self.root))
         root.start()
         self.addCleanup(root.stop)
+        root = patch("services.upload_cleanup.UPLOAD_ROOT", self.root)
+        root.start()
+        self.addCleanup(root.stop)
         self.client = TestClient(main.app)
         self.addCleanup(self.client.close)
 
@@ -206,6 +209,75 @@ class BulkPlayersTest(unittest.TestCase):
         self.assertEqual(self.client.put(url, json=self.payload(url)).status_code, 200)
         with self.session() as db:
             self.assertEqual(db.get(models.Player, 33).private_name, "Old")
+
+    def test_bulk_deck_scope_and_results_are_read_only(self):
+        base = "/api/tournaments/1/bulk-decks/8/players/33/rounds/"
+        headers = {"content-type": "image/png"}
+        raw = screenshot()
+        with self.session() as db:
+            db.add_all([
+                models.DeckSet(id=51, player_id=33, image_path="original"),
+                models.DeckTeam(id=52, deck_set_id=51, team_number=3, collection1="sr_15"),
+                models.Match(id=53, tournament_id=1, stage="Best 64", winner_id=33),
+                models.ArenaDeckRegistration(id=54, tournament_id=1, player_id=33, phase="initial",
+                                             qualification="initial", teams=[{"round": 3}]),
+            ])
+            db.commit()
+        self.actor = SimpleNamespace(id=9, role="contributor")
+        self.assertEqual(self.client.post(base + "3", content=raw, headers=headers).status_code, 403)
+        self.actor = SimpleNamespace(id=1, role="contributor")
+        self.assertEqual(self.client.post(base + "0", content=raw, headers=headers).status_code, 422)
+        self.assertEqual(self.client.post(base.replace("/8/", "/1/") + "3", content=raw, headers=headers).status_code, 404)
+        self.assertEqual(self.client.post(base.replace("/33/", "/99999/") + "3", content=raw, headers=headers).status_code, 404)
+        self.assertEqual(self.client.post(base.replace("/tournaments/1/", "/tournaments/99999/") + "3",
+                                          content=raw, headers=headers).status_code, 404)
+        self.assertEqual(self.client.post(base.replace("/tournaments/1/", "/tournaments/3/") + "3",
+                                          content=raw, headers=headers).status_code, 409)
+        with patch("services.deck_uploads.MAX_IMAGE_BYTES", 4):
+            self.assertEqual(self.client.post(base + "3", content=iter([b"123", b"456"]),
+                                              headers=headers).status_code, 413)
+        self.assertEqual(self.client.post(base + "3", content=raw, headers={"content-type": "image/jpeg"}).status_code, 422)
+        with patch("main.process_images", return_value={
+            "suggested_teams": [[{"predicted_character_id": position} for position in range(1, 6)]], "detected_round": 3,
+        }) as processor:
+            response = self.client.post(base + "3?pre_cropped=true", content=raw, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            data = response.json()
+            self.assertEqual((data["tournament_id"], data["group"], data["player_id"], data["round_number"]), (1, 8, 33, 3))
+            self.assertEqual(data["teams"][0]["team_number"], 3)
+            self.assertEqual([character["position"] for character in data["teams"][0]["characters"]], [1, 2, 3, 4, 5])
+            self.assertEqual(processor.call_args.kwargs["pre_cropped_flags"], [True])
+            self.assertFalse(processor.call_args.kwargs["write_crops"])
+            self.assertEqual(processor.call_args.kwargs["expected_round"], 3)
+        with patch("main.process_images", side_effect=main.DeckRoundMismatch):
+            self.assertEqual(self.client.post(base + "3", content=raw, headers=headers).status_code, 422)
+        with patch("main.run_cpu_analysis", side_effect=TimeoutError):
+            self.assertEqual(self.client.post(base + "3", content=raw, headers=headers).status_code, 504)
+        with self.session() as db:
+            self.assertEqual(db.query(models.DeckSet).count(), 1)
+            self.assertEqual(db.get(models.DeckSet, 51).image_path, "original")
+            self.assertEqual(db.get(models.DeckTeam, 52).collection1, "sr_15")
+            self.assertEqual(db.get(models.Match, 53).winner_id, 33)
+            self.assertEqual(db.get(models.ArenaDeckRegistration, 54).teams, [{"round": 3}])
+            self.assertEqual(db.query(models.Player).count(), 1)
+            self.assertEqual(db.get(models.Player, 33).private_name, "Old")
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_legacy_full_deck_requires_authorization_and_still_accepts_an_empty_seed(self):
+        url = "/api/analyze/deck"
+        form = {"tournament_id": "1", "seed_number": "58"}
+        raw = screenshot()
+        files = {"images": ("deck.png", raw, "image/png")}
+        self.actor = SimpleNamespace(id=9, role="contributor")
+        self.assertEqual(self.client.post(url, data=form, files=files).status_code, 403)
+        self.actor = SimpleNamespace(id=1, role="contributor")
+        self.assertEqual(self.client.post(url, data={**form, "tournament_id": "3"}, files=files).status_code, 409)
+        self.assertEqual(self.client.post(url, data={**form, "seed_number": "65"}, files=files).status_code, 422)
+        with patch("main.process_images", return_value={"suggested_teams": []}) as processor:
+            response = self.client.post(url, data=form, files=files)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(processor.call_args.args[1:], (1, 58))
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_sweep_clears_orphaned_bulk_files_only(self):
         root = self.root / "player_icons"

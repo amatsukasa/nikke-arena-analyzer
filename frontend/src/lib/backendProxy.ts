@@ -30,7 +30,7 @@ async function readBoundedBody(request: NextRequest, limit: number) {
 
 class ProxyBodyTooLargeError extends Error {}
 
-export async function proxyBackend(request: NextRequest, path: string, bodyLimit = CHAMPION_PROXY_MAX_BODY_BYTES) {
+export async function proxyBackend(request: NextRequest, path: string, bodyLimit = CHAMPION_PROXY_MAX_BODY_BYTES, signal?: AbortSignal) {
   try {
     const cookieToken = request.cookies.get("auth_token")?.value;
     const incomingAuthorization = request.headers.get("authorization");
@@ -45,19 +45,23 @@ export async function proxyBackend(request: NextRequest, path: string, bodyLimit
       method,
       headers,
       body,
+      signal,
       cache: "no-store",
     });
     const responseType = response.headers.get("content-type") || "";
+    const retryAfter = response.headers.get("retry-after");
     // Preserve the backend status and bytes even for non-JSON or malformed
     // error bodies. Do not forward Set-Cookie or unrelated response headers.
     return new NextResponse(await response.arrayBuffer(), {
       status: response.status,
       headers: {
         ...(responseType ? { "Content-Type": responseType } : {}),
+        ...(retryAfter ? { "Retry-After": retryAfter } : {}),
         "Cache-Control": "no-store",
       },
     });
   } catch (error) {
+    if (signal?.aborted) return new NextResponse(null, { status: 499 });
     if (error instanceof ProxyBodyTooLargeError) {
       return NextResponse.json({ detail: "リクエスト容量が上限を超えています。" }, { status: 413 });
     }

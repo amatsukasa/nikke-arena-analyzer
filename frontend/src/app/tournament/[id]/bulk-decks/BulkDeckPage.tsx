@@ -15,7 +15,9 @@ export default function BulkDeckPage() {
   const { id } = useParams<{ id: string }>();
   const group = useSearchParams().get("group") ?? "";
   const { locale } = useI18n();
-  const [context, setContext] = useState<TargetResponse | null>(null);
+  const scope = id + ":" + group;
+  const [loaded, setLoaded] = useState<{ scope: string; data: TargetResponse } | null>(null);
+  const context = loaded?.scope === scope ? loaded.data : null;
   const [error, setError] = useState("");
   const valid = /^[1-9]\d*$/.test(id) && /^[1-8]$/.test(group);
   const champion = context?.format === "champion_8";
@@ -26,16 +28,17 @@ export default function BulkDeckPage() {
   useEffect(() => {
     if (!valid) return;
     const controller = new AbortController();
-    setContext(null);
+    setLoaded(null);
     setError("");
     fetch("/api/tournaments/" + id + "/bulk-players/" + group, { signal: controller.signal, cache: "no-store" })
       .then(async response => {
         if (!response.ok) throw new Error(response.status === 409 ? "公開状態を確認してください。" : "大会の登録対象を取得できませんでした。");
-        setContext(await response.json());
+        const data = await response.json();
+        if (!controller.signal.aborted) setLoaded({ scope, data });
       })
       .catch(caught => { if (!controller.signal.aborted) setError(caught.message); });
     return () => controller.abort();
-  }, [id, group, valid]);
+  }, [id, group, scope, valid]);
 
   return <main className="mx-auto max-w-7xl space-y-5 p-4 pb-24 md:p-8">
     <a href={back} className="text-sm text-blue-300 underline">大会画面に戻る</a>
@@ -46,6 +49,6 @@ export default function BulkDeckPage() {
       : players.length !== 8 ? <section className="rounded-lg border border-slate-700 p-4">
         <p>指揮官の登録状況は {players.length}/8 です。先に対象の8人を登録してください。</p>
         <a href={path + "/bulk-players?group=" + group} className="text-blue-300 underline">指揮官一括登録を開く</a>
-      </section> : <BulkDeckReview key={id + ":" + group} targets={players} champion={champion} />}
+      </section> : <BulkDeckReview key={scope} tournamentId={Number(id)} group={Number(group)} targets={players} champion={champion} />}
   </main>;
 }

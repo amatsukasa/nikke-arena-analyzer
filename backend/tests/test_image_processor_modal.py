@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
@@ -25,11 +25,19 @@ from services.image_processor import (
     _is_alignment_anchor_reliable,
     _resolve_round_character_centers,
     _write_preview_image,
+    process_images,
     write_lossless_png,
 )
 
 
 class ImageProcessorModalTests(unittest.TestCase):
+    def test_excessively_tall_crop_is_rejected_before_normalized_allocation(self):
+        tall = np.zeros((5000, 2, 3), dtype=np.uint8)
+        with patch("services.image_processor.cv2.imread", return_value=tall), patch("services.image_processor.cv2.resize") as resize:
+            with self.assertRaises(ValueError):
+                process_images(["test.png"], 1, 1, pre_cropped_flags=[True])
+            resize.assert_not_called()
+
     def test_character_crop_offsets_apply_to_every_shared_mode_slot(self):
         self.assertEqual(CHARACTER_CROP_X_OFFSETS, (-7, -6, -5, -2, -2))
         self.assertEqual(

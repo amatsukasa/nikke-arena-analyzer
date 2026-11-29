@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 PREVIEW_WEBP_QUALITY = 55
 LOSSLESS_PNG_COMPRESSION = 9
 NORMALIZED_MODAL_WIDTH = 1080
+MAX_NORMALIZED_MODAL_HEIGHT = 3240
 CHARACTER_CROP_CENTERS = (152, 346, 540, 734, 928)
 # Keep the ROUND-tab grid as the single source of card positions, then apply
 # the small per-column optical correction shared by every tournament mode.
@@ -81,7 +82,7 @@ def _is_alignment_anchor_reliable(width, height, area, modal_height):
     )
 
 
-def _find_round_tab_anchor(normalized_modal):
+def _find_round_tab_anchor(normalized_modal, *, strict=False):
     hsv = cv2.cvtColor(normalized_modal, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, ROUND_TAB_LOWER_CYAN, ROUND_TAB_UPPER_CYAN)
     contours, _ = cv2.findContours(
@@ -90,7 +91,7 @@ def _find_round_tab_anchor(normalized_modal):
         cv2.CHAIN_APPROX_SIMPLE,
     )
     modal_height = normalized_modal.shape[0]
-    y_limit = int(modal_height * 0.35)
+    y_limit = int(modal_height * (0.14 if strict else 0.35))
     valid = []
     for contour in contours:
         x, y, width, height = cv2.boundingRect(contour)
@@ -98,7 +99,7 @@ def _find_round_tab_anchor(normalized_modal):
             width, height, cv2.contourArea(contour), modal_height
         ):
             valid.append(contour)
-    if not valid:
+    if not valid or (strict and len(valid) != 1):
         return 400, 540, False
     contour = max(valid, key=cv2.contourArea)
     x, y, width, height = cv2.boundingRect(contour)
@@ -203,6 +204,10 @@ def _character_crop_left(center_x, character_index, crop_width=160):
     return int(center_x - crop_width / 2) + CHARACTER_CROP_X_OFFSETS[character_index]
 
 
+class DeckRoundMismatch(ValueError):
+    pass
+
+
 def process_images(
     image_paths,
     tournament_id,
@@ -212,14 +217,21 @@ def process_images(
     include_source_metadata=False,
     created_output_paths=None,
     crop_owner_player_id=None,
+    write_crops=True,
+    expected_round=None,
 ):
     analysis_id = secrets.token_hex(6)
     # 1. Round1〜5の自動ソート (水色のタブのX座標で判定)
     rounds_data = []
     
     pre_cropped_flags = pre_cropped_flags or []
+    detected_round = None
     for image_index, path in enumerate(image_paths):
-        img = cv2.imread(path)
+        img = (
+            cv2.imdecode(np.frombuffer(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if isinstance(path, (bytes, bytearray))
+            else cv2.imread(path)
+        )
         if img is None:
             raise ValueError("画像を読み込めません")
             
@@ -236,10 +248,15 @@ def process_images(
         img_modal = img[m_y:m_y+m_h, m_x:m_x+m_w]
         
         # モーダルを 1080px 幅に正規化
+        if m_w <= 0 or m_h <= 0:
+            raise ValueError("編成画像の縦横比を確認してください")
         scale = NORMALIZED_MODAL_WIDTH / m_w
+        normalized_height = int(m_h * scale)
+        if not 1 <= normalized_height <= MAX_NORMALIZED_MODAL_HEIGHT:
+            raise ValueError("編成画像の縦横比を確認してください")
         img_res = cv2.resize(
             img_modal,
-            (NORMALIZED_MODAL_WIDTH, int(m_h * scale)),
+            (NORMALIZED_MODAL_WIDTH, normalized_height),
         )
         
         # モーダル内でシアンのタブを探し、Round順・Y位置・X補正に使う。
@@ -252,10 +269,17 @@ def process_images(
             raise ValueError("ROUNDタブを検出できません。対応する編成画像を指定してください")
         if y_anchor_tab + 360 > img_res.shape[0]:
             raise ValueError("キャラクター領域が画像の範囲外です")
+        if expected_round is not None:
+            _, x, reliable = _find_round_tab_anchor(img_res, strict=True)
+            detected_round = next(
+                (index for index, center in enumerate(CHARACTER_CROP_CENTERS, 1) if abs(center - x) <= 24),
+                None,
+            ) if reliable else None
+            if detected_round is not None and detected_round != expected_round:
+                raise DeckRoundMismatch()
         logger.info("deck_layout image_index=%d width=1080 height=%d tab_y=%d tab_x=%d",
                     image_index, img_res.shape[0], y_anchor_tab, x_anchor_tab)
         rounds_data.append({
-            "path": path, 
             "img": img_res, 
             "y_tab": y_anchor_tab,
             "source_image_index": image_index,
@@ -277,7 +301,8 @@ def process_images(
     
     # 保存先ディレクトリ
     cropped_dir = "uploads/cropped"
-    os.makedirs(cropped_dir, exist_ok=True)
+    if write_crops:
+        os.makedirs(cropped_dir, exist_ok=True)
     
     from services.template_matcher import get_templates, predict_character_match
     templates = get_templates()
@@ -321,22 +346,20 @@ def process_images(
                 })
                 continue
             
-            owner_label = (
-                f"p{int(crop_owner_player_id)}"
-                if crop_owner_player_id is not None
-                else f"s{seed_number}"
-            )
-            crop_stem = f"crop_t{tournament_id}_{owner_label}_{analysis_id}_r{r_idx+1}_c{c_idx+1}"
-            crop_filename = f"{crop_stem}.png"
-            crop_path = os.path.join(cropped_dir, crop_filename)
-            cv2.imwrite(crop_path, face)
-            if created_output_paths is not None:
-                created_output_paths.append(crop_path)
-            preview_filename = f"{crop_stem}_preview.webp"
-            preview_path = os.path.join(cropped_dir, preview_filename)
-            preview_written = _write_preview_image(preview_path, face)
-            if preview_written and created_output_paths is not None:
-                created_output_paths.append(preview_path)
+            preview_url = source_url = None
+            if write_crops:
+                owner_label = f"p{int(crop_owner_player_id)}" if crop_owner_player_id is not None else f"s{seed_number}"
+                crop_stem = f"crop_t{tournament_id}_{owner_label}_{analysis_id}_r{r_idx+1}_c{c_idx+1}"
+                crop_filename = f"{crop_stem}.png"
+                preview_filename = f"{crop_stem}_preview.webp"
+                crop_path = os.path.join(cropped_dir, crop_filename)
+                preview_path = os.path.join(cropped_dir, preview_filename)
+                if created_output_paths is not None:
+                    created_output_paths.extend((crop_path, preview_path))
+                cv2.imwrite(crop_path, face)
+                preview_written = _write_preview_image(preview_path, face)
+                source_url = f"/api/uploads/cropped/{crop_filename}"
+                preview_url = f"/api/uploads/cropped/{preview_filename}" if preview_written else source_url
             
             # AI推論
             match = predict_character_match(face, templates, threshold=0.65)
@@ -357,14 +380,10 @@ def process_images(
             collection_confidence = collection_analysis["confidence"]
             
             team.append({
-                "image_url": (
-                    f"/api/uploads/cropped/{preview_filename}"
-                    if preview_written
-                    else f"/api/uploads/cropped/{crop_filename}"
-                ),
+                "image_url": preview_url,
                 # Lossless source used only if the user corrects the character
                 # and requests a template update.
-                "template_source_url": f"/api/uploads/cropped/{crop_filename}",
+                "template_source_url": source_url,
                 "predicted_character_id": pred_id,
                 "confidence": conf,
                 "matched_template_filename": match.matched_template_filename,
@@ -391,5 +410,6 @@ def process_images(
         "suggested_player_name": player_name,
         "suggested_seed": seed_number,
         "player_icon_url": player_icon_url,
-        "suggested_teams": teams
+        "suggested_teams": teams,
+        **({"detected_round": detected_round} if expected_round is not None else {}),
     }
