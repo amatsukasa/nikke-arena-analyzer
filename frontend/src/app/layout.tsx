@@ -43,7 +43,7 @@ export default async function RootLayout({
 
   const pathname = requestHeaders.get("x-nikke-pathname") ?? "";
   // The bulk review opens as a fresh document and displays private image crops.
-  const showAds = process.env.NIKKE_LOCAL_BULK_TEST !== "1" && !/\/tournament\/[1-9]\d*\/bulk-players\/?$/.test(pathname);
+  const showAds = process.env.NIKKE_LOCAL_BULK_TEST !== "1" && !/\/tournament\/[1-9]\d*\/bulk-(?:players|decks)\/?$/.test(pathname);
 
   return (
     <html lang={locale} className="dark">

@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ShieldAlert, Trophy, Swords, BarChart3 } from "lucide-react";
 import Link from "../../../components/LocalizedLink";
+import BulkDeckRegistrationLink from "../../../components/BulkDeckRegistration";
 import BulkPlayerRegistration from "../../../components/BulkPlayerRegistration";
 import ChampionTournamentRegistrationShell from "../../../components/ChampionTournamentRegistrationShell";
 import DeckRegistrationEditor from "../../../components/DeckRegistrationEditor";
@@ -521,7 +522,10 @@ function Full64TournamentDetail({ canEdit, registrationPhases, published }: { ca
       </div>
 
       {canEdit && !published && tournamentId && typeof activeTab === "number" && (
-        <BulkPlayerRegistration tournamentId={tournamentId} group={activeTab} />
+        <div className="flex flex-wrap gap-2">
+          <BulkPlayerRegistration tournamentId={tournamentId} group={activeTab} />
+          <BulkDeckRegistrationLink tournamentId={tournamentId} group={activeTab} />
+        </div>
       )}
 
       {/* Bracket View Area */}
