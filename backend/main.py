@@ -7058,13 +7058,26 @@ def require_bulk_deck_player(tournament_id, group, player_id, round_number, db, 
 @app.post("/api/tournaments/{tournament_id}/bulk-decks/{group}/players/{player_id}/rounds/{round_number}")
 async def analyze_bulk_deck(
     tournament_id: int, group: int, player_id: int, round_number: int, request: Request,
-    pre_cropped: bool = False, db: Session = Depends(get_db),
+    pre_cropped: bool = False,
+    positions: str | None = Query(default=None, pattern=r"^[1-5](,[1-5]){0,4}$"),
+    template_character_id: int | None = Query(default=None, gt=0, le=2_147_483_647),
+    db: Session = Depends(get_db),
     actor: models.AppUser = Depends(auth_module.get_current_user),
     capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
     require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor)
+    slots = [int(position) for position in positions.split(",")] if positions is not None else []
+    if (bool(slots) != (template_character_id is not None) or len(slots) != len(set(slots))
+            or template_character_id == EMPTY_SLOT_CHARACTER_ID):
+        raise HTTPException(422, "再認識する配置とキャラクターを確認してください。")
     data = await read_single_deck(request)
     try:
+        if slots:
+            matched = await run_cpu_analysis(
+                bulk_deck_templates.recheck_slots, data, pre_cropped, round_number, slots, template_character_id,
+                reservation=request_analysis_reservation(capacity), response_timeout=45,
+            )
+            return bulk_player_response({"positions": matched})
         analysis = await run_cpu_analysis(
             process_images, [data], tournament_id, player_id,
             pre_cropped_flags=[pre_cropped], write_crops=False, expected_round=round_number, inline_previews=True,

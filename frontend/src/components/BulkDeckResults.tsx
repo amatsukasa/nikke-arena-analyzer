@@ -7,10 +7,10 @@ import AnalysisCharacterCrop from "./AnalysisCharacterCrop";
 import CharacterSearchSelect from "./CharacterSearchSelect";
 import type { RegistrationCharacter } from "./DeckRegistrationEditor";
 import type { RegisteredDeckTarget } from "./BulkDeckRegistration";
-import { bulkDeckError, bulkDeckRoundPath, type BulkDeckAssignment, type BulkDeckAnalysisResult } from "../hooks/useBulkDeckAnalysis";
+import { bulkDeckError, bulkDeckRoundPath, recheckBulkDeckSlots, type BulkDeckAssignment, type BulkDeckAnalysisResult } from "../hooks/useBulkDeckAnalysis";
 import { useCharacterCatalog } from "../hooks/useCharacterCatalog";
 import { useAuth } from "../context/AuthContext";
-import { EMPTY_SLOT, normalizeSlot, resultSlots, unresolved, type SlotEdit, type SlotEdits } from "../lib/bulkDeckDraft";
+import { applyRecheck, EMPTY_SLOT, normalizeSlot, recheckTargets, resultSlots, unresolved, type BulkDeckReview, type SlotEdit, type SlotEdits } from "../lib/bulkDeckDraft";
 import { collectionSelectClass, COLLECTION_OPTIONS } from "../lib/collectionPresentation";
 import { prepareAnalysisImage } from "../lib/deckImagePreparation";
 import { registrationCharacterImageUrl } from "../lib/deckRegistration";
@@ -19,6 +19,7 @@ const control = "rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-
 type Crop = { png: string; receipt: string; predicted_id: number | null };
 type Selection = { cell: number; position: number };
 type SlotNotice = { type: "success" | "error"; text: string };
+type RecheckJob = { playerId: number; characterId: number };
 
 export default function BulkDeckResults({
   tournamentId, group, champion, targets, revision, batch, results, busy, inspecting, onReplace, onSaved, onOperationChange,
@@ -38,13 +39,21 @@ export default function BulkDeckResults({
   const [filter, setFilter] = useState(false);
   const [jump, setJump] = useState<{ cell: number; position?: number } | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
+  const [askForTemplate, setAskForTemplate] = useState(false);
   const [rerun, setRerun] = useState<Pick<Crop, "predicted_id"> | null>(null);
   const [slotNotice, setSlotNotice] = useState<SlotNotice | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [overwrite, setOverwrite] = useState(false);
   const [operation, setOperation] = useState<"" | "crop" | "template" | "save" | "replace">("");
+  const [recheckJobs, setRecheckJobs] = useState<RecheckJob[]>([]);
+  const [recheckFailures, setRecheckFailures] = useState(0);
+  const templateDecisions = useRef(new WeakMap<File, Set<string>>());
+  const changedInDialog = useRef(false);
+  const reviewState = useRef<BulkDeckReview>({ batch, results, edits, confirmed });
   const active = useRef<AbortController | null>(null);
+  const foreground = useRef<Promise<void> | null>(null);
+  const currentRecheck = useRef<Promise<number[]> | null>(null);
   const busyNow = busy || Boolean(operation);
   const label = (number: number) => (champion ? "対抗戦枠 " : "シード ") + number;
   useEffect(() => () => {
@@ -52,6 +61,45 @@ export default function BulkDeckResults({
     active.current = null;
     controller?.abort();
   }, []);
+  useEffect(() => {
+    reviewState.current = { batch, results, edits, confirmed };
+  }, [batch, results, edits, confirmed]);
+  const recheckJob = recheckJobs[0];
+  useEffect(() => {
+    if (!recheckJob) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const { playerId, characterId } = recheckJob;
+    const targets = recheckTargets(reviewState.current, playerId, characterId);
+    async function run() {
+      const matches: typeof targets = [];
+      let failures = 0;
+      for (const target of targets) {
+        // Let a user action run between images. The server allows one analysis at a time.
+        while (foreground.current && !signal.aborted) await foreground.current;
+        if (signal.aborted) return;
+        const request = recheckBulkDeckSlots(tournamentId, group, target.entry, target.positions, characterId, signal);
+        currentRecheck.current = request;
+        try {
+          const positions = await request;
+          if (positions.length) matches.push({ ...target, positions });
+        } catch {
+          failures++;
+        } finally {
+          if (currentRecheck.current === request) currentRecheck.current = null;
+        }
+      }
+      if (signal.aborted) return;
+      if (matches.length) {
+        const latest = reviewState.current;
+        setEdits(current => applyRecheck({ ...latest, edits: current }, matches, characterId));
+      }
+      setRecheckFailures(current => current + failures);
+      setRecheckJobs(current => current.slice(1));
+    }
+    void run();
+    return () => controller.abort();
+  }, [group, recheckJob, tournamentId]);
   useEffect(() => {
     if (jump != null) {
       const anchor = document.getElementById("bulk-result-" + jump.cell + (jump.position == null ? "" : "-slot-" + jump.position));
@@ -87,8 +135,11 @@ export default function BulkDeckResults({
   const allConfirmed = allReady && cards.every(card => confirmed[card.entry.cell]);
   const picked = selected && cards.find(card => card.entry.cell === selected.cell);
   const chosen = picked && selected ? picked.slots[selected.position] : null;
-  const chosenPreview = picked?.result?.status === "success" && selected
-    ? picked.result.team.characters[selected.position]?.preview_image_data_url : null;
+  const originalSlot = picked?.result?.status === "success" && selected ? picked.result.team.characters[selected.position] : null;
+  const chosenPreview = originalSlot?.preview_image_data_url;
+  const templateId = chosenPreview && chosen?.id != null && chosen.id !== EMPTY_SLOT && known.has(chosen.id) ? chosen.id : null;
+  const recheckedCount = cards.reduce((count, { entry, result }) =>
+    count + Object.values(edits[entry.cell] ?? {}).filter(edit => edit?.rechecked && edit.rechecked === result).length, 0);
   const canAdopt = selected && !edits[selected.cell]?.[selected.position] && !confirmed[selected.cell];
   const characterName = (id: number | null) => id === EMPTY_SLOT ? "空き枠"
     : id == null ? "未判定" : byId.get(id)?.name ?? `ID ${id}`;
@@ -98,13 +149,17 @@ export default function BulkDeckResults({
     if (active.current || busy) return;
     const controller = new AbortController();
     active.current = controller;
+    let finish = () => {};
+    const done = new Promise<void>(resolve => { finish = resolve; });
+    foreground.current = done;
     onOperationChange(true);
     setOperation(kind);
     const slotOperation = kind === "crop" || kind === "template";
     if (slotOperation) setSlotNotice(null);
     else { setError(""); setMessage(""); }
     try {
-      await task(controller.signal);
+      await currentRecheck.current?.catch(() => {});
+      if (!controller.signal.aborted) await task(controller.signal);
     } catch (error) {
       if (active.current === controller) {
         const text = error instanceof Error ? error.message : "処理に失敗しました。";
@@ -112,6 +167,8 @@ export default function BulkDeckResults({
         else setError(text);
       }
     } finally {
+      if (foreground.current === done) foreground.current = null;
+      finish();
       if (active.current === controller) {
         active.current = null;
         setOperation("");
@@ -126,17 +183,39 @@ export default function BulkDeckResults({
   }
 
   function showSlot(cell: number, position: number) {
-    setRerun(null); setSlotNotice(null); setSelected({ cell, position });
+    changedInDialog.current = false;
+    setRerun(null); setSlotNotice(null); setMessage(""); setSelected({ cell, position });
+  }
+
+  function rememberTemplateDecision(entry: BulkDeckAssignment, position: number, id: number) {
+    const decisions = templateDecisions.current.get(entry.file) ?? new Set<string>();
+    decisions.add(`${entry.cell}:${position}:${id}`);
+    templateDecisions.current.set(entry.file, decisions);
+  }
+
+  function finishClosingSlot() {
+    setSelected(null); setRerun(null); setSlotNotice(null); setAskForTemplate(false);
   }
 
   function closeSlot() {
     if (operation === "template") return;
+    if (askForTemplate) {
+      setAskForTemplate(false);
+      return;
+    }
     if (operation === "crop") {
       const controller = active.current;
       active.current = null; controller?.abort(); setOperation("");
       onOperationChange(false);
     }
-    setSelected(null); setRerun(null); setSlotNotice(null);
+    if (changedInDialog.current && selected && picked && originalSlot?.id === null && templateId != null &&
+        edits[selected.cell]?.[selected.position] && !edits[selected.cell]?.[selected.position]?.rechecked &&
+        !templateDecisions.current.get(picked.entry.file)?.has(`${selected.cell}:${selected.position}:${templateId}`)) {
+      setSlotNotice(null);
+      setAskForTemplate(true);
+    } else {
+      finishClosingSlot();
+    }
   }
 
   function replace(cell: number, file: File) {
@@ -169,21 +248,37 @@ export default function BulkDeckResults({
     });
   }
 
-  function registerTemplate(entry: BulkDeckAssignment, position: number, id: number) {
-    const name = byId.get(id)?.name ?? `ID ${id}`;
-    if (!window.confirm(`${name}の認識用テンプレートを追加します。編成登録を取り消しても、追加したテンプレートは保持されます。`)) return;
+  function registerTemplate(entry: BulkDeckAssignment, position: number, id: number, closeAfter: boolean) {
+    if (!closeAfter && !window.confirm(`${characterName(id)}の認識用テンプレートを追加します。編成登録を取り消しても、追加したテンプレートは保持されます。`)) return;
     void perform("template", async signal => {
       const source = await fetchSlotCrop(entry, position, signal);
       signal.throwIfAborted();
+      if (closeAfter && source.predicted_id === id) {
+        rememberTemplateDecision(entry, position, id);
+        setMessage("選択したキャラとして認識できるため、テンプレートの追加は不要です。");
+        finishClosingSlot();
+        return;
+      }
       const response = await fetch(bulkDeckRoundPath(tournamentId, group, entry) + "/slots/" + (position + 1) + "/template", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ character_id: id, png: source.png, receipt: source.receipt }), signal,
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(bulkDeckError(data, "テンプレートを追加できませんでした。"));
+      if (!response.ok || typeof data?.added !== "boolean") throw new Error(bulkDeckError(data, "テンプレートを追加できませんでした。"));
       if (!signal.aborted) {
-        setSlotNotice({ type: "success", text: data.added ? "テンプレートを追加しました。" : "同等のテンプレートが登録済みです。" });
-        await refreshCharacters();
+        rememberTemplateDecision(entry, position, id);
+        const text = data.added ? "テンプレートを追加しました。" : "同等のテンプレートが登録済みです。";
+        if (data.added) {
+          if (!recheckJob) setRecheckFailures(0);
+          setRecheckJobs(current => [...current, { playerId: entry.playerId, characterId: id }]);
+        }
+        if (closeAfter) {
+          setMessage(text);
+          finishClosingSlot();
+        } else {
+          setSlotNotice({ type: "success", text });
+        }
+        void refreshCharacters();
       }
     });
   }
@@ -226,6 +321,11 @@ export default function BulkDeckResults({
     <div className="space-y-2 rounded-xl border border-slate-700 p-3">
       <h2 className="text-lg font-bold">編成の認識結果</h2>
       <p>未確認 {cards.filter(review).length}/40 · 未確定のキャラ枠 {unresolvedCount}</p>
+      {(recheckJob || recheckedCount > 0 || recheckFailures > 0) && <p role="status" className="text-sm text-slate-300">
+        {recheckJob && "他の指揮官の未判定枠を再認識中… "}
+        {recheckedCount > 0 && `再認識で ${recheckedCount} 枠を補完。`}
+        {recheckFailures > 0 && ` ${recheckFailures} 枚の再認識に失敗しました。`}
+      </p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={control} aria-pressed={!filter} onClick={() => setFilter(false)}>全編成</button>
         <button type="button" className={control} aria-pressed={filter} onClick={() => setFilter(true)}>要確認のみ</button>
@@ -252,7 +352,7 @@ export default function BulkDeckResults({
               <h4 className="font-semibold">ROUND {String(entry.round).padStart(2, "0")}</h4>
               <span className={review(card) ? "text-amber-200" : "text-emerald-300"}>
                 {result?.status === "failure" ? "解析失敗" : confirmed[entry.cell] && ready(card) ? "確認済み"
-                  : edits[entry.cell] ? "手動補正済み・要確認" : result ? "要確認" : "未処理"}
+                  : Object.values(edits[entry.cell] ?? {}).some(edit => edit && !edit.rechecked) ? "手動補正済み・要確認" : result ? "要確認" : "未処理"}
               </span>
             </div>
             {result?.status === "failure" && <p className="text-xs text-amber-200">{result.message}</p>}
@@ -272,6 +372,7 @@ export default function BulkDeckResults({
                     fallback={slot.id === EMPTY_SLOT ? "空き枠" : "画像なし"} className="aspect-square w-full rounded" />
                   <span className={`max-w-full break-all ${slot.id == null && result?.status === "success" ? "font-bold text-red-400" : ""}`}>{name}</span>
                   <span className="max-w-full break-all text-slate-300">{collectionName(slot.collection_level)}</span>
+                  {result && edits[entry.cell]?.[position]?.rechecked === result && <span className="text-sky-300">再認識</span>}
                   {duplicate && <span className="text-amber-200">重複</span>}
                 </button>
               </li>;
@@ -307,17 +408,32 @@ export default function BulkDeckResults({
     {selected && picked && chosen && <Dialog.Root open onOpenChange={open => { if (!open) closeSlot(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75" />
-        <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,34rem)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl border border-slate-600 bg-slate-950 p-4 text-slate-100">
+        <Dialog.Content aria-describedby={askForTemplate ? "bulk-template-description" : undefined}
+          className="fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,34rem)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl border border-slate-600 bg-slate-950 p-4 text-slate-100">
       <div className="space-y-3">
-        <Dialog.Title className="text-lg font-bold">{label(picked.entry.targetNumber)} · ROUND {picked.entry.round} · 配置 {selected.position + 1}</Dialog.Title>
+        <Dialog.Title className="text-lg font-bold">{askForTemplate ? "テンプレートに追加しますか？"
+          : `${label(picked.entry.targetNumber)} · ROUND ${picked.entry.round} · 配置 ${selected.position + 1}`}</Dialog.Title>
         {slotNotice && <p role={slotNotice.type === "error" ? "alert" : "status"}
           className={slotNotice.type === "error" ? "text-red-300" : "text-emerald-300"}>{slotNotice.text}</p>}
         {chosenPreview && <AnalysisCharacterCrop imageUrl={chosenPreview} alt="元画像から切り出したキャラクター"
           fallback="画像なし" className="size-28 rounded-lg" />}
+        {askForTemplate && templateId != null ? <>
+          <p id="bulk-template-description" className="text-sm">{characterName(templateId)}のテンプレートとしてこの画像を保存します。編成の保存とは別に反映されます。</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={control} disabled={busyNow}
+              onClick={() => registerTemplate(picked.entry, selected.position, templateId, true)}>
+              {operation === "template" ? "追加中…" : "追加して閉じる"}
+            </button>
+            <button type="button" className={control} disabled={busyNow} onClick={finishClosingSlot}>追加せず閉じる</button>
+            <button type="button" className={control} disabled={busyNow} onClick={() => { setSlotNotice(null); setAskForTemplate(false); }}>編集に戻る</button>
+          </div>
+        </> : <>
         <fieldset disabled={busyNow} className="min-w-0">
         <CharacterSearchSelect id="bulk-character-edit" characters={characters} value={chosen.id}
           error={chosen.id == null} placeholder="未判定"
           onChange={id => {
+            changedInDialog.current = true;
+            if (id === chosen.id) return;
             setSlotNotice(null);
             updateSlot(selected.cell, selected.position,
               { id, collection_level: chosen.id === EMPTY_SLOT ? "unknown" : chosen.collection_level });
@@ -334,22 +450,26 @@ export default function BulkDeckResults({
         <div className="flex flex-wrap gap-2">
           {canAdopt && <button type="button" className={control} disabled={busyNow}
             onClick={() => rerunSlot(picked.entry, selected.position)}>{operation === "crop" ? "再認識中…" : "この枠を再認識"}</button>}
-          {chosenPreview && chosen.id != null && chosen.id !== EMPTY_SLOT && known.has(chosen.id) &&
-            <button type="button" className={control} disabled={busyNow} onClick={() => registerTemplate(picked.entry, selected.position, chosen.id!)}>
+          {originalSlot?.id != null && templateId != null &&
+            <button type="button" className={control} disabled={busyNow} onClick={() => registerTemplate(picked.entry, selected.position, templateId, false)}>
               {operation === "template" ? "追加中…" : "テンプレートを追加"}
             </button>}
         </div>
         {canAdopt && rerun && <div className="space-y-2 rounded-lg border border-slate-700 p-2">
           <p>再認識候補 {characterName(rerun.predicted_id)}</p>
           {rerun.predicted_id != null && known.has(rerun.predicted_id) && rerun.predicted_id !== chosen.id &&
-            <button type="button" className={control} disabled={busyNow} onClick={() => updateSlot(selected.cell, selected.position,
-              {id: rerun.predicted_id, collection_level: chosen.collection_level})}>この候補を採用</button>}
+            <button type="button" className={control} disabled={busyNow} onClick={() => {
+              if (rerun.predicted_id == null) return;
+              rememberTemplateDecision(picked.entry, selected.position, rerun.predicted_id);
+              updateSlot(selected.cell, selected.position, { id: rerun.predicted_id, collection_level: chosen.collection_level });
+            }}>この候補を採用</button>}
         </div>}
         <div className="flex flex-wrap gap-2">
           {user?.role === "admin" && <Link href="/admin" target="_blank" rel="noreferrer" className={control}>管理画面で新キャラを登録</Link>}
           <button type="button" className={control} disabled={busyNow} onClick={() => void refreshCharacters()}>キャラ一覧を更新</button>
           <button type="button" className={control} disabled={operation === "template"} onClick={closeSlot}>閉じる</button>
         </div>
+        </>}
       </div>
         </Dialog.Content>
       </Dialog.Portal>

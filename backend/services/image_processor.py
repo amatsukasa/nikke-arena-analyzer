@@ -285,15 +285,22 @@ def is_empty_character_face(face):
     return np.count_nonzero(cv2.cvtColor(face, cv2.COLOR_BGR2HSV)[:, :, 1] > 80) < 200
 
 
-def crop_deck_slot(data, pre_cropped, expected_round, position):
-    if not 1 <= position <= 5:
+def crop_deck_slots(data, pre_cropped, expected_round, positions):
+    if not all(1 <= position <= 5 for position in positions):
         raise ValueError("Invalid position")
     round_data, _ = _load_deck_round(data, 0, pre_cropped, expected_round)
     centers = _resolve_round_character_centers([round_data])[0]
-    face = _crop_face(round_data, centers[position - 1], position - 1)
-    if face.shape[:2] != (160, 160):
-        raise ValueError("Invalid character crop")
-    return face
+    faces = {}
+    for position in positions:
+        face = _crop_face(round_data, centers[position - 1], position - 1)
+        if face.shape[:2] != (160, 160):
+            raise ValueError("Invalid character crop")
+        faces[position] = face
+    return faces
+
+
+def crop_deck_slot(data, pre_cropped, expected_round, position):
+    return crop_deck_slots(data, pre_cropped, expected_round, [position])[position]
 
 
 def process_images(

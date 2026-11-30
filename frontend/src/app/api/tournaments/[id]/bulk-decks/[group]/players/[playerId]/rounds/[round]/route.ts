@@ -17,5 +17,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<P
     return Response.json({ detail: "ログインしてください。" }, { status: 401 });
   }
   const path = `/api/tournaments/${id}/bulk-decks/${group}/players/${playerId}/rounds/${round}`;
-  return proxyBackend(request, path + "?pre_cropped=" + (preCropped ?? "false"), 20 * 1024 * 1024, request.signal);
+  const query = new URLSearchParams({ pre_cropped: preCropped ?? "false" });
+  for (const key of ["positions", "template_character_id"]) {
+    const value = request.nextUrl.searchParams.get(key);
+    if (value !== null) query.set(key, value);
+  }
+  return proxyBackend(request, path + "?" + query, 20 * 1024 * 1024, request.signal);
 }

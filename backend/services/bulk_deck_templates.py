@@ -15,7 +15,7 @@ from fastapi import HTTPException
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from services.image_processor import crop_deck_slot, is_empty_character_face
+from services.image_processor import crop_deck_slot, crop_deck_slots, is_empty_character_face
 from services.template_matcher import get_templates, predict_character_match
 
 CROP_TTL_SECONDS = 10 * 60
@@ -46,6 +46,14 @@ def preview_crop(data, pre_cropped, round_number, position, identity, key):
     prediction = predict_character_match(face, get_templates(), threshold=0.65)
     return {"png": base64.b64encode(png).decode(), "receipt": f"{expires}.{_signature(png, identity, expires, key)}",
             "predicted_id": prediction.character_id, "similarity": prediction.similarity}
+
+
+def recheck_slots(data, pre_cropped, round_number, positions, character_id):
+    faces = crop_deck_slots(data, pre_cropped, round_number, positions)
+    templates = get_templates()
+    # Compare with the full catalog so a similar character can still win.
+    return [position for position, face in faces.items()
+            if not is_empty_character_face(face) and predict_character_match(face, templates).character_id == character_id]
 
 
 def verify_crop(choice, identity, key):

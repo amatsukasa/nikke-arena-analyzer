@@ -50,6 +50,33 @@ function waitForCapacity(signal: AbortSignal, delay: number) {
   });
 }
 
+export async function recheckBulkDeckSlots(tournamentId: number, group: number, entry: BulkDeckAssignment,
+  positions: number[], characterId: number, signal: AbortSignal): Promise<number[]> {
+  const prepared = await prepareAnalysisImage(entry.file);
+  const query = new URLSearchParams({
+    pre_cropped: String(prepared.preCropped), positions: positions.join(","), template_character_id: String(characterId),
+  });
+  const url = bulkDeckRoundPath(tournamentId, group, entry) + "?" + query;
+  const request = () => fetch(url, {
+    method: "POST", body: prepared.file, headers: { "Content-Type": prepared.file.type },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+  });
+  signal.throwIfAborted();
+  let response = await request();
+  if (response.status === 429) {
+    const seconds = Number(response.headers.get("Retry-After")) || 5;
+    await waitForCapacity(signal, Math.max(1, Math.min(seconds, 5)) * 1000);
+    signal.throwIfAborted();
+    response = await request();
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(bulkDeckError(data, "再認識に失敗しました。"));
+  if (!Array.isArray(data?.positions) || !data.positions.every((position: number) => positions.includes(position))) {
+    throw new Error("再認識結果の配置を確認できませんでした。");
+  }
+  return [...new Set<number>(data.positions)];
+}
+
 async function analyzeOne(tournamentId: number, group: number, entry: BulkDeckAssignment, signal: AbortSignal) {
   const prepared = await prepareAnalysisImage(entry.file);
   signal.throwIfAborted();

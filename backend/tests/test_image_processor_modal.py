@@ -2,6 +2,7 @@ import base64
 import sys
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -116,6 +117,27 @@ class ImageProcessorModalTests(unittest.TestCase):
         self.assertNotIn("preview_image_data_url", empty)
         self.assertEqual(output_paths, [])
         mkdir.assert_not_called()
+
+    def test_template_recheck_loads_each_image_once_and_returns_only_matching_positions(self):
+        from services.bulk_deck_templates import recheck_slots
+
+        image = np.full((559, 1080, 3), 245, np.uint8)
+        cv2.rectangle(image, (62, 30), (241, 104), (235, 175, 20), -1)
+        image[230:390, :224] = (40, 60, 200)
+        image[230:390, 240:420] = (40, 200, 60)
+
+        def predict(face, _templates):
+            return SimpleNamespace(character_id=31 if face[80, 80, 2] > face[80, 80, 1] else 32)
+
+        with (
+            patch("services.image_processor.cv2.imread", return_value=image) as load,
+            patch("services.bulk_deck_templates.get_templates", return_value={}) as templates,
+            patch("services.bulk_deck_templates.predict_character_match", side_effect=predict) as match,
+        ):
+            self.assertEqual(recheck_slots("test.png", True, 1, [1, 2, 3], 31), [1])
+            load.assert_called_once_with("test.png")
+            templates.assert_called_once()
+            self.assertEqual(match.call_count, 2)
 
     def test_reliable_round_tab_translates_all_character_centers_equally(self):
         for reference in CHARACTER_CROP_CENTERS:
