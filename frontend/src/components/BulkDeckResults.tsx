@@ -347,7 +347,7 @@ export default function BulkDeckResults({
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{visible.map(card => {
           const {entry, result, slots} = card;
           return <article key={entry.cell} id={"bulk-result-" + entry.cell} tabIndex={-1}
-            className="min-w-0 scroll-mt-4 space-y-2 rounded-lg border border-slate-700 p-2">
+            className="flex min-w-0 scroll-mt-4 flex-col gap-2 rounded-lg border border-slate-700 p-2">
             <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
               <h4 className="font-semibold">ROUND {String(entry.round).padStart(2, "0")}</h4>
               <span className={review(card) ? "text-amber-200" : "text-emerald-300"}>
@@ -383,15 +383,20 @@ export default function BulkDeckResults({
                 </button>
               </li>;
             })}</ol>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <button type="button" className="underline" onClick={() => inspect(card)}>元画像・プレビュー</button>
-              <label className={busyNow ? "opacity-40" : "cursor-pointer underline"}>画像を差し替えて再解析
-                <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busyNow}
-                  onChange={event => { const file = event.currentTarget.files?.[0]; if (file) replace(entry.cell, file); event.currentTarget.value = ""; }} />
+            <footer className="mt-auto flex flex-col items-start gap-1 text-xs">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <button type="button" className="underline" onClick={() => inspect(card)}>元画像・プレビュー</button>
+                <label className={busyNow ? "opacity-40" : "cursor-pointer underline"}>画像を差し替えて再解析
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busyNow}
+                    onChange={event => { const file = event.currentTarget.files?.[0]; if (file) replace(entry.cell, file); event.currentTarget.value = ""; }} />
+                </label>
+              </div>
+              <label className="inline-flex min-h-8 items-center gap-1.5">
+                <input type="checkbox" className="shrink-0" disabled={busyNow || !ready(card)} checked={Boolean(confirmed[entry.cell])}
+                  onChange={event => setConfirmed(current => ({ ...current, [entry.cell]: event.target.checked }))} />
+                この編成を確認済みにする
               </label>
-              <label><input type="checkbox" disabled={busyNow || !ready(card)} checked={Boolean(confirmed[entry.cell])}
-                onChange={event => setConfirmed(current => ({ ...current, [entry.cell]: event.target.checked }))} /> この編成を確認済みにする</label>
-            </div>
+            </footer>
           </article>;
         })}</div>
       </section>;
