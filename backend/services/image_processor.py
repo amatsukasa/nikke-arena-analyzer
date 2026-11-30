@@ -1,3 +1,4 @@
+import base64
 import cv2
 import numpy as np
 import os
@@ -306,6 +307,7 @@ def process_images(
     crop_owner_player_id=None,
     write_crops=True,
     expected_round=None,
+    inline_previews=False,
 ):
     analysis_id = secrets.token_hex(6)
     # 1. Round1〜5の自動ソート (水色のタブのX座標で判定)
@@ -389,7 +391,7 @@ def process_images(
                 collection_level = "none"
             collection_confidence = collection_analysis["confidence"]
             
-            team.append({
+            character = {
                 "image_url": preview_url,
                 # Lossless source used only if the user corrects the character
                 # and requests a template update.
@@ -405,7 +407,12 @@ def process_images(
                 "collection_confidence": collection_confidence,
                 # Additive structured response; legacy fields above stay intact.
                 "collection_analysis": collection_analysis,
-            })
+            }
+            if inline_previews:
+                success, preview = cv2.imencode(".webp", face, [cv2.IMWRITE_WEBP_QUALITY, PREVIEW_WEBP_QUALITY])
+                if success:
+                    character["preview_image_data_url"] = "data:image/webp;base64," + base64.b64encode(preview).decode("ascii")
+            team.append(character)
             
         if include_source_metadata:
             for character in team:

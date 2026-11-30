@@ -7067,7 +7067,7 @@ async def analyze_bulk_deck(
     try:
         analysis = await run_cpu_analysis(
             process_images, [data], tournament_id, player_id,
-            pre_cropped_flags=[pre_cropped], write_crops=False, expected_round=round_number,
+            pre_cropped_flags=[pre_cropped], write_crops=False, expected_round=round_number, inline_previews=True,
             reservation=request_analysis_reservation(capacity), response_timeout=45,
         )
     except DeckRoundMismatch:
@@ -7092,6 +7092,7 @@ async def analyze_bulk_deck(
                     else character.get("collection_level") or "unknown",
                 "collection_confidence": character.get("collection_confidence"),
                 "confidence": character.get("confidence"),
+                "preview_image_data_url": character.get("preview_image_data_url"),
                 "unresolved": character.get("predicted_character_id") is None,
                 "round_number": round_number, "position": position,
             }

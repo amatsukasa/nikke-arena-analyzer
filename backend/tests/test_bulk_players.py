@@ -237,8 +237,11 @@ class BulkPlayersTest(unittest.TestCase):
             self.assertEqual(self.client.post(base + "3", content=iter([b"123", b"456"]),
                                               headers=headers).status_code, 413)
         self.assertEqual(self.client.post(base + "3", content=raw, headers={"content-type": "image/jpeg"}).status_code, 422)
+        preview = "data:image/webp;base64,Y3JvcA=="
         with patch("main.process_images", return_value={
-            "suggested_teams": [[{"predicted_character_id": position} for position in range(1, 6)]], "detected_round": 3,
+            "suggested_teams": [[{"predicted_character_id": None, "preview_image_data_url": preview},
+                                 *({"predicted_character_id": position} for position in range(2, 6))]],
+            "detected_round": 3,
         }) as processor:
             response = self.client.post(base + "3?pre_cropped=true", content=raw, headers=headers)
             self.assertEqual(response.status_code, 200)
@@ -246,8 +249,12 @@ class BulkPlayersTest(unittest.TestCase):
             self.assertEqual((data["tournament_id"], data["group"], data["player_id"], data["round_number"]), (1, 8, 33, 3))
             self.assertEqual(data["teams"][0]["team_number"], 3)
             self.assertEqual([character["position"] for character in data["teams"][0]["characters"]], [1, 2, 3, 4, 5])
+            self.assertEqual(response.headers["cache-control"], "private, no-store")
+            self.assertIsNone(data["teams"][0]["characters"][0]["character_id"])
+            self.assertEqual(data["teams"][0]["characters"][0]["preview_image_data_url"], preview)
             self.assertEqual(processor.call_args.kwargs["pre_cropped_flags"], [True])
             self.assertFalse(processor.call_args.kwargs["write_crops"])
+            self.assertTrue(processor.call_args.kwargs["inline_previews"])
             self.assertEqual(processor.call_args.kwargs["expected_round"], 3)
         with patch("main.process_images", side_effect=main.DeckRoundMismatch):
             self.assertEqual(self.client.post(base + "3", content=raw, headers=headers).status_code, 422)
