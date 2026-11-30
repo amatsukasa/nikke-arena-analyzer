@@ -361,12 +361,14 @@ export default function BulkDeckResults({
               const info = slot.id == null ? undefined : byId.get(slot.id);
               const name = characterName(slot.id);
               const collection = collectionName(slot.collection_level);
+              const unrecognized = slot.id == null && result?.status === "success";
               const preview = result?.status === "success" ? result.team.characters[position]?.preview_image_data_url : null;
               const duplicate = slot.id != null && duplicateIds.get(entry.playerId)?.has(slot.id);
               return <li key={position} className="min-w-0">
                 <button type="button" id={`bulk-result-${entry.cell}-slot-${position}`}
                   disabled={busyNow} aria-label={`ROUND ${entry.round} 配置 ${position + 1} ${name}を編集`}
-                  onClick={() => showSlot(entry.cell, position)} className="flex w-full min-w-0 flex-col items-center gap-1 rounded bg-slate-900 p-1 text-xs hover:bg-slate-800 disabled:opacity-50">
+                  onClick={() => showSlot(entry.cell, position)}
+                  className={`flex w-full min-w-0 flex-col items-center gap-1 rounded bg-slate-900 p-1 text-xs hover:bg-slate-800 disabled:opacity-50 ${unrecognized ? "inset-ring-2 inset-ring-red-500" : ""}`}>
                   <span>{position + 1}</span>
                   <AnalysisCharacterCrop imageUrl={slot.id === EMPTY_SLOT ? null : preview || registrationCharacterImageUrl(slot, info)}
                     alt={preview ? `配置 ${position + 1} の切り出し画像` : name}
@@ -375,7 +377,7 @@ export default function BulkDeckResults({
                     className={`flex h-9 w-full shrink-0 items-center justify-center break-all rounded px-0.5 text-center text-[11px] leading-3 ${collectionBadgeClass(slot.collection_level)}`}>
                     {slot.collection_level === "none" ? "なし" : collection}
                   </span>
-                  <span className={`max-w-full break-all ${slot.id == null && result?.status === "success" ? "font-bold text-red-400" : ""}`}>{name}</span>
+                  <span className={`max-w-full break-all ${unrecognized ? "font-bold text-red-400" : ""}`}>{name}</span>
                   {result && edits[entry.cell]?.[position]?.rechecked === result && <span className="text-sky-300">再認識</span>}
                   {duplicate && <span className="text-amber-200">重複</span>}
                 </button>
