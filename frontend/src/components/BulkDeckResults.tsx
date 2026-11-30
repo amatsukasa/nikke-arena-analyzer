@@ -208,7 +208,7 @@ export default function BulkDeckResults({
       active.current = null; controller?.abort(); setOperation("");
       onOperationChange(false);
     }
-    if (changedInDialog.current && selected && picked && originalSlot?.id === null && templateId != null &&
+    if (changedInDialog.current && selected && picked && templateId != null && originalSlot?.id !== templateId &&
         edits[selected.cell]?.[selected.position] && !edits[selected.cell]?.[selected.position]?.rechecked &&
         !templateDecisions.current.get(picked.entry.file)?.has(`${selected.cell}:${selected.position}:${templateId}`)) {
       setSlotNotice(null);
