@@ -11,7 +11,7 @@ import { bulkDeckError, bulkDeckRoundPath, recheckBulkDeckSlots, type BulkDeckAs
 import { useCharacterCatalog } from "../hooks/useCharacterCatalog";
 import { useAuth } from "../context/AuthContext";
 import { applyRecheck, EMPTY_SLOT, normalizeSlot, recheckTargets, resultSlots, unresolved, type BulkDeckReview, type SlotEdit, type SlotEdits } from "../lib/bulkDeckDraft";
-import { collectionSelectClass, COLLECTION_OPTIONS } from "../lib/collectionPresentation";
+import { collectionBadgeClass, collectionSelectClass, COLLECTION_OPTIONS } from "../lib/collectionPresentation";
 import { prepareAnalysisImage } from "../lib/deckImagePreparation";
 import { registrationCharacterImageUrl } from "../lib/deckRegistration";
 
@@ -360,6 +360,7 @@ export default function BulkDeckResults({
             <ol className="grid min-w-0 grid-cols-5 gap-1">{slots.map((slot, position) => {
               const info = slot.id == null ? undefined : byId.get(slot.id);
               const name = characterName(slot.id);
+              const collection = collectionName(slot.collection_level);
               const preview = result?.status === "success" ? result.team.characters[position]?.preview_image_data_url : null;
               const duplicate = slot.id != null && duplicateIds.get(entry.playerId)?.has(slot.id);
               return <li key={position} className="min-w-0">
@@ -370,8 +371,11 @@ export default function BulkDeckResults({
                   <AnalysisCharacterCrop imageUrl={slot.id === EMPTY_SLOT ? null : preview || registrationCharacterImageUrl(slot, info)}
                     alt={preview ? `配置 ${position + 1} の切り出し画像` : name}
                     fallback={slot.id === EMPTY_SLOT ? "空き枠" : "画像なし"} className="aspect-square w-full rounded" />
+                  <span title={collection}
+                    className={`flex h-9 w-full shrink-0 items-center justify-center break-all rounded px-0.5 text-center text-[11px] leading-3 ${collectionBadgeClass(slot.collection_level)}`}>
+                    {slot.collection_level === "none" ? "なし" : collection}
+                  </span>
                   <span className={`max-w-full break-all ${slot.id == null && result?.status === "success" ? "font-bold text-red-400" : ""}`}>{name}</span>
-                  <span className="max-w-full break-all text-slate-300">{collectionName(slot.collection_level)}</span>
                   {result && edits[entry.cell]?.[position]?.rechecked === result && <span className="text-sky-300">再認識</span>}
                   {duplicate && <span className="text-amber-200">重複</span>}
                 </button>
