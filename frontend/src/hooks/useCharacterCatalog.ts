@@ -2,6 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+const CHARACTER_CREATED = "nikke:character-created";
+
+export function notifyCharacterCreated() {
+  window.dispatchEvent(new Event(CHARACTER_CREATED));
+  try {
+    // A new value notifies other tabs without storing any character data.
+    localStorage.setItem(CHARACTER_CREATED, Math.random().toString(36));
+  } catch {
+    // Same-tab listeners still receive the event if storage is unavailable.
+  }
+}
+
 export function useCharacterCatalog<T>(onError?: () => void) {
   const [characters, setCharacters] = useState<T[]>([]);
   const generation = useRef(0);
@@ -35,8 +47,16 @@ export function useCharacterCatalog<T>(onError?: () => void) {
   }, []);
 
   useEffect(() => {
-    void refreshCharacters();
+    const refresh = () => { void refreshCharacters(); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === CHARACTER_CREATED && event.newValue) refresh();
+    };
+    window.addEventListener(CHARACTER_CREATED, refresh);
+    window.addEventListener("storage", onStorage);
+    refresh();
     return () => {
+      window.removeEventListener(CHARACTER_CREATED, refresh);
+      window.removeEventListener("storage", onStorage);
       generation.current += 1;
       activeController.current?.abort();
       activeController.current = null;

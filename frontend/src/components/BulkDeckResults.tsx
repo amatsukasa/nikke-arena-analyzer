@@ -472,7 +472,6 @@ export default function BulkDeckResults({
         </div>}
         <div className="flex flex-wrap gap-2">
           {user?.role === "admin" && <Link href="/admin" target="_blank" rel="noreferrer" className={control}>管理画面で新キャラを登録</Link>}
-          <button type="button" className={control} disabled={busyNow} onClick={() => void refreshCharacters()}>キャラ一覧を更新</button>
           <button type="button" className={control} disabled={operation === "template"} onClick={closeSlot}>閉じる</button>
         </div>
         </>}
