@@ -1,4 +1,4 @@
-"""Initial-only batch registration with optimistic and tournament-row locks."""
+"""Batch registration with optimistic and tournament-row locks."""
 
 from hashlib import sha256
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ import models
 from services import arena_phases, bulk_players
 from services.collection_classifier import COLLECTION_VALUES
 
+BulkPhase = Literal["initial", "best8", "final"]
 
 class CharacterSlot(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
@@ -37,10 +38,10 @@ class PlayerDecks(BaseModel):
 
 class BulkDeckSave(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    phase: Literal["initial"]
+    phase: BulkPhase
     revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     overwrite: bool
-    players: list[PlayerDecks] = Field(min_length=8, max_length=8)
+    players: list[PlayerDecks] = Field(min_length=2, max_length=8)
 
 
 @dataclass
@@ -99,7 +100,7 @@ def load_snapshot(tournament, group, db, key, icon_root):
 
 def targets_payload(tournament, group, db, key, icon_root):
     revision, numbers, roster, states = load_snapshot(tournament, group, db, key, icon_root)
-    return {"format": tournament.registration_scope, "phase": "initial", "revision": revision, "targets": [
+    return {"format": tournament.registration_scope, "phase": "initial", "required_players": len(numbers), "revision": revision, "targets": [
         {"position": position, "number": number, "player": None if player is None else {
             "id": player.id, "private_name": player.private_name, "icon_url": player.icon_url,
             "has_deck": states[player.id].has_initial,
@@ -108,30 +109,121 @@ def targets_payload(tournament, group, db, key, icon_root):
     ]}
 
 
+@dataclass
+class PhaseBatch:
+    revision: str
+    players: list
+    registrations: dict
+    required_players: int
+    blocked_reason: str | None
+
+
+def change_error(message):
+    return HTTPException(409, {"code": "registration_changed", "message": message})
+
+
+def phase_batch(tournament, group, phase, db, key, icon_root):
+    if group != 1 or not arena_phases.supported(tournament) or tournament.registration_scope not in ("full_64", "champion_8") or (
+        phase == "best8" and tournament.registration_scope != "full_64"
+    ):
+        raise change_error("この大会・登録段階では編成の一括再登録を利用できません。")
+    players, nodes, qualifications, registration = arena_phases.context(tournament, db)
+    by_id = {player.id: player for player in players}
+    first_round = [node for node in nodes.values() if node["remaining"] == (8 if phase == "best8" else 2)]
+    participant_ids = [pid for node in first_round for pid in node["participants"]]
+    required = len(participant_ids)
+    eligible = [by_id[pid] for pid in participant_ids if (pid, phase) in qualifications]
+    registrations = {player.id: (qualifications[(player.id, phase)], *registration(player.id, phase)) for player in eligible}
+    blocked = None
+    if len(eligible) != required or len(registrations) != required:
+        blocked = "ベスト8" if phase == "best8" else "決勝"
+        blocked += f"の進出者が全員確定してから登録できます（{len(registrations)}/{required}人）。"
+    elif any(node["winner_id"] for node in first_round):
+        # The individual full_64 correction path can rewrite active snapshots.
+        # Bulk re-registration freezes this stage once its opening results exist.
+        blocked = "この段階の対戦結果が登録済みのため、一括再登録できません。"
+    revision_data = [tournament.id, group, phase, tournament.registration_scope, participant_ids,
+        [(node["key"], node["upstream"], node["advancement"], node["result_registration_ids"]) for node in nodes.values()],
+        [(bulk_players.revision(player, tournament.id, group, position, key, icon_root), registrations[player.id])
+         for position, player in enumerate(eligible, 1)]]
+    revision = hmac.new(key.encode(), json.dumps(revision_data, sort_keys=True).encode(), sha256).hexdigest()
+    return PhaseBatch(revision, eligible, registrations, required, blocked)
+
+
+def phase_targets_payload(tournament, phase, batch):
+    champion = tournament.registration_scope == "champion_8"
+    return {"format": tournament.registration_scope, "phase": phase, "revision": batch.revision,
+        "required_players": batch.required_players, "blocked_reason": batch.blocked_reason, "targets": [
+            {"position": position, "number": player.champion_slot if champion else player.seed_number,
+             "player": {"id": player.id, "private_name": player.private_name, "icon_url": player.icon_url,
+                        "has_deck": batch.registrations[player.id][2] is not None}}
+            for position, player in enumerate(batch.players, 1)
+        ]}
+
+
+def persist_phase(tournament, group, body, db, key, icon_root):
+    batch = phase_batch(tournament, group, body.phase, db, key, icon_root)
+    proposed = sorted(body.players, key=lambda item: item.position)
+    if (len(batch.registrations) != batch.required_players or
+        [(item.position, item.player_id) for item in proposed] !=
+        [(position, player.id) for position, player in enumerate(batch.players, 1)]):
+        raise change_error("登録対象の進出者が変更されたか、まだ確定していません。大会を開き直してください。")
+
+    changed = []
+    all_teams = []
+    for item in proposed:
+        qualification, current, revision_id = batch.registrations[item.player_id]
+        teams = strict_teams(item)
+        all_teams.append(teams)
+        if teams != current:
+            changed.append((item.player_id, qualification, revision_id, teams))
+    require_known_characters(all_teams, db)
+    saved = batch.required_players * 5
+    if not changed:
+        return {"saved": saved, "changed_players": 0, "replayed": True}
+    if batch.blocked_reason:
+        raise change_error(batch.blocked_reason)
+    if not hmac.compare_digest(body.revision, batch.revision):
+        raise change_error("進出条件または編成が更新されました。大会を開き直してください。")
+    if not body.overwrite and any(revision_id is not None for _, _, revision_id, _ in changed):
+        raise change_error("この段階の登録済み編成を変更するには上書きの確認が必要です。")
+    for player_id, qualification, revision_id, teams in changed:
+        arena_phases.save_registration(tournament, player_id, body.phase,
+            {"qualification": qualification, "revision_id": revision_id, "teams": teams},
+            db, commit=False, return_state=False)
+    return {"saved": saved, "changed_players": len(changed), "replayed": False}
+
+
+def strict_teams(item, number=None):
+    teams = [row.model_dump() for row in sorted(item.teams, key=lambda row: row.team_number)]
+    if not arena_phases.complete(teams):
+        raise HTTPException(422, f"枠 {number if number is not None else item.position} の5編成またはキャラクターの重複を確認してください。")
+    for team in teams:
+        for slot in team["characters"]:
+            valid_collection = (slot["collection_level"] is None if slot["id"] == 9999
+                                else slot["collection_level"] in COLLECTION_VALUES - {"unknown"})
+            if not valid_collection:
+                raise HTTPException(422, "空き枠とコレクションの指定を確認してください。")
+    return teams
+
+
+def require_known_characters(player_teams, db):
+    ids = {slot["id"] for teams in player_teams for team in teams for slot in team["characters"] if slot["id"] != 9999}
+    known = {pid for (pid,) in db.query(models.Character.id).filter(models.Character.id.in_(ids)).all()}
+    if ids != known:
+        raise HTTPException(422, "キャラクターマスターにないIDが含まれています。")
+
+
 def persist(tournament, group, body, db, key, icon_root):
+    if body.phase != "initial":
+        return persist_phase(tournament, group, body, db, key, icon_root)
     revision, numbers, roster, states = load_snapshot(tournament, group, db, key, icon_root)
     proposed = sorted(body.players, key=lambda item: item.position)
     if [item.position for item in proposed] != list(numbers) or any(
         roster[item.position] is None or roster[item.position].id != item.player_id for item in proposed
     ):
         raise HTTPException(409, "指揮官の登録先が変更されました。大会を開き直してください。")
-    teams_by_player = {item.player_id: [
-        row.model_dump() for row in sorted(item.teams, key=lambda row: row.team_number)
-    ] for item in proposed}
-    ids = set()
-    for item in proposed:
-        teams = teams_by_player[item.player_id]
-        if not arena_phases.complete(teams):
-            raise HTTPException(422, f"枠 {numbers[item.position]} の5編成またはキャラクターの重複を確認してください。")
-        for team in teams:
-            for slot in team["characters"]:
-                if slot["id"] == 9999:
-                    valid_collection = slot["collection_level"] is None
-                else:
-                    ids.add(slot["id"])
-                    valid_collection = slot["collection_level"] in COLLECTION_VALUES - {"unknown"}
-                if not valid_collection:
-                    raise HTTPException(422, "空き枠とコレクションの指定を確認してください。")
+    teams_by_player = {item.player_id: strict_teams(item, numbers[item.position]) for item in proposed}
     changed = [item for item in proposed if states[item.player_id].current != teams_by_player[item.player_id]]
     if not changed:
         return {"saved": 40, "changed_players": 0, "replayed": True}
@@ -139,9 +231,7 @@ def persist(tournament, group, body, db, key, icon_root):
         raise HTTPException(409, "編成または指揮官が更新されました。大会を開き直してください。")
     if not body.overwrite and any(states[item.player_id].has_initial for item in changed):
         raise HTTPException(409, "登録済みの初回編成を変更するには上書きの確認が必要です。")
-    known = {pid for (pid,) in db.query(models.Character.id).filter(models.Character.id.in_(ids)).all()}
-    if ids != known:
-        raise HTTPException(422, "キャラクターマスターにないIDが含まれています。")
+    require_known_characters(teams_by_player.values(), db)
     changed_ids = [item.player_id for item in changed]
     if any(row.phase != "initial" for pid in changed_ids for row in states[pid].history):
         raise HTTPException(409, "後続の編成登録履歴がある枠は一括保存で変更できません。")

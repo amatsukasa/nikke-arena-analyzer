@@ -6990,7 +6990,13 @@ def persist_bulk_players(tournament_id, group, rows, icons, db, actor):
 
 @app.get("/api/tournaments/{tournament_id}/bulk-decks/{group}")
 def get_bulk_deck_targets(tournament_id: int, group: int, db: Session = Depends(get_db),
-                          actor: models.AppUser = Depends(auth_module.get_current_user)):
+                          actor: models.AppUser = Depends(auth_module.get_current_user),
+                          phase: bulk_decks.BulkPhase = "initial"):
+    if phase != "initial":
+        tournament = require_tournament_manager(tournament_id, db, actor)
+        require_unpublished_champion_edit(tournament)
+        batch = bulk_decks.phase_batch(tournament, group, phase, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR)
+        return bulk_player_response(bulk_decks.phase_targets_payload(tournament, phase, batch))
     tournament = bulk_player_tournament(tournament_id, group, db, actor)
     return bulk_player_response(bulk_decks.targets_payload(tournament, group, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR))
 
@@ -7016,14 +7022,21 @@ def persist_bulk_decks(tournament_id, group, body, db, actor):
 
 @app.put("/api/tournaments/{tournament_id}/bulk-decks/{group}")
 async def put_bulk_decks(tournament_id: int, group: int, request: Request, db: Session = Depends(get_db),
-                         actor: models.AppUser = Depends(auth_module.get_current_user)):
+                         actor: models.AppUser = Depends(auth_module.get_current_user),
+                         phase: bulk_decks.BulkPhase = "initial"):
     from pydantic import ValidationError
-    bulk_player_tournament(tournament_id, group, db, actor)
+    if phase == "initial":
+        bulk_player_tournament(tournament_id, group, db, actor)
+    else:
+        tournament = require_tournament_manager(tournament_id, db, actor)
+        require_unpublished_champion_edit(tournament)
     raw = await bulk_players.bounded_body(request, 128 * 1024)
     try:
         body = bulk_decks.BulkDeckSave.model_validate_json(raw)
     except ValidationError:
-        raise HTTPException(422, "初回編成8人×5件と登録先を確認してください。") from None
+        raise HTTPException(422, "編成数と登録先を確認してください。") from None
+    if body.phase != phase or (phase == "initial" and len(body.players) != 8):
+        raise HTTPException(422, "登録段階または対象人数を確認してください。")
     try:
         result = await run_in_threadpool(persist_bulk_decks, tournament_id, group, body, db, actor)
     except HTTPException:
@@ -7033,7 +7046,8 @@ async def put_bulk_decks(tournament_id: int, group: int, request: Request, db: S
     return bulk_player_response(result)
 
 
-def require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, *, lock=False):
+def require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, *, lock=False,
+                             phase="initial", revision=None):
     if not (0 < tournament_id <= 2_147_483_647 and 0 < player_id <= 2_147_483_647 and 1 <= round_number <= 5):
         raise HTTPException(422, "大会・指揮官・ROUNDの指定を確認してください。")
     try:
@@ -7045,6 +7059,16 @@ def require_bulk_deck_player(tournament_id, group, player_id, round_number, db, 
     if actor.role != "admin" and tournament.created_by != actor.id:
         raise HTTPException(403, "大会の編集権限がありません。")
     require_unpublished_champion_edit(tournament)
+    if phase != "initial":
+        batch = bulk_decks.phase_batch(tournament, group, phase, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR)
+        if batch.blocked_reason:
+            raise bulk_decks.change_error(batch.blocked_reason)
+        if batch.revision != revision:
+            raise bulk_decks.change_error("進出条件または編成が更新されました。大会を開き直してください。")
+        player = next((player for player in batch.players if player.id == player_id), None)
+        if player is None:
+            raise HTTPException(404, {"code": "roster_changed", "message": "対象の指揮官はこの段階の進出者ではありません。"})
+        return tournament, player
     field, allowed = bulk_players.positions(tournament, group)
     player = db.query(models.Player).filter(
         models.Player.id == player_id, models.Player.tournament_id == tournament_id,
@@ -7061,11 +7085,13 @@ async def analyze_bulk_deck(
     pre_cropped: bool = False,
     positions: str | None = Query(default=None, pattern=r"^[1-5](,[1-5]){0,4}$"),
     template_character_id: int | None = Query(default=None, gt=0, le=2_147_483_647),
+    phase: bulk_decks.BulkPhase = "initial",
+    revision: str | None = Query(default=None, pattern=r"^[a-f0-9]{64}$"),
     db: Session = Depends(get_db),
     actor: models.AppUser = Depends(auth_module.get_current_user),
     capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
-    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor)
+    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, phase=phase, revision=revision)
     slots = [int(position) for position in positions.split(",")] if positions is not None else []
     if (bool(slots) != (template_character_id is not None) or len(slots) != len(set(slots))
             or template_character_id == EMPTY_SLOT_CHARACTER_ID):
@@ -7096,7 +7122,7 @@ async def analyze_bulk_deck(
         raise HTTPException(500, "編成画像の解析に失敗しました。") from None
     characters = analysis["suggested_teams"][0]
     return bulk_player_response({
-        "tournament_id": tournament_id, "group": group, "player_id": player_id,
+        "tournament_id": tournament_id, "group": group, "player_id": player_id, "phase": phase,
         "round_number": round_number, "detected_round": analysis["detected_round"],
         "teams": [{"team_number": round_number, "characters": [
             {
@@ -7118,13 +7144,17 @@ async def analyze_bulk_deck(
 async def preview_bulk_deck_crop(
     tournament_id: int, group: int, player_id: int, round_number: int, position: int, request: Request,
     pre_cropped: bool = False, db: Session = Depends(get_db),
+    phase: bulk_decks.BulkPhase = "initial",
+    revision: str | None = Query(default=None, pattern=r"^[a-f0-9]{64}$"),
     actor: models.AppUser = Depends(auth_module.get_current_user),
     capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
-    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor)
+    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, phase=phase, revision=revision)
     if not 1 <= position <= 5:
         raise HTTPException(422, "配置番号を確認してください。")
     identity = [actor.id, tournament_id, group, player_id, round_number, position]
+    if phase != "initial":
+        identity.extend((phase, revision))
     data = await read_single_deck(request)
     try:
         result = await run_cpu_analysis(
@@ -7140,8 +7170,10 @@ async def preview_bulk_deck_crop(
 
 def persist_bulk_deck_template(identity, choice, db, actor):
     from services.template_matcher import get_templates, predict_character_match
-    _, tournament_id, group, player_id, round_number, position = identity
-    tournament, player = require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, lock=True)
+    _, tournament_id, group, player_id, round_number, position, *phase_scope = identity
+    phase, revision = phase_scope or ("initial", None)
+    tournament, player = require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor,
+                                                 lock=True, phase=phase, revision=revision)
     character = db.get(models.Character, choice.character_id)
     if not character or character.id == EMPTY_SLOT_CHARACTER_ID:
         raise HTTPException(422, "登録済みのキャラクターを選択してください。")
@@ -7176,11 +7208,13 @@ def persist_bulk_deck_template(identity, choice, db, actor):
 @app.post("/api/tournaments/{tournament_id}/bulk-decks/{group}/players/{player_id}/rounds/{round_number}/slots/{position}/template")
 async def add_bulk_deck_template(
     tournament_id: int, group: int, player_id: int, round_number: int, position: int, request: Request,
+    phase: bulk_decks.BulkPhase = "initial",
+    revision: str | None = Query(default=None, pattern=r"^[a-f0-9]{64}$"),
     db: Session = Depends(get_db), actor: models.AppUser = Depends(auth_module.get_current_user),
     capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
     from pydantic import ValidationError
-    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor)
+    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, phase=phase, revision=revision)
     if not 1 <= position <= 5:
         raise HTTPException(422, "配置番号を確認してください。")
     raw = await bulk_players.bounded_body(request, 132 * 1024)
@@ -7188,9 +7222,12 @@ async def add_bulk_deck_template(
         choice = bulk_deck_templates.TemplateChoice.model_validate_json(raw)
     except ValidationError:
         raise HTTPException(422, "切り出し画像とテンプレートの登録先を確認してください。") from None
+    identity = [actor.id, tournament_id, group, player_id, round_number, position]
+    if phase != "initial":
+        identity.extend((phase, revision))
     try:
         result = await run_cpu_analysis(
-            persist_bulk_deck_template, [actor.id, tournament_id, group, player_id, round_number, position],
+            persist_bulk_deck_template, identity,
             choice, db, actor, reservation=request_analysis_reservation(capacity),
         )
     except HTTPException:

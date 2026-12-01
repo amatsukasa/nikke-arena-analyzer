@@ -320,7 +320,7 @@ def append_registration(tournament, player_id, phase, qualification, teams, db):
     return registration
 
 
-def save_registration(tournament, player_id, phase, payload, db, *, commit=True):
+def save_registration(tournament, player_id, phase, payload, db, *, commit=True, return_state=True):
     _, nodes, qualifications, current_registration = context(tournament, db)
     qualification = qualifications.get((player_id, phase))
     if qualification is None:
@@ -356,7 +356,7 @@ def save_registration(tournament, player_id, phase, payload, db, *, commit=True)
             db.flush()
     if commit:
         db.commit()
-    return state(tournament, db)
+    return state(tournament, db) if return_state else registration
 
 
 def save_result(tournament, key, payload, db):
