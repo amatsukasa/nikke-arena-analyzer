@@ -8,6 +8,8 @@ from hashlib import sha256
 import json
 
 from contextlib import contextmanager
+from sqlalchemy import cast
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import selectinload, joinedload
 from fastapi import HTTPException
 import models
@@ -173,7 +175,7 @@ def context(tournament, db):
     if scope is not None and tournament.id in scope["contexts"]:
         return scope["contexts"][tournament.id]
     players = ([p for p in scope["players"] if p.tournament_id == tournament.id] if scope is not None else
-        db.query(models.Player).filter(models.Player.tournament_id == tournament.id).all())
+        db.query(models.Player).filter(models.Player.tournament_id == tournament.id).populate_existing().all())
     by_position = {(p.champion_slot if tournament.registration_scope == "champion_8" else p.seed_number): p.id for p in players}
     legacy = ([m for m in scope["matches"] if m.tournament_id == tournament.id] if scope is not None else
         db.query(models.Match).options(selectinload(models.Match.round_results)).filter(models.Match.tournament_id == tournament.id).order_by(models.Match.id).all())
@@ -307,10 +309,27 @@ def validate_teams(teams, db):
     if not complete(cleaned):
         raise HTTPException(422, "Five resolved teams with no duplicate characters are required")
     ids = {c["id"] for t in cleaned for c in t["characters"] if c["id"] != 9999}
-    known = {c.id for c in db.query(models.Character).filter(models.Character.id.in_(ids)).all()}
-    if ids != known:
+    if ids != lock_character_ids(db, ids):
         raise HTTPException(422, "Unknown character")
     return sorted(cleaned, key=lambda t: t["team_number"])
+
+
+def lock_character_ids(db, ids):
+    # Phase history uses JSON rather than a Character foreign key.
+    return {pid for (pid,) in db.query(models.Character.id).filter(models.Character.id.in_(ids))
+            .order_by(models.Character.id).with_for_update(read=True, key_share=True, of=models.Character)}
+
+
+def character_in_history(db, character_id):
+    columns = (models.ArenaDeckRegistration.teams, models.ArenaMatchRevision.attacker_teams,
+               models.ArenaMatchRevision.defender_teams)
+    if db.get_bind().dialect.name == "postgresql":
+        pattern = [{"characters": [{"id": character_id}]}]
+        return any(db.query(column).filter(cast(column, JSONB).contains(pattern)).first() is not None
+                   for column in columns)
+    return any(slot.get("id") == character_id for column in columns
+               for (teams,) in db.query(column).yield_per(128) for team in teams
+               for slot in team.get("characters", []))
 
 
 def append_registration(tournament, player_id, phase, qualification, teams, db):

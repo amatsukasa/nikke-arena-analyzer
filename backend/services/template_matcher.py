@@ -75,16 +75,16 @@ def get_templates():
             except Exception as e:
                 print(f"Failed to load template {filename}: {e}")
 
+        for key in list(_template_cache):
+            if key not in live_keys:
+                _template_cache.pop(key, None)
+        while (
+            len(_template_cache) > TEMPLATE_CACHE_LIMIT
+            or template_cache_nbytes() > TEMPLATE_CACHE_MAX_BYTES
+        ):
+            _template_cache.popitem(last=False)
     total = sum(len(v) for v in templates.values())
     print(f"[Template] {len(templates)} キャラ / 計 {total} 枚 読み込み完了")
-    for key in list(_template_cache):
-        if key not in live_keys:
-            _template_cache.pop(key, None)
-    while (
-        len(_template_cache) > TEMPLATE_CACHE_LIMIT
-        or template_cache_nbytes() > TEMPLATE_CACHE_MAX_BYTES
-    ):
-        _template_cache.popitem(last=False)
     return templates
 
 

@@ -94,7 +94,7 @@ def positions(tournament, group):
 def current_players(tournament, group, db):
     field, keys = positions(tournament, group)
     column = getattr(models.Player, field)
-    players = db.query(models.Player).filter(models.Player.tournament_id == tournament.id, column.in_(keys.values())).all()
+    players = db.query(models.Player).filter(models.Player.tournament_id == tournament.id, column.in_(keys.values())).populate_existing().all()
     by_key = {getattr(p, field): p for p in players}
     return field, keys, {n: by_key.get(key) for n, key in keys.items()}
 

@@ -13,6 +13,7 @@ from typing import Iterator
 
 TEMPLATE_NAME = re.compile(r"^char_(?P<char_id>\d+)(?:_(?P<generation>\d{3,})(?P<alternate>_alt)?)?\.png$")
 _PROCESS_LOCK = threading.RLock()
+_LOCKED_ROOTS: set[Path] = set()
 
 
 @dataclass(frozen=True)
@@ -42,8 +43,8 @@ def safe_template_path(root: Path, filename: str, expected_character_id: int | N
     if expected_character_id is not None and parsed.character_id != expected_character_id:
         raise ValueError("Template Character does not match filename")
     root = root.resolve()
-    candidate = (root / filename).resolve()
-    if candidate.parent != root or candidate.is_symlink():
+    candidate = root / filename
+    if candidate.is_symlink() or candidate.resolve().parent != root:
         raise ValueError("Unsafe template path")
     return candidate
 
@@ -102,10 +103,24 @@ def template_operation_lock(upload_root: Path) -> Iterator[None]:
     """Serialize file operations in-process and across local worker processes."""
     lock_path = upload_root.resolve() / ".template-management.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with _PROCESS_LOCK, lock_path.open("a+b") as lock_file:
+    with _PROCESS_LOCK:
+        if lock_path in _LOCKED_ROOTS:
+            yield
+            return
+        with _template_file_lock(lock_path):
+            _LOCKED_ROOTS.add(lock_path)
+            try:
+                yield
+            finally:
+                _LOCKED_ROOTS.remove(lock_path)
+
+
+@contextmanager
+def _template_file_lock(lock_path: Path) -> Iterator[None]:
+    with lock_path.open("a+b") as lock_file:
         if os.name == "nt":
             import msvcrt
-            lock_file.seek(0)
+            lock_file.seek(0, os.SEEK_END)
             if lock_file.tell() == 0:
                 lock_file.write(b"0")
                 lock_file.flush()

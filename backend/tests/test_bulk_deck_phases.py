@@ -1,3 +1,4 @@
+from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -139,3 +140,65 @@ class BulkDeckPhasesTest(unittest.TestCase):
         pending.legacy_deck_registration_phases = False
         with self.assertRaises(HTTPException):
             self.batch(pending, "final")
+
+    def test_best8_rejects_bad_bracket_data_without_reducing_required_size(self):
+        tournament = self.create("full_64", "best8")
+        players, valid_nodes, valid_qualifications, registration = arena_phases.context(tournament, self.db)
+        for fault in ("missing_match", "incomplete_match", "foreign_winner", "duplicate_winner", "bad_qualification"):
+            with self.subTest(fault=fault):
+                nodes = deepcopy(valid_nodes)
+                qualifications = valid_qualifications.copy()
+                pid = nodes["8:1"]["participants"][0]
+                if fault == "missing_match":
+                    nodes.pop("8:1")
+                elif fault == "incomplete_match":
+                    nodes["8:1"]["participants"].pop()
+                elif fault == "foreign_winner":
+                    other = self.create("champion_8", "initial", "Other")
+                    foreign_id = self.db.query(models.Player).filter_by(tournament_id=other.id).first().id
+                    nodes["8:1"]["participants"][0] = nodes["16:1"]["winner_id"] = foreign_id
+                elif fault == "duplicate_winner":
+                    nodes["8:1"]["participants"][1] = nodes["16:2"]["winner_id"] = pid
+                    nodes["16:2"]["participants"][0] = pid
+                    nodes["16:2"]["advancement"] = nodes["16:1"]["advancement"]
+                else:
+                    qualifications[(pid, "best8")] = "unrelated"
+                with patch.object(arena_phases, "context", return_value=(players, nodes, qualifications, registration)):
+                    with self.assertRaisesRegex(HTTPException, "進出者データに不整合"):
+                        self.batch(tournament, "best8")
+        pending = self.create("full_64", "initial", "Pending")
+        batch = self.batch(pending, "best8")
+        self.assertEqual(batch.required_players, 8)
+        self.assertEqual(batch.players, [])
+
+    def test_replay_rejects_other_scope_and_changed_commander_or_qualification(self):
+        tournament = self.create("champion_8", "final")
+        batch = self.batch(tournament, "final")
+        body = self.request(batch, "final")
+        self.save(tournament, body)
+        self.db.commit()
+        before = arena_phases.history(tournament, self.db)
+        self.assertTrue(self.save(tournament, body)["replayed"])
+        initial_revision = bulk_decks.load_snapshot(tournament, 1, self.db, self.key, self.icons)[0]
+        with self.assertRaisesRegex(HTTPException, "登録段階または進出者"):
+            self.save(tournament, body.model_copy(update={"revision": initial_revision}))
+        self.assertEqual(arena_phases.history(tournament, self.db), before)
+        self.record_result(tournament, "2:1")
+        self.assertTrue(self.save(tournament, body)["replayed"])
+        with self.assertRaisesRegex(HTTPException, "対戦結果"):
+            self.save(tournament, self.request(self.batch(tournament, "final"), "final", first=1, overwrite=True))
+
+        self.db.get(models.Player, batch.players[0].id).private_name = "edited"
+        self.db.commit()
+        with self.assertRaisesRegex(HTTPException, "登録段階または進出者"):
+            self.save(tournament, body)
+        ticket_before_correction = self.request(self.batch(tournament, "final"), "final")
+        node = arena_phases.context(tournament, self.db)[1]["4:1"]
+        same_winner, loser = node["participants"]
+        arena_phases.save_result(tournament, "4:1", {
+            "upstream": node["upstream"], "registration_ids": node["registration_ids"],
+            "revision_id": node["revision_id"], "rounds": [same_winner] * 4 + [loser],
+        }, self.db)
+        self.assertEqual([p.id for p in self.batch(tournament, "final").players], [p.id for p in batch.players])
+        with self.assertRaisesRegex(HTTPException, "登録段階または進出者"):
+            self.save(tournament, ticket_before_correction)

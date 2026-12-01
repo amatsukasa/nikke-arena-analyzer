@@ -70,6 +70,12 @@ def _legacy_payload(deck_set):
     ]} for team in sorted(deck_set.teams, key=lambda row: (row.team_number, row.id))]
 
 
+def deck_revision(key, scope, state):
+    # A replay may outlive the snapshot, but not its tournament, players or qualification.
+    return "".join(hmac.new(key.encode(), json.dumps([label, value], sort_keys=True).encode(),
+                            sha256).hexdigest()[:32] for label, value in (("scope", scope), ("state", state)))
+
+
 def load_snapshot(tournament, group, db, key, icon_root):
     _, numbers, roster = bulk_players.current_players(tournament, group, db)
     ids = [player.id for player in roster.values() if player]
@@ -89,12 +95,12 @@ def load_snapshot(tournament, group, db, key, icon_root):
         initial = [entry for entry in history[pid] if entry.phase == "initial"]
         current = initial[-1].teams if initial and tournament.deck_registration_phases else legacy[0][1] if len(legacy) == 1 else None
         by_player[pid] = DeckState(sets[pid], legacy, history[pid], current)
-    revision_data = [
+    scope = [
         tournament.id, group, tournament.registration_scope, bool(tournament.deck_registration_phases),
         [bulk_players.revision(player, tournament.id, group, slot, key, icon_root) for slot, player in roster.items()],
-        [(pid, by_player[pid].legacy, [(row.id, row.phase, row.qualification, row.teams) for row in history[pid]]) for pid in ids],
     ]
-    revision = hmac.new(key.encode(), json.dumps(revision_data, sort_keys=True).encode(), sha256).hexdigest()
+    state = [(pid, by_player[pid].legacy, [(row.id, row.phase, row.qualification, row.teams) for row in history[pid]]) for pid in ids]
+    revision = deck_revision(key, scope, state)
     return revision, numbers, roster, by_player
 
 
@@ -124,16 +130,39 @@ def change_error(message):
 
 def phase_batch(tournament, group, phase, db, key, icon_root):
     if group != 1 or not arena_phases.supported(tournament) or tournament.registration_scope not in ("full_64", "champion_8") or (
-        phase == "best8" and tournament.registration_scope != "full_64"
+        phase not in ("best8", "final") or (phase == "best8" and tournament.registration_scope != "full_64")
     ):
         raise change_error("この大会・登録段階では編成の一括再登録を利用できません。")
     players, nodes, qualifications, registration = arena_phases.context(tournament, db)
-    by_id = {player.id: player for player in players}
-    first_round = [node for node in nodes.values() if node["remaining"] == (8 if phase == "best8" else 2)]
-    participant_ids = [pid for node in first_round for pid in node["participants"]]
-    required = len(participant_ids)
-    eligible = [by_id[pid] for pid in participant_ids if (pid, phase) in qualifications]
-    registrations = {player.id: (qualifications[(player.id, phase)], *registration(player.id, phase)) for player in eligible}
+    by_id = {player.id: player for player in players if player.tournament_id == tournament.id}
+    required = 8 if phase == "best8" else 2
+    first_round = [node for node in nodes.values() if node["remaining"] == required]
+    expected = [definition for definition in arena_phases.definitions(tournament) if definition["remaining"] == required]
+    invalid = "進出者データに不整合があるため一括再登録できません。対戦結果を確認してください。"
+    if len(first_round) != required // 2 or {node["key"] for node in first_round} != {node["key"] for node in expected}:
+        raise change_error(invalid)
+    first_round = [nodes[definition["key"]] for definition in expected]
+    eligible = []
+    registrations = {}
+    for node, definition in zip(first_round, expected):
+        if len(node["participants"]) != 2 or node["phase"] != phase or node["sources"] != definition["sources"]:
+            raise change_error(invalid)
+        for pid, source_key in zip(node["participants"], definition["sources"]):
+            source = nodes.get(source_key)
+            if source is None or pid != source["winner_id"]:
+                raise change_error(invalid)
+            if pid is None:
+                continue
+            qualification = arena_phases.fingerprint([phase, source["advancement"]])
+            rounds = source["rounds"]
+            if (type(pid) is not int or pid <= 0 or pid not in by_id or pid in registrations
+                    or pid not in source["participants"] or qualifications.get((pid, phase)) != qualification
+                    or not isinstance(rounds, list) or len(rounds) != 5 or rounds.count(pid) < 3
+                    or any(type(winner) is not int or winner not in source["participants"] for winner in rounds)
+                    or (source["revision_id"] is not None and source["result_phase"] != source["phase"])):
+                raise change_error(invalid)
+            eligible.append(by_id[pid])
+            registrations[pid] = (qualification, *registration(pid, phase))
     blocked = None
     if len(eligible) != required or len(registrations) != required:
         blocked = "ベスト8" if phase == "best8" else "決勝"
@@ -142,11 +171,13 @@ def phase_batch(tournament, group, phase, db, key, icon_root):
         # The individual full_64 correction path can rewrite active snapshots.
         # Bulk re-registration freezes this stage once its opening results exist.
         blocked = "この段階の対戦結果が登録済みのため、一括再登録できません。"
-    revision_data = [tournament.id, group, phase, tournament.registration_scope, participant_ids,
-        [(node["key"], node["upstream"], node["advancement"], node["result_registration_ids"]) for node in nodes.values()],
-        [(bulk_players.revision(player, tournament.id, group, position, key, icon_root), registrations[player.id])
+    scope = [tournament.id, group, phase, tournament.registration_scope,
+        [(bulk_players.revision(player, tournament.id, group, position, key, icon_root), registrations[player.id][0])
          for position, player in enumerate(eligible, 1)]]
-    revision = hmac.new(key.encode(), json.dumps(revision_data, sort_keys=True).encode(), sha256).hexdigest()
+    state = [
+        [(node["key"], node["upstream"], node["advancement"], node["result_registration_ids"]) for node in nodes.values()],
+        registrations]
+    revision = deck_revision(key, scope, state)
     return PhaseBatch(revision, eligible, registrations, required, blocked)
 
 
@@ -168,6 +199,8 @@ def persist_phase(tournament, group, body, db, key, icon_root):
         [(item.position, item.player_id) for item in proposed] !=
         [(position, player.id) for position, player in enumerate(batch.players, 1)]):
         raise change_error("登録対象の進出者が変更されたか、まだ確定していません。大会を開き直してください。")
+    if not hmac.compare_digest(body.revision[:32], batch.revision[:32]):
+        raise change_error("登録段階または進出者の情報が更新されました。大会を開き直してください。")
 
     changed = []
     all_teams = []
@@ -209,8 +242,7 @@ def strict_teams(item, number=None):
 
 def require_known_characters(player_teams, db):
     ids = {slot["id"] for teams in player_teams for team in teams for slot in team["characters"] if slot["id"] != 9999}
-    known = {pid for (pid,) in db.query(models.Character.id).filter(models.Character.id.in_(ids)).all()}
-    if ids != known:
+    if ids != arena_phases.lock_character_ids(db, ids):
         raise HTTPException(422, "キャラクターマスターにないIDが含まれています。")
 
 
@@ -223,6 +255,8 @@ def persist(tournament, group, body, db, key, icon_root):
         roster[item.position] is None or roster[item.position].id != item.player_id for item in proposed
     ):
         raise HTTPException(409, "指揮官の登録先が変更されました。大会を開き直してください。")
+    if not hmac.compare_digest(body.revision[:32], revision[:32]):
+        raise HTTPException(409, "登録段階または指揮官が更新されました。大会を開き直してください。")
     teams_by_player = {item.player_id: strict_teams(item, numbers[item.position]) for item in proposed}
     changed = [item for item in proposed if states[item.player_id].current != teams_by_player[item.player_id]]
     if not changed:
