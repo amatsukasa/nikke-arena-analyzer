@@ -14,6 +14,7 @@ import { useCharacterCatalog } from "@/hooks/useCharacterCatalog";
 import { analyzeRegistrationDecks, saveRegistrationDecks } from "@/lib/deckRegistrationApi";
 import { RegistrationTeam } from "@/lib/deckRegistration";
 import { registrationStage } from "@/lib/registrationStage";
+import BulkDeckRegistrationLink from "@/components/BulkDeckRegistration";
 import { useI18n } from "@/i18n/I18nProvider";
 
 type Phase = "initial" | "best8" | "final";
@@ -67,6 +68,9 @@ export default function PhaseRegistrationPage(){
     {tournament?.publication_status==="published"&&<p role="alert" className="text-amber-300">{t("arenaPhases.published")}</p>}
     {error&&<p role="alert" className="rounded-xl bg-red-950/50 p-3 text-red-300">{error}</p>}
     {!data||isLoading?(error?null:<p>{t("arenaPhases.loading")}</p>):<section className="rounded-3xl bg-slate-900/80 p-6 shadow-2xl ring-1 ring-white/10">
+      {writable && tournament?.deck_registration_phases && (phase === "best8" || phase === "final") &&
+        <div className="mb-4"><BulkDeckRegistrationLink tournamentId={tournamentId} group={1} phase={phase}
+          onClick={event => { if (!discard()) event.preventDefault(); }} /></div>}
       <h2 className="mb-4 text-2xl font-black text-slate-200">{t("arenaPhases.registrations")}: {t(`arenaPhases.${registrationStage(phase,data?.format) ?? "unknown"}`)}</h2><p className="mb-5 text-sm text-slate-400">{t("arenaPhases.emptyNotice")}</p>
       {!eligible.length?<p className="text-amber-300">{t("arenaPhases.noQualifiedPlayers")}</p>:<DeckRegistrationViewport>
         {requestedPlayerId==null&&<label className="mb-2 block text-sm font-medium text-slate-400">{t("arenaPhases.name")}<select value={playerId??""} disabled={Boolean(busy)} onChange={event=>{if(discard()){setPlayerId(Number(event.target.value));setEditing(false);setDirty(false);setError("");}}} className="mt-2 w-full rounded-xl border border-white/10 bg-slate-800/50 px-4 py-3 text-slate-100">{eligible.map(r=><option key={r.player_id} value={r.player_id}>{privateNames.name(data.players.find(p=>p.id===r.player_id)??{id:r.player_id})} · {t(r.complete?"arenaPhases.complete":"arenaPhases.incomplete")}</option>)}</select></label>}

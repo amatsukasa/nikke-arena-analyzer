@@ -71,6 +71,7 @@ export default function TournamentDetailRouter() {
   if (loadError || !tournament) {
     return <main className="mx-auto max-w-3xl p-6"><div role="alert" className="rounded-xl border border-red-800 bg-red-950/40 p-4 text-red-300">{loadError || t('tournament.notFound')}</div></main>;
   }
+  const canBulkEdit = Boolean(user && (user.role === "admin" || user.id === tournament.created_by));
   if (tournament.registration_scope === "champion_8") {
     const canEdit = Boolean(user && (user.role === "admin" || user.id === tournament.created_by || user.email === tournament.creator_email));
     return (
@@ -79,15 +80,18 @@ export default function TournamentDetailRouter() {
         publicationStatus={tournament.publication_status}
         providerGameStartDate={tournament.provider_game_start_date}
         canEdit={canEdit}
+        canBulkEdit={canBulkEdit}
         registrationPhases={Boolean(tournament.deck_registration_phases)}
       />
     );
   }
   const canEdit = Boolean(user && (user.role === "admin" || user.id === tournament.created_by || user.email === tournament.creator_email));
-  return <Full64TournamentDetail canEdit={canEdit} registrationPhases={Boolean(tournament.deck_registration_phases)} published={tournament.publication_status === "published"} />;
+  return <Full64TournamentDetail canEdit={canEdit} canBulkEdit={canBulkEdit} registrationPhases={Boolean(tournament.deck_registration_phases)} published={tournament.publication_status === "published"} />;
 }
 
-function Full64TournamentDetail({ canEdit, registrationPhases, published }: { canEdit: boolean; registrationPhases: boolean; published: boolean }) {
+function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, published }: {
+  canEdit: boolean; canBulkEdit: boolean; registrationPhases: boolean; published: boolean;
+}) {
   const { t } = useI18n();
   const search = useSearchParams();
   const params = useParams();
@@ -524,7 +528,13 @@ function Full64TournamentDetail({ canEdit, registrationPhases, published }: { ca
       {canEdit && !published && tournamentId && typeof activeTab === "number" && (
         <div className="flex flex-wrap gap-2">
           <BulkPlayerRegistration tournamentId={tournamentId} group={activeTab} />
-          <BulkDeckRegistrationLink tournamentId={tournamentId} group={activeTab} />
+          {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={activeTab} />}
+        </div>
+      )}
+      {canBulkEdit && !published && registrationPhases && tournamentId && activeTab === "champion" && (
+        <div className="flex flex-wrap gap-2">
+          {(["best8", "final"] as const).map(phase => <BulkDeckRegistrationLink key={phase} tournamentId={tournamentId} group={1} phase={phase}
+            onClick={event => { if ((deckDirty || full64MatchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault(); }} />)}
         </div>
       )}
 

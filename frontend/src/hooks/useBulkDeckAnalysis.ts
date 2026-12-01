@@ -5,6 +5,7 @@ import { prepareAnalysisImage } from "../lib/deckImagePreparation";
 import { normalizeAnalyzedRegistrationTeams, type RegistrationTeam } from "../lib/deckRegistration";
 import { apiErrorMessage } from "../lib/tournaments";
 import type { Round } from "../lib/bulkDeckGrouping";
+import { bulkDeckQuery, type BulkDeckPhase } from "../lib/bulkDeckScope";
 
 export type BulkDeckAssignment = Readonly<{
   cell: number;
@@ -23,7 +24,7 @@ class AnalysisBusy extends Error {
   }
 }
 
-class AnalysisPaused extends Error {}
+export class AnalysisPaused extends Error {}
 
 export function bulkDeckRoundPath(tournamentId: number, group: number, entry: BulkDeckAssignment) {
   return `/api/tournaments/${tournamentId}/bulk-decks/${group}/players/${entry.playerId}/rounds/${entry.round}`;
@@ -35,6 +36,15 @@ export function bulkDeckError(data: unknown, fallback: string) {
     return data.detail.message;
   }
   return apiErrorMessage(data, fallback);
+}
+
+function pauseForScopeError(status: number, data: { code?: string; detail?: { code?: string } } | null, message: string) {
+  const code = data?.code ?? data?.detail?.code;
+  if (status === 401 || status === 403
+    || (status === 404 && ["tournament_missing", "roster_changed"].includes(code ?? ""))
+    || (status === 409 && ["tournament_published", "registration_changed"].includes(code ?? ""))) {
+    throw new AnalysisPaused(message);
+  }
 }
 
 function waitForCapacity(signal: AbortSignal, delay: number) {
@@ -51,11 +61,12 @@ function waitForCapacity(signal: AbortSignal, delay: number) {
 }
 
 export async function recheckBulkDeckSlots(tournamentId: number, group: number, entry: BulkDeckAssignment,
-  positions: number[], characterId: number, signal: AbortSignal): Promise<number[]> {
+  positions: number[], characterId: number, signal: AbortSignal, phase: BulkDeckPhase, revision: string): Promise<number[]> {
   const prepared = await prepareAnalysisImage(entry.file);
   const query = new URLSearchParams({
     pre_cropped: String(prepared.preCropped), positions: positions.join(","), template_character_id: String(characterId),
   });
+  bulkDeckQuery(phase, revision).forEach((value, key) => query.set(key, value));
   const url = bulkDeckRoundPath(tournamentId, group, entry) + "?" + query;
   const request = () => fetch(url, {
     method: "POST", body: prepared.file, headers: { "Content-Type": prepared.file.type },
@@ -70,20 +81,27 @@ export async function recheckBulkDeckSlots(tournamentId: number, group: number, 
     response = await request();
   }
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(bulkDeckError(data, "再認識に失敗しました。"));
+  if (!response.ok) {
+    const message = bulkDeckError(data, "再認識に失敗しました。");
+    pauseForScopeError(response.status, data, message);
+    throw new Error(message);
+  }
   if (!Array.isArray(data?.positions) || !data.positions.every((position: number) => positions.includes(position))) {
     throw new Error("再認識結果の配置を確認できませんでした。");
   }
   return [...new Set<number>(data.positions)];
 }
 
-async function analyzeOne(tournamentId: number, group: number, entry: BulkDeckAssignment, signal: AbortSignal) {
+async function analyzeOne(tournamentId: number, group: number, entry: BulkDeckAssignment, signal: AbortSignal,
+  phase: BulkDeckPhase, revision: string) {
   const prepared = await prepareAnalysisImage(entry.file);
   signal.throwIfAborted();
   const timeout = AbortSignal.timeout(60_000);
+  const query = new URLSearchParams({ pre_cropped: String(prepared.preCropped) });
+  bulkDeckQuery(phase, revision).forEach((value, key) => query.set(key, value));
   try {
     const response = await fetch(
-      bulkDeckRoundPath(tournamentId, group, entry) + "?pre_cropped=" + prepared.preCropped,
+      bulkDeckRoundPath(tournamentId, group, entry) + "?" + query,
       {
         method: "POST", body: prepared.file, headers: { "Content-Type": prepared.file.type },
         signal: AbortSignal.any([signal, timeout]),
@@ -93,12 +111,7 @@ async function analyzeOne(tournamentId: number, group: number, entry: BulkDeckAs
     timeout.throwIfAborted();
     if (!response.ok) {
       const message = bulkDeckError(data, "画像解析に失敗しました。再試行できます。");
-      const code = data?.code ?? data?.detail?.code;
-      if (response.status === 401 || response.status === 403
-        || (response.status === 404 && ["tournament_missing", "roster_changed"].includes(code))
-        || (response.status === 409 && ["tournament_published", "registration_changed"].includes(code))) {
-        throw new AnalysisPaused(message);
-      }
+      pauseForScopeError(response.status, data, message);
       if (response.status === 429) {
         const seconds = Number(response.headers.get("Retry-After")) || 5;
         throw new AnalysisBusy(message, Math.max(1, Math.min(seconds, 5)) * 1000);
@@ -106,6 +119,7 @@ async function analyzeOne(tournamentId: number, group: number, entry: BulkDeckAs
       throw new Error(message);
     }
     if (data?.tournament_id !== tournamentId || data.group !== group || data.player_id !== entry.playerId
+      || (phase !== "initial" && data.phase !== phase)
       || data.round_number !== entry.round || (data.detected_round !== null && data.detected_round !== entry.round)
       || !Array.isArray(data.teams) || data.teams.length !== 1 || data.teams[0]?.team_number !== entry.round
       || !Array.isArray(data.teams[0]?.characters) || data.teams[0].characters.length !== 5
@@ -120,7 +134,7 @@ async function analyzeOne(tournamentId: number, group: number, entry: BulkDeckAs
   }
 }
 
-export function useBulkDeckAnalysis(tournamentId: number, group: number) {
+export function useBulkDeckAnalysis(tournamentId: number, group: number, phase: BulkDeckPhase, revision: string, imageCount: number) {
   const active = useRef<AbortController | null>(null);
   const [batch, setBatch] = useState<readonly BulkDeckAssignment[]>([]);
   const [results, setResults] = useState<Partial<Record<number, BulkDeckAnalysisResult>>>({});
@@ -149,7 +163,7 @@ export function useBulkDeckAnalysis(tournamentId: number, group: number) {
         let result: BulkDeckAnalysisResult;
         let waitMs = 0;
         try {
-          result = await analyzeOne(tournamentId, group, entry, controller.signal);
+          result = await analyzeOne(tournamentId, group, entry, controller.signal, phase, revision);
         } catch (error) {
           if (active.current !== controller) return;
           if (error instanceof AnalysisPaused) {
@@ -180,7 +194,7 @@ export function useBulkDeckAnalysis(tournamentId: number, group: number) {
   }
 
   function start(entries: readonly BulkDeckAssignment[]) {
-    if (active.current || batch.length || entries.length !== 40) return;
+    if (active.current || batch.length || entries.length !== imageCount) return;
     setBatch(entries);
     setResults({});
     void run(entries);
@@ -216,7 +230,7 @@ export function useBulkDeckAnalysis(tournamentId: number, group: number) {
     setCancelled(false);
     setCurrent(entry);
     try {
-      const result = await analyzeOne(tournamentId, group, entry, controller.signal);
+      const result = await analyzeOne(tournamentId, group, entry, controller.signal, phase, revision);
       if (active.current !== controller) return false;
       setBatch(previous => previous.map(item => item.cell === cell ? entry : item));
       setResults(previous => ({ ...previous, [cell]: result }));

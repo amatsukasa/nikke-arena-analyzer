@@ -18,7 +18,7 @@ export type Calibration = { threshold: number; margin: number; auxiliary: Partia
 
 export function assessDeckAssignments(
   frames: (DeckFrame & { status: DeckImageStatus })[], grid: (number | null)[], pairs: Pair[],
-  overrides: Record<number, Round>, scanNotes: Record<number, string>, calibration: Calibration,
+  overrides: Record<number, Round>, scanNotes: Record<number, string>, calibration: Calibration, playerCount = 8,
 ) {
   const rounds = [1, 2, 3, 4, 5] as const;
   const byId = new Map(frames.map(frame => [frame.index, frame]));
@@ -52,7 +52,8 @@ export function assessDeckAssignments(
       warnings.add(`画像 ${id + 1} · ${scanNotes[id]}`);
     }
   }
-  const rows = Array.from({ length: 8 }, (_, row) => grid.slice(row * 5, row * 5 + 5).filter(id => id != null));
+  const required = playerCount * rounds.length;
+  const rows = Array.from({ length: playerCount }, (_, row) => grid.slice(row * 5, row * 5 + 5).filter(id => id != null));
   for (const [row, members] of rows.entries()) {
     if (members.some((a, i) => members.slice(i + 1).some(b => !likelySame(a, b)))) {
       warnings.add(`枠 ${row + 1} · 指揮官の相互照合に要確認`);
@@ -74,8 +75,9 @@ export function assessDeckAssignments(
   }
   return {
     counts, duplicates, roundProblems, failures, warnings: Array.from(warnings), filled: slots.length,
-    ready: frames.length === 40 && slots.length === 40 && new Set(slots).size === 40 && slots.every(id => byId.has(id))
-      && counts.every(count => count === 8) && !duplicates.length && !roundProblems.length && !failures.length,
+    ready: frames.length === required && grid.length === required && slots.length === required &&
+      new Set(slots).size === required && slots.every(id => byId.has(id))
+      && counts.every(count => count === playerCount) && !duplicates.length && !roundProblems.length && !failures.length,
   };
 }
 
@@ -218,7 +220,7 @@ export function calibrate(pairs: Pair[], truth: Record<number, Truth>): Calibrat
   return { threshold: (low + high) / 2, margin: (low - high) / 2, auxiliary };
 }
 
-export function groupFrames(frames: DeckFrame[], pairs: Pair[], calibration: Calibration | null) {
+export function groupFrames(frames: DeckFrame[], pairs: Pair[], calibration: Calibration | null, playerCount = 8) {
   const counts = [1, 2, 3, 4, 5].map(round => frames.filter(item => item.round === round).length);
   const multiplicity = new Map<string, number>();
   for (const frame of frames) if (frame.digest) multiplicity.set(frame.digest, (multiplicity.get(frame.digest) ?? 0) + 1);
@@ -233,7 +235,7 @@ export function groupFrames(frames: DeckFrame[], pairs: Pair[], calibration: Cal
   }
 
   // Missing or duplicate round-1 anchors invalidate the reference set.
-  if (!calibration || anchors.length !== 8) {
+  if (!calibration || playerCount < 2 || anchors.length !== playerCount) {
     for (const frame of frames) reviews[frame.index] ??= !calibration ? "類似度を未校正" : "ROUND 01の基準画像に不足または重複";
     return { counts, duplicates, groups: [] as (number | null)[][], reviews };
   }

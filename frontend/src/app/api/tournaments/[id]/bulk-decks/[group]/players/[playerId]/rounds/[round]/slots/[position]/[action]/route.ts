@@ -17,6 +17,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<P
     return Response.json({ detail: "画像の切り出し指定を確認してください。" }, { status: 422 });
   }
   const path = `/api/tournaments/${id}/bulk-decks/${group}/players/${playerId}/rounds/${round}/slots/${position}/${action}`;
-  return proxyBackend(request, path + (action === "crop" ? "?pre_cropped=" + (preCropped ?? "false") : ""),
+  const query = new URLSearchParams();
+  if (action === "crop") query.set("pre_cropped", preCropped ?? "false");
+  for (const key of ["phase", "revision"]) {
+    const value = request.nextUrl.searchParams.get(key);
+    if (value !== null) query.set(key, value);
+  }
+  return proxyBackend(request, path + (query.size ? "?" + query : ""),
     (action === "crop" ? 20 * 1024 : 132) * 1024, request.signal);
 }

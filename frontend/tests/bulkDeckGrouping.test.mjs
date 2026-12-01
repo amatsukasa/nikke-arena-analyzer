@@ -87,6 +87,30 @@ test("round-one order determines group display order and round columns stay fixe
   assert.equal(Object.keys(result.reviews).length, 0);
 });
 
+test("two finalists require ten unique images and five ROUNDs per person", () => {
+  const { frames, rule } = fixture();
+  const ten = frames.slice(0, 10);
+  const grouped = groupFrames(ten.slice().reverse(), compareFrames(ten), rule, 2);
+  assert.deepEqual(grouped.groups, [[5, 6, 7, 8, 9], [0, 1, 2, 3, 4]]);
+  assert.deepEqual(grouped.counts, [2, 2, 2, 2, 2]);
+  const grid = grouped.groups.flat();
+  const ready = images => assessDeckAssignments(images, grid, compareFrames(images), {}, {}, rule, 2).ready;
+  assert.equal(ready(ten), true);
+  assert.equal(ready(ten.slice(1)), false);
+  assert.equal(ready([...ten, frames[10]]), false);
+  assert.equal(ready(ten.map(frame => frame.index === 7 ? { ...frame, digest: ten[2].digest } : frame)), false);
+  assert.equal(ready(ten.map(frame => frame.index === 7 ? { ...frame, round: 4 } : frame)), false);
+
+  const sameCommander = ten.map(frame => ({ ...frame, features: ten[0].features }));
+  const ambiguous = groupFrames(sameCommander, compareFrames(sameCommander), rule, 2);
+  assert.ok(ambiguous.groups.every(row => row.filter(id => id != null).length === 1));
+  const manual = assessDeckAssignments(sameCommander, grid, compareFrames(sameCommander), {}, {}, rule, 2);
+  assert.match(manual.warnings.join(), /同一指揮官の可能性/);
+
+  const mixed = ten.map(frame => frame.index === 7 ? { ...frame, features: frames[17].features } : frame);
+  assert.ok(groupFrames(mixed, compareFrames(mixed), rule, 2).reviews[7]);
+});
+
 test("byte duplicates and distinct re-captures of the same round remain unresolved", () => {
   const { frames, rule } = fixture();
   for (const digest of [frames[1].digest, "re-capture"]) {

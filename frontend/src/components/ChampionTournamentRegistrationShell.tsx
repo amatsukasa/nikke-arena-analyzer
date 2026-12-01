@@ -25,11 +25,11 @@ import BulkPlayerRegistration from "./BulkPlayerRegistration";
 import { usePlayerIconCropSettings } from "../hooks/usePlayerIconCropSettings";
 import { useCharacterCatalog } from "../hooks/useCharacterCatalog";
 
-interface Props { registrationPhases?:boolean; tournamentId:number; publicationStatus:"draft"|"published"; providerGameStartDate:string|null; canEdit:boolean; error?:string }
+interface Props { registrationPhases?:boolean; tournamentId:number; publicationStatus:"draft"|"published"; providerGameStartDate:string|null; canEdit:boolean; canBulkEdit:boolean; error?:string }
 const initialSlots=():ChampionSlotState[]=>Array.from({length:8},(_,i)=>({champion_slot:i+1,player:null,teamStatus:"not_saved",teams:[]}));
 export const championSeedRange=(slot:number)=>({minimum:(slot-1)*8+1,maximum:slot*8});
 
-export default function ChampionTournamentRegistrationShell({tournamentId,publicationStatus,canEdit,registrationPhases=false,error=""}:Props){
+export default function ChampionTournamentRegistrationShell({tournamentId,publicationStatus,canEdit,canBulkEdit,registrationPhases=false,error=""}:Props){
   const {apiFetch}=useAuth();
   const privateNames=usePrivatePlayerNames(tournamentId);
   const router=useRouter(); const {t}=useI18n();
@@ -71,7 +71,9 @@ export default function ChampionTournamentRegistrationShell({tournamentId,public
     </div>
     {canEdit && !published && <div className="flex flex-wrap gap-2">
       <BulkPlayerRegistration tournamentId={tournamentId} group={1} />
-      <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} />
+      {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} />}
+      {canBulkEdit && registrationPhases && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} phase="final"
+        onClick={event => { if ((dirty || matchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault(); }} />}
     </div>}
     {pageError&&<div role="alert" className="rounded-xl bg-red-950/40 p-3 text-red-300">{pageError}</div>}
     <section ref={bracketRef} className="scroll-mt-24 overflow-hidden rounded-3xl bg-slate-900/80 shadow-2xl ring-1 ring-white/10"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-950/80 px-6 py-4"><span className="font-black text-amber-400">チャンピオン対抗戦</span><span className="text-sm font-bold text-slate-400">Player {championProgress(slots).players} / 8・編成完了 {championProgress(slots).complete} / 8</span></div><div className="bg-slate-900 p-4 md:p-8">{loading?<p className="flex min-h-96 items-center justify-center gap-2"><Loader2 className="animate-spin"/>読み込み中...</p>:<><ChampionBracketTree allowFinalRegistration={registrationPhases} onFinalistClick={openFinalist} slots={slots.map(slot=>({...slot,player:slot.player?{...slot.player,name:privateNames.name(slot.player)}:null}))} matches={matches.map(match=>({...match,winner:match.winner?{...match.winner,name:privateNames.name(match.winner)}:null,attacker:match.attacker?{...match.attacker,name:privateNames.name(match.attacker)}:null,defender:match.defender?{...match.defender,name:privateNames.name(match.defender)}:null}))} onPlayerClick={open} onMatchClick={match=>openMatch(match)} iconRevision={iconRevision} selectedSlot={selectedSlot} pendingSlot={dirty?selectedSlot:null} selectedMatch={selectedMatch?`${selectedMatch.bracket_stage}:${selectedMatch.bracket_slot}`:null}/><div className="mt-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{matches.map(match=><button key={`${match.bracket_stage}:${match.bracket_slot}`} disabled={match.status==="locked"} onClick={()=>openMatch(match)} className="rounded-xl border border-white/10 bg-slate-950/60 p-3 text-left disabled:cursor-not-allowed disabled:opacity-60"><span className="font-black">{match.name}</span><span className={`ml-2 text-xs font-bold ${match.status==="complete"?"text-emerald-400":match.status==="ready"?"text-blue-300":"text-slate-500"}`}>{match.status==="complete"?"登録済み":match.status==="ready"?"勝敗登録可能":"ロック"}</span><p className="mt-1 truncate text-xs text-slate-400">{match.attacker?.name??"未確定"}（左） vs {match.defender?.name??"未確定"}（右）</p>{match.status==="locked"&&<p className="mt-1 text-xs text-amber-300">{registrationPhases&&match.attacker&&match.defender?t("arenaPhases.completePhaseBeforeResult"):match.upstream.length?`先に${match.upstream.join("・")}を確定してください`:(match.attacker||match.defender)?"先に両Playerの編成を完成してください":"先にPlayerと編成を完成してください"}</p>}</button>)}</div></>}</div></section>

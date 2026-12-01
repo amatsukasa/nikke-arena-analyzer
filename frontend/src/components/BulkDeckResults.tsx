@@ -7,13 +7,14 @@ import AnalysisCharacterCrop from "./AnalysisCharacterCrop";
 import CharacterSearchSelect from "./CharacterSearchSelect";
 import type { RegistrationCharacter } from "./DeckRegistrationEditor";
 import type { RegisteredDeckTarget } from "./BulkDeckRegistration";
-import { bulkDeckError, bulkDeckRoundPath, recheckBulkDeckSlots, type BulkDeckAssignment, type BulkDeckAnalysisResult } from "../hooks/useBulkDeckAnalysis";
+import { AnalysisPaused, bulkDeckError, bulkDeckRoundPath, recheckBulkDeckSlots, type BulkDeckAssignment, type BulkDeckAnalysisResult } from "../hooks/useBulkDeckAnalysis";
 import { useCharacterCatalog } from "../hooks/useCharacterCatalog";
 import { useAuth } from "../context/AuthContext";
 import { applyRecheck, EMPTY_SLOT, normalizeSlot, recheckTargets, resultSlots, unresolved, type BulkDeckReview, type SlotEdit, type SlotEdits } from "../lib/bulkDeckDraft";
 import { collectionBadgeClass, collectionSelectClass, COLLECTION_OPTIONS } from "../lib/collectionPresentation";
 import { prepareAnalysisImage } from "../lib/deckImagePreparation";
 import { registrationCharacterImageUrl } from "../lib/deckRegistration";
+import { BULK_DECK_PHASE_LABELS, bulkDeckQuery, type BulkDeckPhase } from "../lib/bulkDeckScope";
 
 const control = "rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm disabled:opacity-45";
 type Crop = { png: string; receipt: string; predicted_id: number | null };
@@ -22,13 +23,14 @@ type SlotNotice = { type: "success" | "error"; text: string };
 type RecheckJob = { playerId: number; characterId: number };
 
 export default function BulkDeckResults({
-  tournamentId, group, champion, targets, revision, batch, results, busy, inspecting, onReplace, onSaved, onOperationChange,
+  tournamentId, group, champion, targets, phase, revision, batch, results, busy, inspecting, onReplace, onSaved, onOperationChange, onRecheckChange,
 }: {
-  tournamentId: number; group: number; champion: boolean; targets: RegisteredDeckTarget[]; revision: string;
+  tournamentId: number; group: number; champion: boolean; targets: RegisteredDeckTarget[]; phase: BulkDeckPhase; revision: string;
   batch: readonly BulkDeckAssignment[]; results: Partial<Record<number, BulkDeckAnalysisResult>>;
   busy: boolean; inspecting: (cell: number, characters: string[]) => void;
   onReplace: (cell: number, file: File) => Promise<boolean>; onSaved: () => void;
   onOperationChange: (active: boolean) => void;
+  onRecheckChange: (active: boolean) => void;
 }) {
   const { user } = useAuth();
   const { characters, refreshCharacters } = useCharacterCatalog<RegistrationCharacter>();
@@ -48,6 +50,8 @@ export default function BulkDeckResults({
   const [operation, setOperation] = useState<"" | "crop" | "template" | "save" | "replace">("");
   const [recheckJobs, setRecheckJobs] = useState<RecheckJob[]>([]);
   const [recheckFailures, setRecheckFailures] = useState(0);
+  const [recheckNotice, setRecheckNotice] = useState("");
+  const stopRecheck = useRef(false);
   const templateDecisions = useRef(new WeakMap<File, Set<string>>());
   const changedInDialog = useRef(false);
   const reviewState = useRef<BulkDeckReview>({ batch, results, edits, confirmed });
@@ -65,6 +69,8 @@ export default function BulkDeckResults({
     reviewState.current = { batch, results, edits, confirmed };
   }, [batch, results, edits, confirmed]);
   const recheckJob = recheckJobs[0];
+  const rechecking = recheckJob !== undefined;
+  useEffect(() => { if (!rechecking) onRecheckChange(false); }, [onRecheckChange, rechecking]);
   useEffect(() => {
     if (!recheckJob) return;
     const controller = new AbortController();
@@ -74,32 +80,43 @@ export default function BulkDeckResults({
     async function run() {
       const matches: typeof targets = [];
       let failures = 0;
+      let paused = "";
       for (const target of targets) {
         // Let a user action run between images. The server allows one analysis at a time.
         while (foreground.current && !signal.aborted) await foreground.current;
         if (signal.aborted) return;
-        const request = recheckBulkDeckSlots(tournamentId, group, target.entry, target.positions, characterId, signal);
+        if (stopRecheck.current) break;
+        const request = recheckBulkDeckSlots(tournamentId, group, target.entry, target.positions, characterId, signal, phase, revision);
         currentRecheck.current = request;
         try {
           const positions = await request;
           if (positions.length) matches.push({ ...target, positions });
-        } catch {
+        } catch (caught) {
+          if (caught instanceof AnalysisPaused) {
+            paused = caught.message;
+            break;
+          }
           failures++;
         } finally {
           if (currentRecheck.current === request) currentRecheck.current = null;
         }
       }
       if (signal.aborted) return;
-      if (matches.length) {
+      if (!paused && matches.length) {
         const latest = reviewState.current;
         setEdits(current => applyRecheck({ ...latest, edits: current }, matches, characterId));
       }
       setRecheckFailures(current => current + failures);
-      setRecheckJobs(current => current.slice(1));
+      if (paused || stopRecheck.current) {
+        setRecheckJobs([]);
+        setRecheckNotice(paused ? "自動再認識を停止しました。" + paused : "自動再認識を停止しました。");
+      } else {
+        setRecheckJobs(current => current.slice(1));
+      }
     }
     void run();
     return () => controller.abort();
-  }, [group, recheckJob, tournamentId]);
+  }, [group, phase, recheckJob, revision, tournamentId]);
   useEffect(() => {
     if (jump != null) {
       const anchor = document.getElementById("bulk-result-" + jump.cell + (jump.position == null ? "" : "-slot-" + jump.position));
@@ -131,7 +148,8 @@ export default function BulkDeckResults({
   const firstFailure = cards.find(card => card.result?.status === "failure");
   const firstUnresolved = cards.find(card => card.slots.some(slot => unresolved(slot, known)));
   const existing = targets.filter(target => target.has_deck);
-  const allReady = cards.length === 40 && cards.every(ready);
+  const imageCount = targets.length * 5;
+  const allReady = cards.length === imageCount && cards.every(ready);
   const allConfirmed = allReady && cards.every(card => confirmed[card.entry.cell]);
   const picked = selected && cards.find(card => card.entry.cell === selected.cell);
   const chosen = picked && selected ? picked.slots[selected.position] : null;
@@ -230,8 +248,10 @@ export default function BulkDeckResults({
   async function fetchSlotCrop(entry: BulkDeckAssignment, position: number, signal: AbortSignal): Promise<Crop> {
     const prepared = await prepareAnalysisImage(entry.file);
     signal.throwIfAborted();
+    const query = bulkDeckQuery(phase, revision);
+    query.set("pre_cropped", String(prepared.preCropped));
     const response = await fetch(bulkDeckRoundPath(tournamentId, group, entry)
-      + "/slots/" + (position + 1) + "/crop?pre_cropped=" + prepared.preCropped, {
+      + "/slots/" + (position + 1) + "/crop?" + query, {
       method: "POST", body: prepared.file, headers: { "Content-Type": prepared.file.type },
       signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
     });
@@ -259,7 +279,9 @@ export default function BulkDeckResults({
         finishClosingSlot();
         return;
       }
-      const response = await fetch(bulkDeckRoundPath(tournamentId, group, entry) + "/slots/" + (position + 1) + "/template", {
+      const query = bulkDeckQuery(phase, revision);
+      const response = await fetch(bulkDeckRoundPath(tournamentId, group, entry) + "/slots/" + (position + 1) + "/template"
+        + (query.size ? "?" + query : ""), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ character_id: id, png: source.png, receipt: source.receipt }), signal,
       });
@@ -269,7 +291,12 @@ export default function BulkDeckResults({
         rememberTemplateDecision(entry, position, id);
         const text = data.added ? "テンプレートを追加しました。" : "同等のテンプレートが登録済みです。";
         if (data.added) {
-          if (!recheckJob) setRecheckFailures(0);
+          if (!rechecking) {
+            stopRecheck.current = false;
+            setRecheckFailures(0);
+            setRecheckNotice("");
+          }
+          onRecheckChange(true);
           setRecheckJobs(current => [...current, { playerId: entry.playerId, characterId: id }]);
         }
         if (closeAfter) {
@@ -284,7 +311,7 @@ export default function BulkDeckResults({
   }
 
   function save() {
-    if (!allConfirmed || (existing.length && !overwrite)) return;
+    if (rechecking || !allConfirmed || (existing.length && !overwrite)) return;
     void perform("save", async signal => {
       const players = targets.map(target => ({
         position: target.position, player_id: target.id,
@@ -292,12 +319,13 @@ export default function BulkDeckResults({
           team_number: card.entry.round, characters: card.slots,
         })),
       }));
-      const response = await fetch(`/api/tournaments/${tournamentId}/bulk-decks/${group}`, {
+      const query = bulkDeckQuery(phase);
+      const response = await fetch(`/api/tournaments/${tournamentId}/bulk-decks/${group}` + (query.size ? "?" + query : ""), {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phase: "initial", revision, overwrite, players }), signal,
+        body: JSON.stringify({ phase, revision, overwrite, players }), signal,
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || data?.saved !== 40) throw new Error(bulkDeckError(data, "編成の保存を確認できませんでした。"));
+      if (!response.ok || data?.saved !== imageCount) throw new Error(bulkDeckError(data, "編成の保存を確認できませんでした。"));
       if (!signal.aborted) onSaved();
     });
   }
@@ -320,12 +348,17 @@ export default function BulkDeckResults({
   return <section className="space-y-4">
     <div className="space-y-2 rounded-xl border border-slate-700 p-3">
       <h2 className="text-lg font-bold">編成の認識結果</h2>
-      <p>未確認 {cards.filter(review).length}/40 · 未確定のキャラ枠 {unresolvedCount}</p>
+      <p>未確認 {cards.filter(review).length}/{imageCount} · 未確定のキャラ枠 {unresolvedCount}</p>
       {(recheckJob || recheckedCount > 0 || recheckFailures > 0) && <p role="status" className="text-sm text-slate-300">
         {recheckJob && "他の指揮官の未判定枠を再認識中… "}
         {recheckedCount > 0 && `再認識で ${recheckedCount} 枠を補完。`}
         {recheckFailures > 0 && ` ${recheckFailures} 枚の再認識に失敗しました。`}
       </p>}
+      {rechecking && <button type="button" className={control} onClick={() => {
+        stopRecheck.current = true;
+        setRecheckNotice("現在の画像が終わり次第、自動再認識を停止します。");
+      }}>自動再認識を停止</button>}
+      {recheckNotice && <p role="status" className="text-sm text-amber-200">{recheckNotice}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={control} aria-pressed={!filter} onClick={() => setFilter(false)}>全編成</button>
         <button type="button" className={control} aria-pressed={filter} onClick={() => setFilter(true)}>要確認のみ</button>
@@ -405,15 +438,15 @@ export default function BulkDeckResults({
     <section className="space-y-3 rounded-xl border border-slate-700 p-4">
       <button type="button" className={control} disabled={busyNow || !allReady || allConfirmed}
         onClick={() => setConfirmed(Object.fromEntries(cards.map(card => [card.entry.cell, true])))}>
-        40編成を確認済みにする
+        {imageCount}編成を確認済みにする
       </button>
       {existing.length > 0 && <div className="space-y-2 text-sm text-amber-200">
-        <p>初回編成が登録済みの枠 · {existing.map(target => label(target.number)).join("、")}</p>
-        <label><input type="checkbox" checked={overwrite} disabled={busyNow} onChange={event => setOverwrite(event.target.checked)} /> 登録済み初回編成の変更を確認しました</label>
+        <p>{BULK_DECK_PHASE_LABELS[phase]}編成が登録済みの枠 · {existing.map(target => label(target.number)).join("、")}</p>
+        <label><input type="checkbox" checked={overwrite} disabled={busyNow} onChange={event => setOverwrite(event.target.checked)} /> 登録済み{BULK_DECK_PHASE_LABELS[phase]}編成の変更を確認しました</label>
       </div>}
       <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold disabled:opacity-45"
-        disabled={busyNow || !allConfirmed || (existing.length > 0 && !overwrite)} onClick={save}>
-        {operation === "save" ? "保存中…" : "40編成を一括保存"}
+        disabled={busyNow || rechecking || !allConfirmed || (existing.length > 0 && !overwrite)} onClick={save}>
+        {operation === "save" ? "保存中…" : imageCount + "編成を一括保存"}
       </button>
       {!selected && error && <p role="alert" className="text-red-300">{error}</p>}
     </section>

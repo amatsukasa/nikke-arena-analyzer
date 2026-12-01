@@ -18,7 +18,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<P
   }
   const path = `/api/tournaments/${id}/bulk-decks/${group}/players/${playerId}/rounds/${round}`;
   const query = new URLSearchParams({ pre_cropped: preCropped ?? "false" });
-  for (const key of ["positions", "template_character_id"]) {
+  for (const key of ["positions", "template_character_id", "phase", "revision"]) {
     const value = request.nextUrl.searchParams.get(key);
     if (value !== null) query.set(key, value);
   }
