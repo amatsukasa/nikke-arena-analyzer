@@ -364,11 +364,12 @@ export default function BulkDeckResults({
               const unrecognized = slot.id == null && result?.status === "success";
               const preview = result?.status === "success" ? result.team.characters[position]?.preview_image_data_url : null;
               const duplicate = slot.id != null && duplicateIds.get(entry.playerId)?.has(slot.id);
+              const warningRing = unrecognized ? "inset-ring-2 inset-ring-red-500" : duplicate ? "inset-ring-2 inset-ring-amber-400" : "";
               return <li key={position} className="min-w-0">
                 <button type="button" id={`bulk-result-${entry.cell}-slot-${position}`}
                   disabled={busyNow} aria-label={`ROUND ${entry.round} 配置 ${position + 1} ${name}を編集`}
                   onClick={() => showSlot(entry.cell, position)}
-                  className={`flex w-full min-w-0 flex-col items-center gap-1 rounded bg-slate-900 p-1 text-xs hover:bg-slate-800 disabled:opacity-50 ${unrecognized ? "inset-ring-2 inset-ring-red-500" : ""}`}>
+                  className={`flex w-full min-w-0 flex-col items-center gap-1 rounded bg-slate-900 p-1 text-xs hover:bg-slate-800 disabled:opacity-50 ${warningRing}`}>
                   <span>{position + 1}</span>
                   <AnalysisCharacterCrop imageUrl={slot.id === EMPTY_SLOT ? null : preview || registrationCharacterImageUrl(slot, info)}
                     alt={preview ? `配置 ${position + 1} の切り出し画像` : name}
