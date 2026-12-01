@@ -37,7 +37,7 @@ async def deck_form(request, max_files, max_fields):
         raise HTTPException(422, "編成画像を指定してください。")
     try:
         form = await MultiPartParser(
-            request.headers, bounded_stream(request, MAX_MULTIPART_BYTES),
+            request.headers, bounded_stream(request, min(MAX_MULTIPART_BYTES, max_files * MAX_IMAGE_BYTES + 256 * 1024)),
             max_files=max_files, max_fields=max_fields, max_part_size=8192,
         ).parse()
     except OversizeDeckUpload as error:
@@ -81,8 +81,8 @@ async def read_single_deck(request):
     return data
 
 
-async def stage_deck_images(form, paths, directory, max_files):
-    images = form.getlist("images")
+async def stage_deck_images(form, paths, directory, max_files, *, image_field="images"):
+    images = form.getlist(image_field)
     if not 1 <= len(images) <= max_files:
         raise HTTPException(422, "編成画像の枚数を確認してください。")
     for image in images:

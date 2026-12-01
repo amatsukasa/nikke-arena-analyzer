@@ -1,14 +1,16 @@
 """Phase 4B tests for champion result-image analysis without persistence."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import date
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import mock_open, patch
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -21,6 +23,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from fastapi import HTTPException, UploadFile  # noqa: E402
+from starlette.datastructures import FormData  # noqa: E402
 from database import Base, SessionLocal, engine  # noqa: E402
 import main  # noqa: E402
 import models  # noqa: E402
@@ -318,20 +321,21 @@ class ChampionResultAnalysisApiTest(unittest.TestCase):
         routes = {(method, route.path, route.endpoint) for route in main.app.routes for method in (getattr(route, "methods", None) or set())}
         self.assertTrue(expected <= routes)
         legacy_raw = self._raw(["left", "right", "left", "right", "left"])
+        @asynccontextmanager
+        async def legacy_form(*args):
+            yield FormData({
+                "tournament_id": str(self.full.id), "attacker_seed": "1", "defender_seed": "2", "stage": "Groups",
+                "image": self._upload(self._image_bytes()),
+            })
+
         with (
-            patch("builtins.open", mock_open()),
-            patch.object(main.shutil, "copyfileobj"),
-            patch("services.match_processor.extract_match_results", return_value=legacy_raw),
+            patch.object(main, "deck_form", legacy_form),
+            patch.object(main, "extract_match_results", return_value=legacy_raw),
         ):
-            legacy = asyncio.run(main.analyze_match_result(
-                self.tournament.id,
-                1,
-                2,
-                "Groups",
-                self._upload(self._image_bytes()),
-            ))
+            response = asyncio.run(main.analyze_match_result(object(), self.db, self.owner))
+            legacy = json.loads(response.body)
         self.assertEqual(legacy, {
-            "tournament_id": self.tournament.id,
+            "tournament_id": self.full.id,
             "attacker_seed": 1,
             "defender_seed": 2,
             "stage": "Groups",

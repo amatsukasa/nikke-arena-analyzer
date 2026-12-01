@@ -399,3 +399,56 @@ class BulkReleasePostgresTest(unittest.TestCase):
             self.assertIn(1, template_matcher.get_templates())
             self.assertEqual(len(list((self.root / "templates").glob("*.png"))), 1)
             self.assertEqual(len(list((self.root / "template_quarantine").glob("*.png"))), 1)
+
+    def test_legacy_result_analysis_respects_access_and_leaves_no_input_file(self):
+        import cv2
+        import numpy as np
+        from fastapi.testclient import TestClient
+        from services import upload_cleanup
+
+        tid = self.fixture("initial", legacy=True)
+        with self.sessions.begin() as db:
+            db.add(self.models.AppUser(id=2, email="other@example.invalid", hashed_password="unused",
+                                       approval_status="active", role="contributor"))
+
+        def dependency():
+            with self.sessions() as db:
+                yield db
+
+        endpoint = "/api/analyze/match_result"
+        form = {"tournament_id": str(tid), "attacker_seed": "1", "defender_seed": "2"}
+        png = cv2.imencode(".png", np.zeros((400, 400, 3), dtype=np.uint8))[1].tobytes()
+        sample = {"image": ("verification.png", png, "image/png")}
+        match = {"rounds": [{"round": 1, "left": "WIN", "right": "LOSE"}], "winner": "left"}
+
+        def process(path):
+            self.assertTrue(Path(path).is_file())
+            self.assertTrue(Path(path).name.startswith("deck_input_"))
+            return match
+
+        token = lambda user_id: {"Authorization": f"Bearer {self.main.auth_module.create_access_token({'sub': str(user_id)})}"}
+        client = TestClient(self.main.app)
+        self.addCleanup(client.close)
+        with (
+            patch.dict(self.main.app.dependency_overrides, {self.main.get_db: dependency}),
+            patch.object(upload_cleanup, "UPLOAD_ROOT", self.root),
+            patch.object(self.main, "extract_match_results", side_effect=process) as extractor,
+        ):
+            self.assertEqual(client.post(endpoint, data=form, files=sample).status_code, 401)
+            self.assertEqual(client.post(endpoint, data=form, files=sample, headers=token(2)).status_code, 403)
+            invalid = {"image": ("verification.png", b"invalid", "image/png")}
+            self.assertEqual(client.post(endpoint, data=form, files=invalid, headers=token(1)).status_code, 422)
+            too_large = {**token(1), "Content-Length": str(22 * 1024**2)}
+            self.assertEqual(client.post(endpoint, data=form, files=sample, headers=too_large).status_code, 413)
+            extractor.assert_not_called()
+            self.assertFalse(list(self.root.glob("*.tmp")))
+            response = client.post(endpoint, data=form, files=sample, headers=token(1))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["rounds"], match["rounds"])
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            self.assertFalse(list(self.root.glob("*.tmp")))
+
+            with self.sessions.begin() as db:
+                db.get(self.models.Tournament, tid).publication_status = "published"
+            self.assertEqual(client.post(endpoint, data=form, files=sample, headers=token(1)).status_code, 409)
+            extractor.assert_called_once()

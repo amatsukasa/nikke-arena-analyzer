@@ -17,7 +17,6 @@ import base64
 import secrets
 import asyncio
 import contextlib
-import shutil
 import os
 import time
 import re
@@ -4295,48 +4294,64 @@ async def analyze_deck(
 
 @app.post("/api/analyze/match_result")
 async def analyze_match_result(
-    tournament_id: int = Form(...),
-    attacker_seed: int = Form(...),
-    defender_seed: int = Form(...),
-    stage: str = Form("Groups"),
-    image: UploadFile = File(...),
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: models.AppUser = Depends(auth_module.get_current_user),
     _analysis_capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
-    upload_dir = "uploads"
-    os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, f"match_t{tournament_id}_a{attacker_seed}_d{defender_seed}.png")
-    
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(image.file, buffer)
-        
+    paths = []
     try:
-        from services.match_processor import extract_match_results
+        async with deck_form(request, 1, 4) as form:
+            fields = {key for key, _ in form.multi_items()}
+            if fields - {"tournament_id", "attacker_seed", "defender_seed", "stage", "image"} or any(
+                len(form.getlist(field)) != 1 for field in fields
+            ):
+                raise HTTPException(422, "勝敗画像の送信内容を確認してください。")
+            try:
+                tournament_id = int(form["tournament_id"])
+                attacker_seed = int(form["attacker_seed"])
+                defender_seed = int(form["defender_seed"])
+            except (KeyError, TypeError, ValueError):
+                raise HTTPException(422, "大会と対戦者を確認してください。") from None
+            if (not 0 < tournament_id <= 2_147_483_647 or not 1 <= attacker_seed <= 64
+                    or not 1 <= defender_seed <= 64 or attacker_seed == defender_seed):
+                raise HTTPException(422, "大会と対戦者を確認してください。")
+            tournament = require_tournament_manager(tournament_id, db, current_user)
+            require_unpublished_champion_edit(tournament)
+            if tournament.registration_scope != "full_64":
+                raise HTTPException(409, "この大会形式の勝敗解析は対抗戦画面から行ってください。")
+            stage = form.get("stage", "Groups")
+            if not isinstance(stage, str):
+                raise HTTPException(422, "対戦段階を確認してください。")
+            await stage_deck_images(form, paths, UPLOAD_DIR, 1, image_field="image")
+
         result = await run_cpu_analysis(
             extract_match_results,
-            file_path,
+            paths[0],
             reservation=request_analysis_reservation(_analysis_capacity),
         )
-        
-        resp = {
+
+        return bulk_player_response({
             "tournament_id": tournament_id,
             "attacker_seed": attacker_seed,
             "defender_seed": defender_seed,
             "stage": stage,
             "rounds": result["rounds"],
             "winner": result["winner"]
-        }
-        return resp
-    except AnalysisBusyError as e:
+        })
+    except AnalysisBusyError:
         raise HTTPException(
             status_code=429,
             detail="画像解析が混み合っています。数秒後にもう一度お試しください。",
             headers={"Retry-After": "5"},
-        ) from e
-    except Exception as e:
-        print(f"Error extracting match results: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        ) from None
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(500, "勝敗画像を解析できませんでした。") from None
     finally:
-        delete_upload_file(file_path)
+        for path in paths:
+            delete_upload_file(path)
 
 @app.get("/api/tournaments/{tournament_id}/bracket")
 def get_tournament_bracket(
