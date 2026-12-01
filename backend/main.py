@@ -269,6 +269,7 @@ from services.tournament_results import (
 from services.match_processor import extract_match_results
 from services.upload_cleanup import (
     cleanup_stale_uploads,
+    delete_temporary_crop_urls,
     delete_tournament_player_icons,
     delete_upload_file,
     path_from_upload_url,
@@ -4177,12 +4178,14 @@ def save_teams(
             cleanup_replaced_player_icon(db, player_id, previous_icon_url, current_icon_url)
     if created_template_paths:
         _invalidate_template_matcher_cache()
+    owned_crop_urls = set()
     for url in {url for url in temporary_crop_urls if isinstance(url, str)}:
         try:
-            crop = validate_owned_champion_crop_url(url, tournament_id, player_id, seed_number=seed_number)
+            validate_owned_champion_crop_url(url, tournament_id, player_id, seed_number=seed_number)
         except HTTPException:
             continue
-        delete_upload_file(crop)
+        owned_crop_urls.add(url)
+    delete_temporary_crop_urls(owned_crop_urls)
     invalidate_dashboard_cache_safely(tournament_id)
     return {
         "ok": True,
