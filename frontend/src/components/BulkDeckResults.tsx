@@ -14,7 +14,7 @@ import { applyRecheck, EMPTY_SLOT, normalizeSlot, recheckTargets, resultSlots, u
 import { collectionBadgeClass, collectionSelectClass, COLLECTION_OPTIONS } from "../lib/collectionPresentation";
 import { prepareAnalysisImage } from "../lib/deckImagePreparation";
 import { registrationCharacterImageUrl } from "../lib/deckRegistration";
-import { BULK_DECK_PHASE_LABELS, bulkDeckQuery, type BulkDeckPhase } from "../lib/bulkDeckScope";
+import { bulkDeckPhaseLabel, bulkDeckQuery, type BulkDeckPhase } from "../lib/bulkDeckScope";
 
 const control = "rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm disabled:opacity-45";
 type Crop = { png: string; receipt: string; predicted_id: number | null };
@@ -60,6 +60,7 @@ export default function BulkDeckResults({
   const currentRecheck = useRef<Promise<number[]> | null>(null);
   const busyNow = busy || Boolean(operation);
   const label = (number: number) => (champion ? "対抗戦枠 " : "シード ") + number;
+  const phaseLabel = bulkDeckPhaseLabel(phase, champion);
   useEffect(() => () => {
     const controller = active.current;
     active.current = null;
@@ -441,8 +442,8 @@ export default function BulkDeckResults({
         {imageCount}編成を確認済みにする
       </button>
       {existing.length > 0 && <div className="space-y-2 text-sm text-amber-200">
-        <p>{BULK_DECK_PHASE_LABELS[phase]}編成が登録済みの枠 · {existing.map(target => label(target.number)).join("、")}</p>
-        <label><input type="checkbox" checked={overwrite} disabled={busyNow} onChange={event => setOverwrite(event.target.checked)} /> 登録済み{BULK_DECK_PHASE_LABELS[phase]}編成の変更を確認しました</label>
+        <p>{phaseLabel}編成が登録済みの枠 · {existing.map(target => label(target.number)).join("、")}</p>
+        <label><input type="checkbox" checked={overwrite} disabled={busyNow} onChange={event => setOverwrite(event.target.checked)} /> 登録済み{phaseLabel}編成の変更を確認しました</label>
       </div>}
       <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold disabled:opacity-45"
         disabled={busyNow || rechecking || !allConfirmed || (existing.length > 0 && !overwrite)} onClick={save}>

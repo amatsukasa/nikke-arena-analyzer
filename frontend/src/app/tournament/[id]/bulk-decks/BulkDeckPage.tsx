@@ -5,7 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { BulkDeckReview, type RegisteredDeckTarget } from "@/components/BulkDeckRegistration";
 import { useI18n } from "@/i18n/I18nProvider";
 import { localizePath } from "@/i18n/config";
-import { BULK_DECK_PHASE_LABELS, bulkDeckQuery, type BulkDeckPhase } from "@/lib/bulkDeckScope";
+import { bulkDeckPhaseLabel, bulkDeckQuery, type BulkDeckPhase } from "@/lib/bulkDeckScope";
 import { bulkDeckError } from "@/hooks/useBulkDeckAnalysis";
 
 type TargetResponse = {
@@ -54,7 +54,7 @@ export default function BulkDeckPage() {
 
   return <main className="mx-auto max-w-7xl space-y-5 p-4 pb-24 md:p-8">
     <a href={back} className="text-sm text-blue-300 underline">大会画面に戻る</a>
-    <h1 className="text-2xl font-bold">{phase && BULK_DECK_PHASE_LABELS[phase]}編成一括登録</h1>
+    <h1 className="text-2xl font-bold">{phase && (phase !== "initial" || context) && bulkDeckPhaseLabel(phase, champion)}編成一括登録</h1>
     {context && <p className="text-sm text-slate-300">{champion ? "チャンピオン対抗戦" : phase === "initial"
       ? "タブ " + group.padStart(2, "0") : "チャンピオン対抗戦"} · {context.required_players}人・{context.required_players * 5}枚</p>}
     {!valid || error ? <p role="alert">{error || "対象の大会・タブ・登録段階を確認してください。"}</p>

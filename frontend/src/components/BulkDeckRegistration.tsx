@@ -10,7 +10,7 @@ import { scanDeckFile, type ScannedDeckFrame } from "../lib/bulkDeckImage";
 import { BULK_DECK_CALIBRATION } from "../lib/bulkDeckProfile";
 import { useBulkDeckAnalysis, type BulkDeckAssignment } from "../hooks/useBulkDeckAnalysis";
 import BulkDeckResults from "./BulkDeckResults";
-import { BULK_DECK_PHASE_LABELS, bulkDeckQuery, type BulkDeckPhase } from "../lib/bulkDeckScope";
+import { bulkDeckPhaseLabel, bulkDeckQuery, type BulkDeckPhase } from "../lib/bulkDeckScope";
 
 const ROUNDS = [1, 2, 3, 4, 5] as const;
 const ACCEPT = "image/png,image/jpeg,image/webp";
@@ -311,7 +311,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
   }
 
   if (saved) return <section role="status" className="space-y-3 rounded-xl border border-emerald-600 bg-emerald-950 p-4">
-    <p className="font-bold">{playerCount}人分の{BULK_DECK_PHASE_LABELS[phase]}編成{imageCount}件を保存しました。</p>
+    <p className="font-bold">{playerCount}人分の{bulkDeckPhaseLabel(phase, champion)}編成{imageCount}件を保存しました。</p>
     <a href={back} className="inline-block underline">大会・タブへ戻る</a>
   </section>;
 
@@ -472,13 +472,13 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
   </div>;
 }
 
-export default function BulkDeckRegistrationLink({ tournamentId, group, phase = "initial", onClick }: {
-  tournamentId: number; group: number; phase?: BulkDeckPhase; onClick?: MouseEventHandler<HTMLAnchorElement>;
+export default function BulkDeckRegistrationLink({ tournamentId, group, phase = "initial", champion = false, onClick }: {
+  tournamentId: number; group: number; phase?: BulkDeckPhase; champion?: boolean; onClick?: MouseEventHandler<HTMLAnchorElement>;
 }) {
   const { locale } = useI18n();
   const query = bulkDeckQuery(phase);
   query.set("group", String(group));
   return <a href={localizePath("/tournament/" + tournamentId + "/bulk-decks", locale) + "?" + query}
     onClick={onClick}
-    className="inline-block rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white">{BULK_DECK_PHASE_LABELS[phase]}編成一括登録</a>;
+    className="inline-block rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white">{bulkDeckPhaseLabel(phase, champion)}編成一括登録</a>;
 }

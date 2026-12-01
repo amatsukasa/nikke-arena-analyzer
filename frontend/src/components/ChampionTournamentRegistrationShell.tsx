@@ -71,7 +71,7 @@ export default function ChampionTournamentRegistrationShell({tournamentId,public
     </div>
     {canEdit && !published && <div className="flex flex-wrap gap-2">
       <BulkPlayerRegistration tournamentId={tournamentId} group={1} />
-      {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} />}
+      {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} champion />}
       {canBulkEdit && registrationPhases && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} phase="final"
         onClick={event => { if ((dirty || matchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault(); }} />}
     </div>}
