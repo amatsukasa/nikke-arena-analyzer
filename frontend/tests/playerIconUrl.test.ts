@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-// @ts-expect-error Node's TypeScript strip mode requires the explicit extension.
 import { playerIconUrl } from "../src/lib/playerIconUrl.ts";
 
 test("player icon URL is stable until a successful write changes its revision", () => {

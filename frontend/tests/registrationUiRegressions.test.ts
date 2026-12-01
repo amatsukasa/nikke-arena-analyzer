@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-// @ts-expect-error Node's type-stripping test runner requires the extension.
 import { normalizeAnalyzedRegistrationTeams, normalizeSavedRegistrationTeams, registrationCharacterImageUrl } from "../src/lib/deckRegistration.ts";
-// @ts-expect-error Node's type-stripping test runner requires the extension.
 import { createInitialPlayerIconCropSettings } from "../src/lib/playerIconCrop.ts";
-// @ts-expect-error Node's type-stripping test runner requires the extension.
 import { getCharIconUrl } from "../src/utils/charIcon.ts";
-// @ts-expect-error Node's type-stripping test runner requires the extension.
 import { championPostSaveRefreshError } from "../src/lib/championPostSave.ts";
 
 test("full_64 analysis accepts numeric and numeric-string Character IDs", () => {

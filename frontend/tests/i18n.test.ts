@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 // Node executes this TypeScript test directly via --experimental-strip-types.
-// @ts-expect-error The explicit extension is required by that runtime mode.
 import { locales, localizePath, stripLocale } from '../src/i18n/config.ts';
 import ja from '../locales/ja.json' with { type: 'json' };
 import en from '../locales/en.json' with { type: 'json' };

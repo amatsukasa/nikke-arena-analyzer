@@ -4,7 +4,6 @@ import {
   calculateChampionArenaStats, CHAMPION_ARENA_STORAGE_KEY, emptyUserData,
   LEGACY_ARENA_STORAGE_KEY, loadUserData, resolveArenaEntries, saveArenaResult,
   type ArenaResult, type ArenaTournament, type UserDataV1,
-// @ts-expect-error Node test runtime requires the explicit extension.
 } from "../src/lib/championArenaResults.ts";
 
 const newest: ArenaTournament = { id: "championship:3", title: "Newest", display_order: 42 };
