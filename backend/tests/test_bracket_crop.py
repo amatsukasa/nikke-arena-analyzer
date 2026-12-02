@@ -4,8 +4,27 @@ import cv2
 import numpy as np
 
 from services.bracket_crop import refine_card
-from services.bracket_image import load_screenshot, outer_regions, refined_regions
+from services.bracket_image import BracketImageError, load_screenshot, outer_regions, refined_regions
 from test_bulk_players import screenshot
+
+
+def dark_portrait_bracket(width, height, top_fraction, missing=None):
+    dark_gradient = np.linspace(20, 55, height, dtype=np.uint8)
+    image = np.broadcast_to(dark_gradient[:, None, None], (height, width, 3)).copy()
+    left, radius = round(width * .095), round(width * .047)
+    rows = [round(height * top_fraction + width * .22 * row) for row in (0, 1, 3, 4)]
+    for side, x in (("left", left), ("right", width - left)):
+        for row, y in enumerate(rows):
+            if (side, row) == missing:
+                continue
+            direction = 1 if side == "left" else -1
+            end = x + direction * round(width * .18)
+            cv2.rectangle(image, (min(x, end), y - radius // 2),
+                          (max(x, end), y + radius // 2), (104, 66, 141), -1)
+            face = 139 + row * 18
+            cv2.circle(image, (x, y), radius, (face, face, face), -1)
+            cv2.circle(image, (x, y), radius, (217, 222, 182), 2)
+    return image, left, rows
 
 
 class BracketCropTest(unittest.TestCase):
@@ -15,6 +34,27 @@ class BracketCropTest(unittest.TestCase):
         refinements = refined_regions(pixels)
         self.assertEqual(anchors, [(r.position, r.side, r.row) for r in refinements])
         self.assertEqual(list(range(1, 9)), [r.position for r in refinements])
+
+    def test_dark_portrait_finds_outer_avatars_at_different_scales_and_heights(self):
+        order = [("left", 1), ("left", 2), ("right", 1), ("right", 2),
+                 ("left", 3), ("left", 4), ("right", 3), ("right", 4)]
+        for width, height, offset in ((720, 1550, .38), (900, 2200, .41)):
+            with self.subTest(width=width, height=height):
+                pixels, left, rows = dark_portrait_bracket(width, height, offset)
+                regions = refined_regions(pixels)
+                self.assertEqual([(r.side, r.row) for r in regions], order)
+                self.assertEqual([r.position for r in regions], list(range(1, 9)))
+                for region in regions:
+                    x1, y1, x2, y2 = region.icon
+                    expected_x = left if region.side == "left" else width - left
+                    self.assertTrue(region.icon_detected)
+                    self.assertAlmostEqual((x1 + x2) / 2, expected_x, delta=width * .025)
+                    self.assertAlmostEqual((y1 + y2) / 2, rows[region.row - 1], delta=width * .025)
+
+    def test_dark_portrait_rejects_a_missing_avatar_even_with_the_opposite_side_present(self):
+        pixels, _, _ = dark_portrait_bracket(720, 1550, .39, missing=("right", 3))
+        with self.assertRaises(BracketImageError):
+            refined_regions(pixels)
 
     def test_offset_circle_are_localized_on_both_sides(self):
         image = np.full((220, 400, 3), 223, dtype=np.uint8)
