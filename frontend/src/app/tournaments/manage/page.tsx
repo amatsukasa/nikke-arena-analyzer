@@ -8,9 +8,12 @@ import { useAuth } from "../../../context/AuthContext";
 import RegistrationScopeBadge from "../../../components/RegistrationScopeBadge";
 import {
   apiErrorMessage,
+  ChampionshipTitle,
   createTournamentFormScopeState,
+  defaultChampionshipId,
   editTournamentFormScopeState,
   isValidDateInput,
+  japanDateInputValue,
   normalizeTournament,
   REGISTRATION_SCOPE_DESCRIPTIONS,
   REGISTRATION_SCOPE_LABELS,
@@ -24,10 +27,10 @@ export default function Home() {
   const { user, logout } = useAuth();
   const router = useRouter();
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
-  const [championships, setChampionships] = useState<any[]>([]);
+  const [championships, setChampionships] = useState<ChampionshipTitle[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editTournamentId, setEditTournamentId] = useState<number | null>(null);
-  const [selectedChampionshipId, setSelectedChampionshipId] = useState<string>("");
+  const [chosenChampionshipId, setChosenChampionshipId] = useState("");
   const [newDate, setNewDate] = useState("");
   const [registrationScope, setRegistrationScope] = useState<RegistrationScope>("full_64");
   const [providerGameStartDate, setProviderGameStartDate] = useState("");
@@ -38,6 +41,8 @@ export default function Home() {
   const [isSaving, setIsSaving] = useState(false);
   const [publicationUpdatingId, setPublicationUpdatingId] = useState<number | null>(null);
   const [rebuildingId, setRebuildingId] = useState<number | null>(null);
+  const selectedChampionshipId = chosenChampionshipId ||
+    (isModalOpen && editTournamentId === null ? defaultChampionshipId(championships) : "");
 
   const loadTournaments = async () => {
     const res = await fetch(`/api/tournaments?mine=true&_=${Date.now()}`, {
@@ -89,12 +94,8 @@ export default function Home() {
   const openCreateModal = () => {
     setEditTournamentId(null);
     setSaveError("");
-    if (championships.length > 0) {
-      setSelectedChampionshipId(championships[0].id.toString());
-    } else {
-      setSelectedChampionshipId("");
-    }
-    setNewDate(new Date().toISOString().split('T')[0]);
+    setChosenChampionshipId("");
+    setNewDate(japanDateInputValue());
     const scopeState = createTournamentFormScopeState(user?.game_start_date);
     setRegistrationScope(scopeState.registrationScope);
     setProviderGameStartDate(scopeState.providerGameStartDate);
@@ -108,7 +109,7 @@ export default function Home() {
     e.preventDefault();
     setSaveError("");
     setEditTournamentId(t.id);
-    setSelectedChampionshipId(t.championship_id ? t.championship_id.toString() : "");
+    setChosenChampionshipId(t.championship_id ? t.championship_id.toString() : "");
     setNewDate(t.date ? t.date.split('T')[0] : new Date().toISOString().split('T')[0]);
     const scopeState = editTournamentFormScopeState(normalizeTournament(t));
     setRegistrationScope(scopeState.registrationScope);
@@ -414,7 +415,7 @@ export default function Home() {
                 ) : (
                   <select 
                     value={selectedChampionshipId}
-                    onChange={(e) => setSelectedChampionshipId(e.target.value)}
+                    onChange={(e) => setChosenChampionshipId(e.target.value)}
                     className="w-full bg-slate-800/50 border border-white/10 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all mb-4"
                   >
                     <option value="" disabled>-- 大会タイトルを選択 --</option>
