@@ -86,6 +86,21 @@ def _dark_portrait_rows(gray, left, unit):
     return best_rows
 
 
+def _has_portrait_modal(gray):
+    """Reject a bright foreground panel that can hide part of the bracket."""
+    height, width = gray.shape
+    white = (gray >= 200).astype(np.uint8)
+    white = cv2.morphologyEx(white, cv2.MORPH_CLOSE, np.ones((5, 5), dtype=np.uint8))
+    _, _, regions, _ = cv2.connectedComponentsWithStats(white)
+    return any(
+        0 < x and x + w < width and w >= .55 * width
+        and .12 * height <= h <= .45 * height
+        and y >= .18 * height and y + h <= .84 * height
+        and area >= .60 * w * h
+        for x, y, w, h, area in regions[1:]
+    )
+
+
 def geometry(rgb):
     height, width = rgb.shape[:2]
     if not 0.40 <= width / height <= 2.15:
@@ -95,6 +110,8 @@ def geometry(rgb):
     small_width = 384
     small_height = round(height * small_width / width)
     gray = cv2.cvtColor(cv2.resize(rgb, (small_width, small_height), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY)
+    if width <= height and _has_portrait_modal(gray):
+        return None
     light_board = float(np.median(gray[round(.35 * small_height):round(.84 * small_height)])) > 165
     if not light_board and width <= height:
         scale = small_width / width

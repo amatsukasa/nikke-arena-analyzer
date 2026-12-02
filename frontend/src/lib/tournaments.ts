@@ -89,12 +89,16 @@ export function isValidDateInput(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-export function defaultChampionshipId(titles: readonly Pick<ChampionshipTitle, "id" | "date">[], now = new Date()): string {
+export function japanDateInputValue(now = new Date()): string {
   const parts = new Intl.DateTimeFormat("ja-JP", {
     timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
   }).formatToParts(now);
   const { year, month, day } = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  const today = `${year}-${month}-${day}`;
+  return `${year}-${month}-${day}`;
+}
+
+export function defaultChampionshipId(titles: readonly Pick<ChampionshipTitle, "id" | "date">[], now = new Date()): string {
+  const today = japanDateInputValue(now);
   let latestDate = "";
   let selectedId = "";
   for (const { id, date } of titles) {

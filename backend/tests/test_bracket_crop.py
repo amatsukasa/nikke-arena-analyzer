@@ -8,7 +8,7 @@ from services.bracket_image import BracketImageError, load_screenshot, outer_reg
 from test_bulk_players import screenshot
 
 
-def dark_portrait_bracket(width, height, top_fraction, missing=None):
+def dark_portrait_bracket(width, height, top_fraction, missing=None, right_shift=0):
     dark_gradient = np.linspace(20, 55, height, dtype=np.uint8)
     image = np.broadcast_to(dark_gradient[:, None, None], (height, width, 3)).copy()
     left, radius = round(width * .095), round(width * .047)
@@ -17,6 +17,8 @@ def dark_portrait_bracket(width, height, top_fraction, missing=None):
         for row, y in enumerate(rows):
             if (side, row) == missing:
                 continue
+            if side == "right":
+                y += right_shift
             direction = 1 if side == "left" else -1
             end = x + direction * round(width * .18)
             cv2.rectangle(image, (min(x, end), y - radius // 2),
@@ -55,6 +57,26 @@ class BracketCropTest(unittest.TestCase):
         pixels, _, _ = dark_portrait_bracket(720, 1550, .39, missing=("right", 3))
         with self.assertRaises(BracketImageError):
             refined_regions(pixels)
+
+    def test_dark_portrait_rejects_black_and_misaligned_avatar_rows(self):
+        for pixels in (
+            np.zeros((1550, 720, 3), dtype=np.uint8),
+            dark_portrait_bracket(720, 1550, .39, right_shift=72)[0],
+        ):
+            with self.assertRaises(BracketImageError):
+                refined_regions(pixels)
+
+    def test_portrait_rejects_a_foreground_modal_over_the_bracket(self):
+        for pixels in (
+            dark_portrait_bracket(720, 1550, .39)[0],
+            np.minimum(load_screenshot(screenshot(), "image/png"), 190),
+        ):
+            self.assertEqual(len(refined_regions(pixels)), 8)
+            height, width = pixels.shape[:2]
+            cv2.rectangle(pixels, (round(width * .24), round(height * .45)),
+                          (round(width * .80), round(height * .69)), (234, 234, 234), -1)
+            with self.assertRaises(BracketImageError):
+                refined_regions(pixels)
 
     def test_offset_circle_are_localized_on_both_sides(self):
         image = np.full((220, 400, 3), 223, dtype=np.uint8)

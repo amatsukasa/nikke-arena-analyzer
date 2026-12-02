@@ -13,6 +13,7 @@ import {
   defaultChampionshipId,
   editTournamentFormScopeState,
   isValidDateInput,
+  japanDateInputValue,
   normalizeTournament,
   REGISTRATION_SCOPE_DESCRIPTIONS,
   REGISTRATION_SCOPE_LABELS,
@@ -94,7 +95,7 @@ export default function Home() {
     setEditTournamentId(null);
     setSaveError("");
     setChosenChampionshipId("");
-    setNewDate(new Date().toISOString().split('T')[0]);
+    setNewDate(japanDateInputValue());
     const scopeState = createTournamentFormScopeState(user?.game_start_date);
     setRegistrationScope(scopeState.registrationScope);
     setProviderGameStartDate(scopeState.providerGameStartDate);
