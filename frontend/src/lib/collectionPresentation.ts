@@ -9,6 +9,13 @@ export const COLLECTION_OPTIONS = [
   { value: "unknown", label: "判定不能" },
 ] as const;
 
+export function collectionBadgeClass(value?: string | null) {
+  if (value?.startsWith("r_")) return "bg-sky-950/70 font-semibold text-sky-300";
+  if (value?.startsWith("sr_")) return "bg-purple-950/70 font-semibold text-purple-300";
+  if (value?.startsWith("treasure_")) return "bg-orange-950/70 font-semibold text-orange-300";
+  return "text-slate-300";
+}
+
 export function collectionSelectClass(value?: string | null) {
   switch (value) {
     case "r_0_14": return "border-blue-500 bg-white text-blue-700";

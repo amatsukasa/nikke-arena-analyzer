@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // Node executes this TypeScript test directly via --experimental-strip-types.
-// @ts-expect-error The explicit extension is required by that runtime mode.
 import { formatMatchStageForDisplay, sortUniqueMatchStageDisplays } from "../src/lib/matchStageDisplay.ts";
 
 test("formats champion-eight stage names from both raw and bracket fields", () => {

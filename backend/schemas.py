@@ -121,6 +121,7 @@ class Tournament(TournamentBase):
     display_order: Optional[int] = None
     is_champion_arena: bool = False
     has_match_data: bool = True
+    bulk_deck_reregistration_enabled: bool = False
     model_config = ConfigDict(from_attributes=True)
 
 class ChampionArenaTournamentBase(BaseModel):

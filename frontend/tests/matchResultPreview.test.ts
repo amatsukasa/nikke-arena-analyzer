@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-// @ts-expect-error Node's type-stripping test runner requires the extension.
 import { matchEditorResultKey, normalizeChampionMatchAnalysis, normalizeFull64MatchAnalysis, selectMatchResultImage, validateMatchEditorResult } from "../src/lib/matchRegistration.ts";
 
 const file = (name: string, size: number) => new File([new Uint8Array(size)], name, { type: "image/png" });

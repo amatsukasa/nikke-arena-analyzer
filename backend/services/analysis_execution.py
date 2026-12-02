@@ -69,6 +69,7 @@ async def run_cpu_analysis(
     function: Callable[..., Any],
     *args,
     reservation: AnalysisReservation | None = None,
+    response_timeout: float | None = None,
     **kwargs,
 ):
     """Run one CPU-heavy analysis outside the event loop; reject excess work.
@@ -83,7 +84,13 @@ async def run_cpu_analysis(
     try:
         # Shield the concurrent future so request cancellation cannot cancel a
         # worker which has already been submitted.
-        return await asyncio.shield(completion)
+        if response_timeout is None:
+            return await asyncio.shield(completion)
+        # Only in-memory callers may return while the worker still owns its inputs.
+        return await asyncio.wait_for(asyncio.shield(completion), response_timeout)
+    except TimeoutError:
+        completion.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
+        raise
     except asyncio.CancelledError:
         # Keep the request coroutine alive until the synchronous worker has
         # stopped. Endpoint finally blocks may own input/output files which the

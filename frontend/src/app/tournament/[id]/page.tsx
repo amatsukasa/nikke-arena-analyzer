@@ -4,6 +4,8 @@ import { useState, useRef, useEffect } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ShieldAlert, Trophy, Swords, BarChart3 } from "lucide-react";
 import Link from "../../../components/LocalizedLink";
+import BulkDeckRegistrationLink from "../../../components/BulkDeckRegistration";
+import BulkPlayerRegistration from "../../../components/BulkPlayerRegistration";
 import ChampionTournamentRegistrationShell from "../../../components/ChampionTournamentRegistrationShell";
 import DeckRegistrationEditor from "../../../components/DeckRegistrationEditor";
 import DeckRegistrationViewport from "../../../components/DeckRegistrationViewport";
@@ -69,6 +71,7 @@ export default function TournamentDetailRouter() {
   if (loadError || !tournament) {
     return <main className="mx-auto max-w-3xl p-6"><div role="alert" className="rounded-xl border border-red-800 bg-red-950/40 p-4 text-red-300">{loadError || t('tournament.notFound')}</div></main>;
   }
+  const canBulkEdit = Boolean(user && (user.role === "admin" || user.id === tournament.created_by));
   if (tournament.registration_scope === "champion_8") {
     const canEdit = Boolean(user && (user.role === "admin" || user.id === tournament.created_by || user.email === tournament.creator_email));
     return (
@@ -77,15 +80,20 @@ export default function TournamentDetailRouter() {
         publicationStatus={tournament.publication_status}
         providerGameStartDate={tournament.provider_game_start_date}
         canEdit={canEdit}
+        canBulkEdit={canBulkEdit}
         registrationPhases={Boolean(tournament.deck_registration_phases)}
+        bulkReregistrationEnabled={tournament.bulk_deck_reregistration_enabled === true}
       />
     );
   }
   const canEdit = Boolean(user && (user.role === "admin" || user.id === tournament.created_by || user.email === tournament.creator_email));
-  return <Full64TournamentDetail canEdit={canEdit} registrationPhases={Boolean(tournament.deck_registration_phases)} published={tournament.publication_status === "published"} />;
+  return <Full64TournamentDetail canEdit={canEdit} canBulkEdit={canBulkEdit} registrationPhases={Boolean(tournament.deck_registration_phases)}
+    bulkReregistrationEnabled={tournament.bulk_deck_reregistration_enabled === true} published={tournament.publication_status === "published"} />;
 }
 
-function Full64TournamentDetail({ canEdit, registrationPhases, published }: { canEdit: boolean; registrationPhases: boolean; published: boolean }) {
+function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulkReregistrationEnabled, published }: {
+  canEdit: boolean; canBulkEdit: boolean; registrationPhases: boolean; bulkReregistrationEnabled: boolean; published: boolean;
+}) {
   const { t } = useI18n();
   const search = useSearchParams();
   const params = useParams();
@@ -121,7 +129,8 @@ function Full64TournamentDetail({ canEdit, registrationPhases, published }: { ca
 
   // トーナメント表データ
   const [bracketData, setBracketData] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<number | "champion">(search.get("tab") === "champion" ? "champion" : 1);
+  const requestedTab = search.get("tab") ?? "";
+  const [activeTab, setActiveTab] = useState<number | "champion">(requestedTab === "champion" ? "champion" : /^[1-8]$/.test(requestedTab) ? Number(requestedTab) : 1);
   const phasePlayers = (bracketData?.groups || []).flatMap((group: any) => group.players || []);
   const phaseAttacker = phasePlayers.find((player: any) => player.seed === attackerSeed);
   const phaseDefender = phasePlayers.find((player: any) => player.seed === defenderSeed);
@@ -517,6 +526,19 @@ function Full64TournamentDetail({ canEdit, registrationPhases, published }: { ca
           </Link>
         </div>
       </div>
+
+      {canEdit && !published && tournamentId && typeof activeTab === "number" && (
+        <div className="flex flex-wrap gap-2">
+          <BulkPlayerRegistration tournamentId={tournamentId} group={activeTab} />
+          {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={activeTab} />}
+        </div>
+      )}
+      {canBulkEdit && !published && registrationPhases && bulkReregistrationEnabled && tournamentId && activeTab === "champion" && (
+        <div className="flex flex-wrap gap-2">
+          {(["best8", "final"] as const).map(phase => <BulkDeckRegistrationLink key={phase} tournamentId={tournamentId} group={1} phase={phase}
+            onClick={event => { if ((deckDirty || full64MatchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault(); }} />)}
+        </div>
+      )}
 
       {/* Bracket View Area */}
       <div className="bg-slate-900/80 backdrop-blur-xl ring-1 ring-white/10 rounded-3xl shadow-2xl overflow-hidden">

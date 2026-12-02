@@ -41,14 +41,18 @@ export default async function RootLayout({
   const locale = isLocale(candidate) ? candidate : defaultLocale
   const messages = await getMessages(locale)
 
+  const pathname = requestHeaders.get("x-nikke-pathname") ?? "";
+  // The bulk review opens as a fresh document and displays private image crops.
+  const showAds = process.env.NIKKE_LOCAL_BULK_TEST !== "1" && !/\/tournament\/[1-9]\d*\/bulk-(?:players|decks)\/?$/.test(pathname);
+
   return (
     <html lang={locale} className="dark">
       <head>
-        <script
+        {showAds && <script
           async
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9340334743814122"
           crossOrigin="anonymous"
-        />
+        />}
       </head>
 
       <body className={`${inter.className} bg-slate-950 text-slate-100 min-h-screen antialiased`}>

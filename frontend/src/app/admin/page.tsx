@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
 import LocalizedLink from "@/components/LocalizedLink";
 import DebutCharacterPicker from "@/components/admin/DebutCharacterPicker";
+import { notifyCharacterCreated } from "@/hooks/useCharacterCatalog";
 import CharacterTemplatesAdmin from '../../components/admin/CharacterTemplatesAdmin';
 
 
@@ -535,6 +536,7 @@ export default function AdminPage() {
       }
 
       setMessage(modalMode === 'create' ? 'キャラクターを新規登録しました。' : 'キャラクター情報を更新しました。');
+      if (modalMode === 'create') notifyCharacterCreated();
       setIsModalOpen(false);
       fetchCharacters();
     } catch (err: any) {

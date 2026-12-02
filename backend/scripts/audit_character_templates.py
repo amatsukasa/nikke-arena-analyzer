@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from database import SessionLocal  # noqa: E402
 import models  # noqa: E402
-from services.template_management import list_template_paths, parse_template_name, template_sha256  # noqa: E402
+from services.template_management import PENDING_TEMPLATE_NAME, list_template_paths, parse_template_name, template_sha256  # noqa: E402
 
 
 def main() -> None:
@@ -23,6 +23,8 @@ def main() -> None:
     upload_root = Path(os.environ.get("UPLOAD_DIR", "uploads"))
     active = list_template_paths(upload_root / "templates")
     quarantine = list_template_paths(upload_root / "template_quarantine")
+    installs = [path for path in (upload_root / "templates").glob(".*.install-*.pending")
+                if PENDING_TEMPLATE_NAME.fullmatch(path.name) and not path.is_symlink() and path.is_file()]
     db = SessionLocal()
     try:
         if db.bind.dialect.name == "postgresql":
@@ -37,6 +39,9 @@ def main() -> None:
         print({
             "active_count": len(active),
             "quarantine_count": len(quarantine),
+            "pending_install_count": len(installs),
+            "pending_install_bytes": sum(path.stat().st_size for path in installs),
+            "pending_install_files": sorted(path.name for path in installs),
             "pending_review_count": len(pending),
             "total_bytes": sum(path.stat().st_size for path in active + quarantine),
             "active_by_character": dict(sorted(by_character.items())),

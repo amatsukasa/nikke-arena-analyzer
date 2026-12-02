@@ -1,18 +1,46 @@
 import asyncio
+from contextlib import asynccontextmanager
 from io import BytesIO
 import os
 import threading
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from PIL import Image
 
 from services.analysis_execution import AnalysisBusyError, run_cpu_analysis
 from services import analysis_execution
 
 
 class AnalysisExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_in_memory_response_timeout_keeps_capacity_until_worker_finishes(self):
+        release = threading.Event()
+        ended = threading.Event()
+
+        def work():
+            release.wait(2)
+            ended.set()
+
+        try:
+            with self.assertRaises(TimeoutError):
+                await run_cpu_analysis(work, response_timeout=.02)
+            with self.assertRaises(AnalysisBusyError):
+                await run_cpu_analysis(lambda: None)
+        finally:
+            release.set()
+            await asyncio.to_thread(ended.wait, 1)
+        for _ in range(50):
+            try:
+                self.assertTrue(await run_cpu_analysis(lambda: True))
+                break
+            except AnalysisBusyError:
+                await asyncio.sleep(.01)
+        else:
+            self.fail("analysis capacity was not released")
+
     async def test_shutdown_stops_admission_and_drains_shared_executor(self):
         original_accepting = analysis_execution._analysis_accepting
         try:
@@ -108,17 +136,23 @@ class AnalysisExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         class Upload:
             filename = "deck.png"
+            content_type = "image/png"
 
             def __init__(self):
-                self.file = BytesIO(b"image")
+                self.file = BytesIO()
+                Image.new("RGB", (32, 32)).save(self.file, format="PNG")
+                self.file.seek(0)
+
+            async def read(self, size):
+                return self.file.read(size)
 
         class Form(dict):
             def getlist(self, key):
                 return [Upload()] if key == "images" else []
 
-        class Request:
-            async def form(self, **_kwargs):
-                return Form(tournament_id="1", seed_number="1")
+        @asynccontextmanager
+        async def form(*_args):
+            yield Form(tournament_id="1", seed_number="1")
 
         started = threading.Event()
         release = threading.Event()
@@ -141,11 +175,15 @@ class AnalysisExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.object(
             main, "UPLOAD_DIR", directory
-        ), patch.object(main, "process_images", side_effect=process):
+        ), patch.object(main, "process_images", side_effect=process), patch.object(main, "deck_form", form), patch.object(
+            main, "require_tournament_manager", return_value=SimpleNamespace(publication_status="draft")
+        ), patch.object(main, "get_seed_player", return_value=None), patch.object(
+            main, "delete_upload_file", side_effect=lambda path: os.unlink(path)
+        ):
             first_dependency = main.require_analysis_capacity()
             first_reservation = next(first_dependency)
             first = asyncio.create_task(
-                main.analyze_deck(Request(), first_reservation)
+                main.analyze_deck(None, None, None, first_reservation)
             )
             self.assertTrue(await asyncio.to_thread(started.wait, 1))
             first.cancel()

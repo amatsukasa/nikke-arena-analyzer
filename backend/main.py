@@ -17,7 +17,6 @@ import base64
 import secrets
 import asyncio
 import contextlib
-import shutil
 import os
 import time
 import re
@@ -31,6 +30,7 @@ from services.template_management import (
     next_template_name,
     parse_template_name,
     reassign_active_template,
+    representative_priority,
     representative_template,
     restore_from_quarantine,
     rollback_move,
@@ -210,7 +210,14 @@ def _finalize_char_position_stats(char):
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-from services.image_processor import process_images, write_lossless_png
+from services.image_processor import process_images
+from services.template_install_recovery import recover_pending_templates, settle_template, stage_template
+from services.bracket_image import (
+    analyze_bracket, BracketImageError, BracketImageTooLarge, MAX_IMAGE_BYTES,
+)
+from services import bulk_deck_templates, bulk_decks, bulk_players
+from services.deck_uploads import deck_form, read_single_deck, stage_deck_images
+from services.image_processor import DeckRoundMismatch
 from services.analysis_execution import AnalysisBusyError, AnalysisReservation, reserve_analysis_slot, run_cpu_analysis, shutdown_analysis_executor
 
 
@@ -429,12 +436,17 @@ _upload_cleanup_task = None
 def run_stale_upload_cleanup():
     db = SessionLocal()
     try:
+        template_dir = Path(UPLOAD_DIR) / "templates"
+        if template_dir.is_dir():
+            with template_operation_lock(Path(UPLOAD_DIR)):
+                recover_pending_templates(template_dir, db.get_bind())
         referenced_icons = {
             icon_url
             for (icon_url,) in db.query(models.Player.icon_url).filter(
                 models.Player.icon_url.isnot(None)
             ).all()
         }
+        bulk_players.sweep_unused_icons(PLAYER_ICONS_DIR, db, max_age_hours=stale_age_hours_from_env())
         cleanup_stale_uploads(
             referenced_icons,
             max_age_hours=stale_age_hours_from_env(),
@@ -1042,7 +1054,7 @@ def _template_audit(
     target_character_id=None, source_filename=None, target_filename=None,
     digest=None, review_id=None, success=True,
 ):
-    db.add(models.CharacterTemplateAudit(
+    audit = models.CharacterTemplateAudit(
         actor_id=actor_id,
         action=action,
         source_character_id=source_character_id,
@@ -1052,7 +1064,9 @@ def _template_audit(
         sha256=digest,
         review_id=review_id,
         success=success,
-    ))
+    )
+    db.add(audit)
+    return audit
 
 
 def _record_failed_template_audit(db: Session, actor_id: int, action: str, **values) -> None:
@@ -1105,7 +1119,7 @@ def list_character_templates(
     for path in selected_paths if state == "active" else []:
         parsed = parse_template_name(path.name)
         current = active_representatives.get(parsed.character_id)
-        if current is None or parsed.generation > parse_template_name(current.name).generation:
+        if current is None or representative_priority(path) > representative_priority(current):
             active_representatives[parsed.character_id] = path
     normalized_query = query.strip().casefold()
     entries = [
@@ -1418,7 +1432,7 @@ def get_all_characters_admin(
             continue
         template_counts[parsed.character_id] = template_counts.get(parsed.character_id, 0) + 1
         current = representatives.get(parsed.character_id)
-        if current is None or parsed.generation > parse_template_name(current.name).generation:
+        if current is None or representative_priority(template_path) > representative_priority(current):
             representatives[parsed.character_id] = template_path
     result = []
     for c in chars:
@@ -1460,18 +1474,18 @@ def delete_character(
     """Character deletion never bypasses recoverable template management."""
     if char_id == EMPTY_SLOT_CHARACTER_ID:
         raise HTTPException(status_code=400, detail="空枠は削除できません")
-    char = db.query(models.Character).filter(models.Character.id == char_id).first()
-    if not char:
-        raise HTTPException(status_code=404, detail="Character not found")
     upload_root, active_root, quarantine_root = _template_roots()
-    related_files = [
-        path for path in list_template_paths(active_root) + list_template_paths(quarantine_root)
-        if parse_template_name(path.name).character_id == char_id
-    ]
-    if related_files:
-        raise HTTPException(status_code=409, detail="テンプレートを無効化し、隔離済み画像を完全削除してからCharacterを削除してください")
-    db.delete(char)
-    db.commit()
+    with template_operation_lock(upload_root):
+        char = db.query(models.Character).filter_by(id=char_id).populate_existing().with_for_update().first()
+        if not char:
+            raise HTTPException(status_code=404, detail="Character not found")
+        if arena_phases.character_in_history(db, char_id):
+            raise HTTPException(409, "大会の編成・対戦履歴で使用中のキャラクターは削除できません。")
+        if any(parse_template_name(path.name).character_id == char_id
+               for path in list_template_paths(active_root) + list_template_paths(quarantine_root)):
+            raise HTTPException(409, "テンプレートを無効化し、隔離済み画像を完全削除してからCharacterを削除してください")
+        db.delete(char)
+        db.commit()
     return {"ok": True}
 
 @app.post("/api/admin/merge-characters")
@@ -1495,12 +1509,24 @@ def merge_characters(
     if from_id == to_id:
         raise HTTPException(status_code=400, detail="from_id と to_id が同じです")
 
-    from_char = db.query(models.Character).filter(models.Character.id == from_id).first()
-    to_char   = db.query(models.Character).filter(models.Character.id == to_id).first()
+    with template_operation_lock(Path(UPLOAD_DIR)):
+        return persist_character_merge(from_id, to_id, keep_source, db)
+
+
+def persist_character_merge(from_id, to_id, keep_source, db):
+    # Lock masters before touching legacy decks so phase saves can safely
+    # keep their Character IDs in append-only history.
+    locked = {character.id: character for character in db.query(models.Character)
+              .filter(models.Character.id.in_((from_id, to_id))).order_by(models.Character.id)
+              .populate_existing().with_for_update()}
+    from_char = locked.get(from_id)
+    to_char = locked.get(to_id)
     if not from_char:
         raise HTTPException(status_code=404, detail=f"from_id={from_id} のキャラが見つかりません")
     if not to_char:
         raise HTTPException(status_code=404, detail=f"to_id={to_id} のキャラが見つかりません")
+    if not keep_source and arena_phases.character_in_history(db, from_id):
+        raise HTTPException(409, "大会の編成・対戦履歴で使用中のキャラクターは削除できません。")
 
     # DeckTeam の char1_id〜char5_id を一括置換
     replaced = 0
@@ -1598,12 +1624,15 @@ def require_tournament_manager(
     tournament_id: int,
     db: Session,
     current_user: models.AppUser | None,
+    *,
+    lock: bool = False,
 ) -> models.Tournament:
     if current_user is None:
         raise HTTPException(status_code=401, detail="Authentication required")
-    tournament = db.query(models.Tournament).filter(
-        models.Tournament.id == tournament_id
-    ).first()
+    query = db.query(models.Tournament).filter(models.Tournament.id == tournament_id)
+    if lock:
+        query = query.populate_existing().with_for_update(of=models.Tournament)
+    tournament = query.first()
     if not tournament:
         raise HTTPException(status_code=404, detail="Tournament not found")
     if current_user.role != "admin" and tournament.created_by != current_user.id:
@@ -1997,7 +2026,10 @@ def get_tournament(
     db: Session = Depends(get_db),
     current_user: models.AppUser | None = Depends(auth_module.get_current_user_optional),
 ):
-    return require_tournament_viewer(tournament_id, db, current_user)
+    tournament = require_tournament_viewer(tournament_id, db, current_user)
+    return schemas.Tournament.model_validate(tournament).model_copy(update={
+        "bulk_deck_reregistration_enabled": bulk_decks.reregistration_enabled(),
+    })
 
 @app.put("/api/tournaments/{tournament_id}", response_model=schemas.Tournament)
 def update_tournament(
@@ -2101,8 +2133,8 @@ def update_tournament_publication(
         tournament = require_locked_champion_tournament_manager(
             tournament_id, db, current_user
         )
-    elif not tournament.deck_registration_phases:
-        # Check readiness only after any in-progress legacy deck save has committed.
+    else:
+        # Publish against the same roster that a concurrent registration commits.
         tournament = require_legacy_registration_path(tournament_id, db, current_user)
     publish = body.get("published") is True
     readiness = get_publication_readiness(tournament, db)
@@ -2180,8 +2212,8 @@ def delete_tournament(
 ):
     if os.environ.get("PLAYER_ICON_WRITES_PAUSED") == "1":
         raise HTTPException(status_code=503, detail="Player icon maintenance in progress")
+    db_tournament = require_legacy_registration_path(tournament_id, db, current_user)
     with icon_mutation_lock(PLAYER_ICONS_DIR):
-        db_tournament = require_tournament_manager(tournament_id, db, current_user)
         if db.query(models.ArenaDeckRegistration.id).filter_by(tournament_id=tournament_id).first() or db.query(models.ArenaMatchRevision.id).filter_by(tournament_id=tournament_id).first():
             raise HTTPException(409, "Phase history exists; export and review a separate deletion plan first")
         invalidate_dashboard_cache(tournament_id)
@@ -2658,7 +2690,7 @@ def load_champion_template_source(
     raise HTTPException(status_code=422, detail="A corrected Character requires its source crop")
 
 
-def install_champion_character_template(character_id: int, source_image, db: Session):
+def install_champion_character_template(character_id: int, source_image, db: Session, actor, *, preserve_representative=False):
     """Install one corrected crop using the shared naming/dedup rules."""
     import cv2 as _cv2
 
@@ -2691,13 +2723,22 @@ def install_champion_character_template(character_id: int, source_image, db: Ses
                     return None
             except Exception:
                 continue
-        destination = template_dir / next_template_name(template_dir, character_id)
-        if not write_lossless_png(str(destination), source_image):
-            raise OSError(f"Failed to save template: {destination}")
+        current = representative_template(template_dir, character_id) if preserve_representative else None
+        destination = template_dir / next_template_name(template_dir, character_id, alternate=current is not None)
         character = db.get(models.Character, character_id)
+        if character is None:
+            raise HTTPException(422, "登録済みのキャラクターを選択してください。")
+        ok, encoded = _cv2.imencode(".png", source_image, [_cv2.IMWRITE_PNG_COMPRESSION, 9])
+        if not ok:
+            raise OSError("Could not encode the template")
+        png = encoded.tobytes()
+        audit = _template_audit(db, actor.id, "bulk_add" if preserve_representative else "registration_add",
+                                target_character_id=character_id, target_filename=destination.name,
+                                digest=hashlib.sha256(png).hexdigest())
+        install = stage_template(db, destination, png, audit)
         character.is_template_available = True
-        character.template_filename = destination.name
-        return destination
+        character.template_filename = (current or destination).name
+        return install
 
 
 def add_template_correction_review(
@@ -2708,6 +2749,7 @@ def add_template_correction_review(
     tournament: models.Tournament,
     player: models.Player,
     actor: models.AppUser,
+    verified_crop: bool = False,
 ) -> None:
     """Record a fresh, uniquely attributable A→B correction without moving A."""
     value = (lambda key: getattr(payload, key, None)) if not isinstance(payload, dict) else payload.get
@@ -2737,17 +2779,18 @@ def add_template_correction_review(
         return
     if parsed.character_id != predicted_id or not matched_path.is_file():
         return
-    source_url = value("template_source_url") or value("image_url")
-    source_path = path_from_upload_url(source_url) if source_url else None
-    source_match = CHAMPION_CROP_NAME.fullmatch(source_path.name) if source_path else None
-    if source_match is None or source_match.group("token") != analysis_token:
-        return
-    if int(source_match.group("tournament")) != tournament.id:
-        return
-    if source_match.group("player") and int(source_match.group("player")) != player.id:
-        return
-    if source_match.group("seed") and int(source_match.group("seed")) != player.seed_number:
-        return
+    if not verified_crop:
+        source_url = value("template_source_url") or value("image_url")
+        source_path = path_from_upload_url(source_url) if source_url else None
+        source_match = CHAMPION_CROP_NAME.fullmatch(source_path.name) if source_path else None
+        if source_match is None or source_match.group("token") != analysis_token:
+            return
+        if int(source_match.group("tournament")) != tournament.id:
+            return
+        if source_match.group("player") and int(source_match.group("player")) != player.id:
+            return
+        if source_match.group("seed") and int(source_match.group("seed")) != player.seed_number:
+            return
     exists = db.query(models.CharacterTemplateReview.id).filter(
         models.CharacterTemplateReview.analysis_token == analysis_token,
         models.CharacterTemplateReview.round_number == round_number,
@@ -2902,8 +2945,6 @@ def get_champion_player_by_id(
 
 
 CHAMPION_DECK_MAX_IMAGES = 5
-CHAMPION_DECK_MAX_IMAGE_BYTES = 20 * 1024 * 1024
-CHAMPION_DECK_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 CHAMPION_ICON_MAX_BYTES = 10 * 1024 * 1024
 CHAMPION_ICON_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 CHAMPION_ICON_MAX_WIDTH = 10_000
@@ -3106,43 +3147,17 @@ async def analyze_champion_deck(
     _analysis_capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
     # Authorization and ownership checks deliberately precede multipart parsing/decoding.
-    _, player = require_champion_player_manager(
+    tournament, player = require_champion_player_manager(
         tournament_id, player_id, db, current_user
     )
-    form = await request.form(
-        max_files=CHAMPION_DECK_MAX_IMAGES,
-        max_fields=CHAMPION_DECK_MAX_IMAGES,
-        max_part_size=CHAMPION_DECK_MAX_IMAGE_BYTES,
-    )
-    images = form.getlist("images")
-    if not 1 <= len(images) <= CHAMPION_DECK_MAX_IMAGES:
-        raise HTTPException(status_code=422, detail="Provide between one and five images")
-    pre_cropped_flags = [
-        str(value).strip().lower() in {"1", "true", "yes", "on"}
-        for value in form.getlist("image_pre_cropped")
-    ]
+    require_unpublished_champion_edit(tournament)
+    validate_champion_slot(player.champion_slot)
     saved_paths: list[str] = []
     analysis_output_paths: list[str] = []
     keep_analysis_outputs = False
     try:
-        for index, image in enumerate(images):
-            if getattr(image, "content_type", None) not in CHAMPION_DECK_IMAGE_TYPES:
-                raise HTTPException(status_code=422, detail="Unsupported image MIME type")
-            suffix = Path(image.filename or "deck.png").suffix.lower() or ".png"
-            file_path = os.path.join(
-                UPLOAD_DIR,
-                f"champion_t{tournament_id}_p{player.id}_{secrets.token_hex(6)}_{index}{suffix}",
-            )
-            saved_paths.append(file_path)
-            total = 0
-            with open(file_path, "wb") as output:
-                while chunk := await image.read(1024 * 1024):
-                    total += len(chunk)
-                    if total > CHAMPION_DECK_MAX_IMAGE_BYTES:
-                        raise HTTPException(status_code=413, detail="Image exceeds 20 MB")
-                    output.write(chunk)
-            if total == 0:
-                raise HTTPException(status_code=422, detail="Empty image files are not allowed")
+        async with deck_form(request, CHAMPION_DECK_MAX_IMAGES, CHAMPION_DECK_MAX_IMAGES) as form:
+            pre_cropped_flags = await stage_deck_images(form, saved_paths, UPLOAD_DIR, CHAMPION_DECK_MAX_IMAGES)
         try:
             result = await run_cpu_analysis(
                 process_images,
@@ -3161,10 +3176,11 @@ async def analyze_champion_deck(
                 detail="画像解析が混み合っています。数秒後にもう一度お試しください。",
                 headers={"Retry-After": "5"},
             ) from exc
+        except ValueError as exc:
+            raise HTTPException(422, "編成画像からキャラクター領域を検出できません。") from exc
         except HTTPException:
             raise
         except Exception as exc:
-            print(f"[champion-deck] analysis failed tournament={tournament_id} player={player.id}: {exc}")
             raise HTTPException(status_code=500, detail="Deck analysis failed") from exc
         # The legacy analyzer uses its third argument only for result/file labels.
         result["suggested_player_name"] = player.name
@@ -3246,10 +3262,10 @@ def prepare_registration_assets(normalized, tournament_id, player_id, *, seed_nu
 
 def install_registration_templates(template_sources, tournament, player, actor, db, created_paths):
     for character_payload, source_image in template_sources:
-        created_path = install_champion_character_template(character_payload.id, source_image, db)
-        if created_path is not None:
-            created_paths.append(created_path)
-        corrected_path = representative_template(Path(UPLOAD_DIR) / "templates", character_payload.id)
+        install = install_champion_character_template(character_payload.id, source_image, db, actor)
+        if install is not None:
+            created_paths.append(install)
+        corrected_path = install.destination if install else representative_template(Path(UPLOAD_DIR) / "templates", character_payload.id)
         add_template_correction_review(db, payload=character_payload,
             corrected_template_filename=corrected_path.name if corrected_path else None,
             tournament=tournament, player=player, actor=actor)
@@ -3269,26 +3285,38 @@ def finish_registration_assets(created_paths, crop_paths):
     remove_registration_assets(crop_paths, "committed crop cleanup")
 
 
+def commit_registration_templates(db, installs):
+    db.commit()
+    for install in installs:
+        settle_template(install, committed=True)
+
+
+def rollback_registration_templates(db, installs):
+    db.rollback()
+    if installs:
+        recover_pending_templates(Path(UPLOAD_DIR) / "templates", db.get_bind(), installs, rolled_back=True)
+
+
 def save_phase_registration_with_assets(tournament, player, phase, payload, db, actor):
     # Resolve eligibility/version conflicts before creating any template files.
     # Registration, template metadata and correction review share one DB commit.
     created_paths = []
+    from pydantic import ValidationError
     try:
-        arena_phases.save_registration(tournament, player.id, phase, payload, db, commit=False)
-        from pydantic import ValidationError
+        parsed = schemas.ChampionTeamsUpsert(teams=payload.get("teams"))
+    except ValidationError as exc:
+        raise HTTPException(422, "Invalid registration character metadata") from exc
+    normalized = validate_champion_teams_payload(parsed)
+    crop_paths, sources = prepare_registration_assets(normalized, tournament.id, player.id,
+        seed_number=player.seed_number if tournament.registration_scope == "full_64" else None)
+    with template_operation_lock(Path(UPLOAD_DIR)) if sources else contextlib.nullcontext():
         try:
-            parsed = schemas.ChampionTeamsUpsert(teams=payload["teams"])
-        except ValidationError as exc:
-            raise HTTPException(422, "Invalid registration character metadata") from exc
-        normalized = validate_champion_teams_payload(parsed)
-        crop_paths, sources = prepare_registration_assets(normalized, tournament.id, player.id,
-            seed_number=player.seed_number if tournament.registration_scope == "full_64" else None)
-        install_registration_templates(sources, tournament, player, actor, db, created_paths)
-        db.commit()
-    except Exception:
-        db.rollback()
-        remove_registration_assets(created_paths, "rollback")
-        raise
+            arena_phases.save_registration(tournament, player.id, phase, payload, db, commit=False, return_state=False)
+            install_registration_templates(sources, tournament, player, actor, db, created_paths)
+            commit_registration_templates(db, created_paths)
+        except Exception:
+            rollback_registration_templates(db, created_paths)
+            raise
     finish_registration_assets(created_paths, crop_paths)
     return arena_phases.state(tournament, db)
 
@@ -3316,29 +3344,25 @@ def save_champion_teams(
         for character_id in ids
         if character_id != EMPTY_SLOT_CHARACTER_ID
     }
-    existing_character_ids = {
-        row[0]
-        for row in db.query(models.Character.id).filter(
-            models.Character.id.in_(character_ids)
-        ).all()
-    }
-    missing = sorted(character_ids - existing_character_ids)
-    if missing:
-        raise HTTPException(status_code=422, detail=f"Unknown character IDs: {missing}")
-
     phase_initial = tournament.deck_registration_phases
     existing_sets = [] if phase_initial else db.query(models.DeckSet).filter(models.DeckSet.player_id == player.id).order_by(models.DeckSet.id).all()
     deck_set = None if phase_initial else existing_sets[0] if existing_sets else models.DeckSet(player_id=player.id)
     if not phase_initial and not existing_sets:
         db.add(deck_set)
-    created_template_paths: list[Path] = []
+    created_template_paths = []
     committed = False
     response_data = None
+    template_lock = contextlib.ExitStack()
     try:
+        if template_sources:
+            template_lock.enter_context(template_operation_lock(Path(UPLOAD_DIR)))
+        missing = sorted(character_ids - arena_phases.lock_character_ids(db, character_ids))
+        if missing:
+            raise HTTPException(status_code=422, detail=f"Unknown character IDs: {missing}")
         if phase_initial:
-            db.add(models.ArenaDeckRegistration(tournament_id=tournament_id,player_id=player.id,phase="initial",qualification="initial",teams=[
+            arena_phases.append_registration(tournament, player.id, "initial", "initial", [
                 {"team_number":number,"characters":[{"id":cid,"collection_level":level} for cid,level in zip(ids,collections)]}
-                for number,ids,collections,_ in normalized]))
+                for number,ids,collections,_ in normalized], db)
         else:
             for extra_set in existing_sets[1:]:
                 db.delete(extra_set)
@@ -3346,37 +3370,21 @@ def save_champion_teams(
                 db.delete(old_team)
             db.flush()
             for team_number, ids, collections, _ in normalized:
-                db.add(models.DeckTeam(
-                    deck_set=deck_set,
-                    team_number=team_number,
-                    char1_id=ids[0], char2_id=ids[1], char3_id=ids[2],
-                    char4_id=ids[3], char5_id=ids[4],
-                    collection1=collections[0], collection2=collections[1],
-                    collection3=collections[2], collection4=collections[3],
-                    collection5=collections[4],
-                ))
+                bulk_decks.add_legacy_team(db, deck_set, team_number, ids, collections)
         install_registration_templates(template_sources, tournament, player, current_user, db, created_template_paths)
         db.flush()
-        db.commit()
+        commit_registration_templates(db, created_template_paths)
         committed = True
         response_data = champion_teams_response(player, arena_phases.initial_deck_sets(db,[player.id])[0] if phase_initial else deck_set)
     except IntegrityError as exc:
-        db.rollback()
-        for path in created_template_paths:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError as cleanup_error:
-                print(f"[champion-template] rollback cleanup failed file={path.name}: {cleanup_error}")
+        rollback_registration_templates(db, created_template_paths)
         raise HTTPException(status_code=409, detail="Deck data conflicts with existing data") from exc
     except Exception:
         if not committed:
-            db.rollback()
-        for path in ([] if committed else created_template_paths):
-            try:
-                path.unlink(missing_ok=True)
-            except OSError as cleanup_error:
-                print(f"[champion-template] rollback cleanup failed file={path.name}: {cleanup_error}")
+            rollback_registration_templates(db, created_template_paths)
         raise
+    finally:
+        template_lock.close()
     finish_registration_assets(created_template_paths, owned_crop_paths)
     try:
         invalidate_dashboard_cache(tournament_id)
@@ -3930,7 +3938,7 @@ def _get_player_details_by_player(tournament_id: int, player: models.Player | No
 
 
 
-def validated_player_icon_reference(url, tournament_id, db):
+def validated_player_icon_reference(url, tournament_id, db, *, player_id=None):
     if not url:
         return None
     if os.environ.get("PLAYER_ICON_WRITES_PAUSED") == "1":
@@ -3946,6 +3954,11 @@ def validated_player_icon_reference(url, tournament_id, db):
         if not _is_within(path, PLAYER_ICONS_DIR.resolve()) or not path.is_file():
             raise HTTPException(status_code=422, detail="Player icon file does not exist")
         return chosen
+    if normalized.startswith(f"/api/uploads/player_icons/tournament_{tournament_id}/") and bulk_players.ICON_NAME.fullmatch(Path(normalized).name):
+        player = db.get(models.Player, player_id) if player_id is not None else None
+        if player is not None and player.tournament_id == tournament_id and player.icon_url == normalized:
+            return normalized
+        raise HTTPException(status_code=422, detail="Invalid player icon reference")
     if normalized.startswith("/api/uploads/cropped/") and _private_upload_tournament_id(normalized.removeprefix("/api/uploads/"), db) == tournament_id:
         return normalized
     raise HTTPException(status_code=422, detail="Invalid player icon reference")
@@ -4013,7 +4026,7 @@ async def update_player_info(
 
 
 @app.post("/api/tournaments/{tournament_id}/teams")
-async def save_teams(
+def save_teams(
     tournament_id: int,
     data: dict,
     db: Session = Depends(get_db),
@@ -4041,13 +4054,16 @@ async def save_teams(
         for character in team.get("characters", [])
         for url_field in ("image_url", "template_source_url")
     ]
-    created_template_paths: list[Path] = []
+    created_template_paths = []
+    template_lock = contextlib.ExitStack()
     try:
         teams = data.get("teams", [])
 
         with icon_mutation_lock(PLAYER_ICONS_DIR):
-            icon_url = validated_player_icon_reference(data.get("player_icon_url"), tournament_id, db)
             player = get_seed_player(tournament, seed_number, db)
+            icon_url = validated_player_icon_reference(
+                data.get("player_icon_url"), tournament_id, db, player_id=player.id if player else None
+            )
             previous_icon_url = player.icon_url if player else None
             if player is None:
                 player = create_seed_player(tournament, seed_number, db, icon_url=icon_url)
@@ -4088,6 +4104,9 @@ async def save_teams(
         if len(all_char_ids) != len(set(all_char_ids)):
             raise HTTPException(status_code=400, detail="同じキャラクターを複数の部隊に編成することはできません")
 
+        if any(character.get("add_to_templates") is True for team in teams for character in team.get("characters", [])):
+            template_lock.enter_context(template_operation_lock(Path(UPLOAD_DIR)))
+
         # Keep the tournament lock through the replacement and the final commit.
         existing_sets = db.query(models.DeckSet).filter_by(player_id=player_id).all()
         for existing in existing_sets:
@@ -4126,21 +4145,7 @@ async def save_teams(
                     collection_levels.append(None)
             collection_levels = (collection_levels + [None] * 5)[:5]
             
-            deck_team = models.DeckTeam(
-                deck_set_id=deck_set.id,
-                team_number=team_data.get("team_number"),
-                char1_id=char_ids[0],
-                char2_id=char_ids[1],
-                char3_id=char_ids[2],
-                char4_id=char_ids[3],
-                char5_id=char_ids[4],
-                collection1=collection_levels[0],
-                collection2=collection_levels[1],
-                collection3=collection_levels[2],
-                collection4=collection_levels[3],
-                collection5=collection_levels[4],
-            )
-            db.add(deck_team)
+            bulk_decks.add_legacy_team(db, deck_set, team_data.get("team_number"), char_ids, collection_levels)
             
             # 解析時に不明だった画像を人が補正した場合だけ自動学習する。
             for char_info in chars:
@@ -4151,41 +4156,28 @@ async def save_teams(
                     char_info.get("template_source_url")
                     or char_info.get("image_url")
                 )
-                if c_id and image_url and image_url.startswith("/api/"):
-                    local_path = path_from_upload_url(image_url)
-                    if local_path and local_path.exists():
-                        import cv2 as _cv2
-                        template_source = _cv2.imread(str(local_path))
-                        if template_source is None:
-                            raise OSError(f"Failed to decode template source: {local_path}")
-                        created_path = install_champion_character_template(int(c_id), template_source, db)
-                        if created_path is not None:
-                            created_template_paths.append(created_path)
-                            print(f"[Template] 追加: {created_path}")
-                        else:
-                            print(f"[Template] スキップ（重複）: char_{c_id}")
-                        representative = representative_template(template_dir, int(c_id))
-                        saved_template_filename = representative.name if representative else None
-                        add_template_correction_review(
-                            db,
-                            payload=char_info,
-                            corrected_template_filename=saved_template_filename,
-                            tournament=tournament,
-                            player=player,
-                            actor=current_user,
-                        )
+                if not c_id or int(c_id) == EMPTY_SLOT_CHARACTER_ID or not isinstance(image_url, str):
+                    raise HTTPException(422, "補正元の切り出し画像を指定してください。")
+                source = schemas.ChampionTeamCharacterInput(id=int(c_id), template_source_url=image_url)
+                template_source, _ = load_champion_template_source(source, tournament_id, player_id, seed_number=seed_number)
+                install = install_champion_character_template(int(c_id), template_source, db, current_user)
+                if install is not None:
+                    created_template_paths.append(install)
+                representative = install.destination if install else representative_template(template_dir, int(c_id))
+                add_template_correction_review(
+                    db, payload=char_info, corrected_template_filename=representative.name if representative else None,
+                    tournament=tournament, player=player, actor=current_user,
+                )
 
 
-        db.commit()
+        commit_registration_templates(db, created_template_paths)
     except Exception as exc:
-        db.rollback()
-        remove_registration_assets(created_template_paths, "rollback")
+        rollback_registration_templates(db, created_template_paths)
         if isinstance(exc, HTTPException):
             raise
-        import traceback
-        print(f"Error in save_teams: {exc}")
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(500, "編成の保存を確認できませんでした。再試行できます。") from None
+    finally:
+        template_lock.close()
 
     # A failed replacement must leave the previous icon and the source crops available.
     if previous_icon_url and icon_url and previous_icon_url != icon_url:
@@ -4194,9 +4186,14 @@ async def save_teams(
             cleanup_replaced_player_icon(db, player_id, previous_icon_url, current_icon_url)
     if created_template_paths:
         _invalidate_template_matcher_cache()
-    deleted_crops = delete_temporary_crop_urls(temporary_crop_urls)
-    if deleted_crops:
-        print(f"[Cleanup] Removed {deleted_crops} registered crop images")
+    owned_crop_urls = set()
+    for url in {url for url in temporary_crop_urls if isinstance(url, str)}:
+        try:
+            validate_owned_champion_crop_url(url, tournament_id, player_id, seed_number=seed_number)
+        except HTTPException:
+            continue
+        owned_crop_urls.add(url)
+    delete_temporary_crop_urls(owned_crop_urls)
     invalidate_dashboard_cache_safely(tournament_id)
     return {
         "ok": True,
@@ -4256,111 +4253,114 @@ def persist_full64_player_icon(tournament_id, seed_number, data, db, current_use
 @app.post("/api/analyze/deck")
 async def analyze_deck(
     request: Request,
+    db: Session = Depends(get_db),
+    current_user: models.AppUser = Depends(auth_module.get_current_user),
     _analysis_capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
-    # Starlette 1.x ではマルチパートの1パートあたりデフォルト1MBの制限がある。
-    # PC/タブレットのスクリーンショットは1MBを超える場合があるため、
-    # Request.form() を直接使用して max_part_size を 20MB に引き上げる。
-    MAX_PART_SIZE = 20 * 1024 * 1024  # 20MB per file
-    form = await request.form(max_files=20, max_fields=20, max_part_size=MAX_PART_SIZE)
-
-    try:
-        tournament_id = int(form["tournament_id"])
-    except (KeyError, ValueError):
-        raise HTTPException(status_code=422, detail="tournament_id が不正です")
-    try:
-        seed_number = int(form["seed_number"])
-    except (KeyError, ValueError):
-        raise HTTPException(status_code=422, detail="seed_number が不正です")
-
-    images = form.getlist("images")
-    pre_cropped_flags = [
-        str(value).strip().lower() in {"1", "true", "yes", "on"}
-        for value in form.getlist("image_pre_cropped")
-    ]
-    if not images:
-        raise HTTPException(status_code=422, detail="images が指定されていません")
-
     saved_paths = []
+    output_paths = []
+    keep_outputs = False
     try:
-        for idx, image in enumerate(images):
-            original_name = Path(image.filename or "deck.png").name
-            file_location = (
-                f"{UPLOAD_DIR}/tour_{tournament_id}_seed_{seed_number}"
-                f"_img_{idx}_{original_name}"
-            )
-            saved_paths.append(file_location)
-            with open(file_location, "wb") as buffer:
-                shutil.copyfileobj(image.file, buffer)
+        async with deck_form(request, CHAMPION_DECK_MAX_IMAGES, CHAMPION_DECK_MAX_IMAGES + 2) as form:
+            try:
+                tournament_id = int(form["tournament_id"])
+                seed_number = int(form["seed_number"])
+            except (KeyError, TypeError, ValueError):
+                raise HTTPException(422, "大会IDとシード番号を確認してください。") from None
+            if not 0 < tournament_id <= 2_147_483_647 or not 1 <= seed_number <= 64:
+                raise HTTPException(422, "大会IDとシード番号を確認してください。")
+            tournament = require_tournament_manager(tournament_id, db, current_user)
+            require_unpublished_champion_edit(tournament)
+            # Individual first-time registration may legitimately start from an empty seed.
+            get_seed_player(tournament, seed_number, db)
+            pre_cropped_flags = await stage_deck_images(form, saved_paths, UPLOAD_DIR, CHAMPION_DECK_MAX_IMAGES)
 
         try:
-            return await run_cpu_analysis(
+            result = await run_cpu_analysis(
                 process_images,
                 saved_paths,
                 tournament_id,
                 seed_number,
                 pre_cropped_flags=pre_cropped_flags,
+                created_output_paths=output_paths,
                 reservation=request_analysis_reservation(_analysis_capacity),
             )
+            keep_outputs = True
+            return result
         except AnalysisBusyError as e:
             raise HTTPException(
                 status_code=429,
                 detail="画像解析が混み合っています。数秒後にもう一度お試しください。",
                 headers={"Retry-After": "5"},
             ) from e
-        except Exception as e:
-            import traceback
-            print(f"[analyze_deck] process_images でエラーが発生しました: {e}")
-            traceback.print_exc()
-            raise HTTPException(status_code=500, detail=str(e))
+        except ValueError as exc:
+            raise HTTPException(422, "編成画像からキャラクター領域を検出できません。") from exc
+        except Exception as exc:
+            raise HTTPException(500, "編成画像の解析に失敗しました。") from exc
     finally:
-        for path in saved_paths:
+        for path in saved_paths + ([] if keep_outputs else output_paths):
             delete_upload_file(path)
 
 @app.post("/api/analyze/match_result")
 async def analyze_match_result(
-    tournament_id: int = Form(...),
-    attacker_seed: int = Form(...),
-    defender_seed: int = Form(...),
-    stage: str = Form("Groups"),
-    image: UploadFile = File(...),
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: models.AppUser = Depends(auth_module.get_current_user),
     _analysis_capacity: AnalysisReservation = Depends(require_analysis_capacity),
 ):
-    upload_dir = "uploads"
-    os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, f"match_t{tournament_id}_a{attacker_seed}_d{defender_seed}.png")
-    
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(image.file, buffer)
-        
+    paths = []
     try:
-        from services.match_processor import extract_match_results
+        async with deck_form(request, 1, 4) as form:
+            fields = {key for key, _ in form.multi_items()}
+            if fields - {"tournament_id", "attacker_seed", "defender_seed", "stage", "image"} or any(
+                len(form.getlist(field)) != 1 for field in fields
+            ):
+                raise HTTPException(422, "勝敗画像の送信内容を確認してください。")
+            try:
+                tournament_id = int(form["tournament_id"])
+                attacker_seed = int(form["attacker_seed"])
+                defender_seed = int(form["defender_seed"])
+            except (KeyError, TypeError, ValueError):
+                raise HTTPException(422, "大会と対戦者を確認してください。") from None
+            if (not 0 < tournament_id <= 2_147_483_647 or not 1 <= attacker_seed <= 64
+                    or not 1 <= defender_seed <= 64 or attacker_seed == defender_seed):
+                raise HTTPException(422, "大会と対戦者を確認してください。")
+            tournament = require_tournament_manager(tournament_id, db, current_user)
+            require_unpublished_champion_edit(tournament)
+            if tournament.registration_scope != "full_64":
+                raise HTTPException(409, "この大会形式の勝敗解析は対抗戦画面から行ってください。")
+            stage = form.get("stage", "Groups")
+            if not isinstance(stage, str):
+                raise HTTPException(422, "対戦段階を確認してください。")
+            await stage_deck_images(form, paths, UPLOAD_DIR, 1, image_field="image")
+
         result = await run_cpu_analysis(
             extract_match_results,
-            file_path,
+            paths[0],
             reservation=request_analysis_reservation(_analysis_capacity),
         )
-        
-        resp = {
+
+        return bulk_player_response({
             "tournament_id": tournament_id,
             "attacker_seed": attacker_seed,
             "defender_seed": defender_seed,
             "stage": stage,
             "rounds": result["rounds"],
             "winner": result["winner"]
-        }
-        return resp
-    except AnalysisBusyError as e:
+        })
+    except AnalysisBusyError:
         raise HTTPException(
             status_code=429,
             detail="画像解析が混み合っています。数秒後にもう一度お試しください。",
             headers={"Retry-After": "5"},
-        ) from e
-    except Exception as e:
-        print(f"Error extracting match results: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        ) from None
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(500, "勝敗画像を解析できませんでした。") from None
     finally:
-        delete_upload_file(file_path)
+        for path in paths:
+            delete_upload_file(path)
 
 @app.get("/api/tournaments/{tournament_id}/bracket")
 def get_tournament_bracket(
@@ -4491,14 +4491,16 @@ async def save_match(
     db: Session = Depends(get_db),
     current_user: models.AppUser = Depends(auth_module.get_current_user),
 ):
+    data = await read_arena_object(request)
+    return await run_in_threadpool(persist_match, tournament_id, data, db, current_user)
+
+
+def persist_match(tournament_id, data, db, current_user):
     phase_tournament = require_legacy_registration_path(tournament_id, db, current_user)
+    require_unpublished_champion_edit(phase_tournament)
     if phase_tournament.deck_registration_phases:
         if phase_tournament.registration_scope != "full_64":
             raise HTTPException(409, "Use the result/registration API for this tournament format")
-        require_unpublished_champion_edit(phase_tournament)
-        data = await request.json()
-        if not isinstance(data, dict):
-            raise HTTPException(422, "JSON object required")
         attacker = db.query(models.Player).filter_by(tournament_id=tournament_id, seed_number=data.get("attacker_seed")).first()
         defender = db.query(models.Player).filter_by(tournament_id=tournament_id, seed_number=data.get("defender_seed")).first()
         if not attacker or not defender or attacker.id == defender.id:
@@ -4517,8 +4519,6 @@ async def save_match(
         arena_phases.save_result(phase_tournament, node["key"], payload, db)
         invalidate_dashboard_cache_safely(tournament_id)
         return {"ok": True, "history_preserved": True}
-    require_tournament_manager(tournament_id, db, current_user)
-    data = await request.json()
     attacker_seed = data.get("attacker_seed")
     defender_seed = data.get("defender_seed")
     rounds = data.get("rounds")
@@ -4558,8 +4558,7 @@ async def save_match(
         winner_id=winner_player.id
     )
     db.add(match)
-    db.commit()
-    db.refresh(match)
+    db.flush()
     
     for r in rounds:
         round_winner = attacker if r["left"] == "WIN" else defender
@@ -6826,16 +6825,10 @@ def get_dashboard_player_stats(
 
 
 def arena_access(tournament_id, db, current_user, write=False):
-    tournament = (require_tournament_manager if write else require_tournament_viewer)(tournament_id, db, current_user)
+    tournament = (require_legacy_registration_path if write else require_tournament_viewer)(tournament_id, db, current_user)
     if not arena_phases.supported(tournament):
         raise HTTPException(409, "Phase registrations require an official champion arena")
     if write:
-        tournament = db.query(models.Tournament).filter_by(id=tournament_id).populate_existing().with_for_update(of=models.Tournament).one()
-        # Recheck after acquiring the common tournament lock.
-        if current_user.role != "admin" and tournament.created_by != current_user.id:
-            raise HTTPException(403, "Tournament manager required")
-        if not arena_phases.supported(tournament):
-            raise HTTPException(409, "Tournament format changed")
         require_unpublished_champion_edit(tournament)
     return tournament
 
@@ -6847,10 +6840,22 @@ def get_arena_phases(tournament_id: int, db: Session = Depends(get_db), current_
 
 @app.put("/api/tournaments/{tournament_id}/arena-phases/players/{player_id}/{phase}")
 async def put_arena_registration(tournament_id: int, player_id: int, phase: str, request: Request, db: Session = Depends(get_db), current_user: models.AppUser = Depends(auth_module.get_current_user)):
-    tournament = arena_access(tournament_id, db, current_user, True)
-    payload = await request.json()
+    payload = await read_arena_object(request)
+    return await run_in_threadpool(persist_arena_registration, tournament_id, player_id, phase, payload, db, current_user)
+
+
+async def read_arena_object(request: Request):
+    try:
+        payload = await request.json()
+    except (ValueError, UnicodeError):
+        raise HTTPException(422, "JSON object required") from None
     if not isinstance(payload, dict):
         raise HTTPException(422, "JSON object required")
+    return payload
+
+
+def persist_arena_registration(tournament_id, player_id, phase, payload, db, current_user):
+    tournament = arena_access(tournament_id, db, current_user, True)
     player = db.query(models.Player).filter_by(id=player_id, tournament_id=tournament.id).first()
     if player is None:
         raise HTTPException(404, "Player not found")
@@ -6861,10 +6866,12 @@ async def put_arena_registration(tournament_id: int, player_id: int, phase: str,
 
 @app.put("/api/tournaments/{tournament_id}/arena-phases/matches/{match_key}")
 async def put_arena_result(tournament_id: int, match_key: str, request: Request, db: Session = Depends(get_db), current_user: models.AppUser = Depends(auth_module.get_current_user)):
+    payload = await read_arena_object(request)
+    return await run_in_threadpool(persist_arena_result, tournament_id, match_key, payload, db, current_user)
+
+
+def persist_arena_result(tournament_id, match_key, payload, db, current_user):
     tournament = arena_access(tournament_id, db, current_user, True)
-    payload = await request.json()
-    if not isinstance(payload, dict):
-        raise HTTPException(422, "JSON object required")
     response = arena_phases.save_result(tournament, match_key, payload, db)
     invalidate_dashboard_cache_safely(tournament_id)
     return response
@@ -6895,9 +6902,7 @@ def get_arena_history(tournament_id: int, db: Session = Depends(get_db), current
 
 
 def require_legacy_registration_path(tournament_id, db, current_user):
-    require_tournament_manager(tournament_id, db, current_user)
-    tournament = db.query(models.Tournament).filter_by(id=tournament_id).populate_existing().with_for_update(of=models.Tournament).one()
-    return tournament
+    return require_tournament_manager(tournament_id, db, current_user, lock=True)
 
 
 
@@ -6958,3 +6963,354 @@ def update_private_player_name(
     response.headers["Cache-Control"] = "private, no-store"
     return {"id": player.id, "seed_number": player.seed_number, "champion_slot": player.champion_slot,
             "private_name": player.private_name, "created": created}
+
+
+def bulk_player_tournament(tournament_id, group, db, actor):
+    tournament = require_tournament_manager(tournament_id, db, actor)
+    require_unpublished_champion_edit(tournament)
+    bulk_players.positions(tournament, group)
+    return tournament
+
+
+def bulk_player_response(payload):
+    return JSONResponse(payload, headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/tournaments/{tournament_id}/bulk-players/{group}")
+def get_bulk_player_targets(
+    tournament_id: int, group: int, db: Session = Depends(get_db),
+    actor: models.AppUser = Depends(auth_module.get_current_user),
+):
+    tournament = bulk_player_tournament(tournament_id, group, db, actor)
+    return bulk_player_response(bulk_players.target_payload(
+        tournament, group, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR,
+    ))
+
+
+@app.post("/api/tournaments/{tournament_id}/bulk-players/{group}/analyze")
+async def analyze_bulk_player_image(
+    tournament_id: int, group: int, request: Request,
+    db: Session = Depends(get_db), actor: models.AppUser = Depends(auth_module.get_current_user),
+    capacity: AnalysisReservation = Depends(require_analysis_capacity),
+):
+    tournament = bulk_player_tournament(tournament_id, group, db, actor)
+    mime = request.headers.get("content-type", "")
+    if mime not in {"image/png", "image/jpeg", "image/webp"}:
+        raise HTTPException(422, "PNG・JPEG・WebPの画像を指定してください。")
+    _, positions = bulk_players.positions(tournament, group)
+    raw = await bulk_players.bounded_body(request, MAX_IMAGE_BYTES)
+    try:
+        result = await run_cpu_analysis(
+            analyze_bracket, raw, mime,
+            reservation=request_analysis_reservation(capacity),
+        )
+    except BracketImageTooLarge:
+        raise HTTPException(413, "画像の容量または解像度の上限を超えています。") from None
+    except BracketImageError:
+        raise HTTPException(422, "初戦の8枠が確認できません。トーナメントの全体画像を選択してください。") from None
+    except Exception:
+        raise HTTPException(500, "トーナメント画像を解析できませんでした。") from None
+    for slot in result["slots"]:
+        slot["suggested_number"] = positions[slot["position"]]
+    return bulk_player_response(result)
+
+
+def bulk_player_public_name(field, number):
+    if field == "seed_number":
+        return automatic_player_name(number)
+    return automatic_champion_player_name(number, None)
+
+
+def persist_bulk_players(tournament_id, group, rows, icons, db, actor):
+    tournament = require_legacy_registration_path(tournament_id, db, actor)
+    if actor.role != "admin" and tournament.created_by != actor.id:
+        raise HTTPException(403, "Tournament manager required")
+    require_unpublished_champion_edit(tournament)
+    result = bulk_players.save_reviewed_roster(
+        tournament, group, rows, icons, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR,
+        bulk_player_public_name,
+    )
+    invalidate_dashboard_cache_safely(tournament_id)
+    return result
+
+
+@app.get("/api/tournaments/{tournament_id}/bulk-decks/{group}")
+def get_bulk_deck_targets(tournament_id: int, group: int, db: Session = Depends(get_db),
+                          actor: models.AppUser = Depends(auth_module.get_current_user),
+                          phase: bulk_decks.BulkPhase = "initial"):
+    if phase != "initial":
+        tournament = require_tournament_manager(tournament_id, db, actor)
+        require_unpublished_champion_edit(tournament)
+        bulk_decks.require_phase_enabled(phase)
+        batch = bulk_decks.phase_batch(tournament, group, phase, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR)
+        return bulk_player_response(bulk_decks.phase_targets_payload(tournament, phase, batch))
+    tournament = bulk_player_tournament(tournament_id, group, db, actor)
+    return bulk_player_response(bulk_decks.targets_payload(tournament, group, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR))
+
+
+def persist_bulk_decks(tournament_id, group, body, db, actor):
+    tournament = require_legacy_registration_path(tournament_id, db, actor)
+    if actor.role != "admin" and tournament.created_by != actor.id:
+        raise HTTPException(403, "大会の編集権限がありません。")
+    require_unpublished_champion_edit(tournament)
+    bulk_decks.require_phase_enabled(body.phase)
+    try:
+        result = bulk_decks.persist(tournament, group, body, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "編成の保存が既存データと競合しました。") from None
+    except Exception:
+        db.rollback()
+        raise
+    if result["changed_players"]:
+        invalidate_dashboard_cache_safely(tournament_id)
+    return result
+
+
+@app.put("/api/tournaments/{tournament_id}/bulk-decks/{group}")
+async def put_bulk_decks(tournament_id: int, group: int, request: Request, db: Session = Depends(get_db),
+                         actor: models.AppUser = Depends(auth_module.get_current_user),
+                         phase: bulk_decks.BulkPhase = "initial"):
+    from pydantic import ValidationError
+    if phase == "initial":
+        bulk_player_tournament(tournament_id, group, db, actor)
+    else:
+        tournament = require_tournament_manager(tournament_id, db, actor)
+        require_unpublished_champion_edit(tournament)
+        bulk_decks.require_phase_enabled(phase)
+    raw = await bulk_players.bounded_body(request, 128 * 1024)
+    try:
+        body = bulk_decks.BulkDeckSave.model_validate_json(raw)
+    except ValidationError:
+        raise HTTPException(422, "編成数と登録先を確認してください。") from None
+    if body.phase != phase or (phase == "initial" and len(body.players) != 8):
+        raise HTTPException(422, "登録段階または対象人数を確認してください。")
+    try:
+        result = await run_in_threadpool(persist_bulk_decks, tournament_id, group, body, db, actor)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(500, "編成の保存を確認できませんでした。再試行できます。") from None
+    return bulk_player_response(result)
+
+
+def require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, *, lock=False,
+                             phase="initial", revision=None):
+    if not (0 < tournament_id <= 2_147_483_647 and 0 < player_id <= 2_147_483_647 and 1 <= round_number <= 5):
+        raise HTTPException(422, "大会・指揮官・ROUNDの指定を確認してください。")
+    try:
+        tournament = (require_legacy_registration_path if lock else require_tournament_manager)(tournament_id, db, actor)
+    except HTTPException as error:
+        if error.status_code == 404:
+            raise HTTPException(404, {"code": "tournament_missing", "message": "大会が見つかりません。"}) from None
+        raise
+    if actor.role != "admin" and tournament.created_by != actor.id:
+        raise HTTPException(403, "大会の編集権限がありません。")
+    require_unpublished_champion_edit(tournament)
+    if phase != "initial":
+        bulk_decks.require_phase_enabled(phase)
+        batch = bulk_decks.phase_batch(tournament, group, phase, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR)
+        if batch.blocked_reason:
+            raise bulk_decks.change_error(batch.blocked_reason)
+        if batch.revision != revision:
+            raise bulk_decks.change_error("進出条件または編成が更新されました。大会を開き直してください。")
+        player = next((player for player in batch.players if player.id == player_id), None)
+        if player is None:
+            raise HTTPException(404, {"code": "roster_changed", "message": "対象の指揮官はこの段階の進出者ではありません。"})
+        return tournament, player
+    field, allowed = bulk_players.positions(tournament, group)
+    player = db.query(models.Player).filter(
+        models.Player.id == player_id, models.Player.tournament_id == tournament_id,
+        getattr(models.Player, field).in_(allowed.values()),
+    ).first()
+    if player is None:
+        raise HTTPException(404, {"code": "roster_changed", "message": "対象の指揮官が登録先の枠にいません。"})
+    return tournament, player
+
+
+@app.post("/api/tournaments/{tournament_id}/bulk-decks/{group}/players/{player_id}/rounds/{round_number}")
+async def analyze_bulk_deck(
+    tournament_id: int, group: int, player_id: int, round_number: int, request: Request,
+    pre_cropped: bool = False,
+    positions: str | None = Query(default=None, pattern=r"^[1-5](,[1-5]){0,4}$"),
+    template_character_id: int | None = Query(default=None, gt=0, le=2_147_483_647),
+    phase: bulk_decks.BulkPhase = "initial",
+    revision: str | None = Query(default=None, pattern=r"^[a-f0-9]{64}$"),
+    db: Session = Depends(get_db),
+    actor: models.AppUser = Depends(auth_module.get_current_user),
+    capacity: AnalysisReservation = Depends(require_analysis_capacity),
+):
+    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, phase=phase, revision=revision)
+    slots = [int(position) for position in positions.split(",")] if positions is not None else []
+    if (bool(slots) != (template_character_id is not None) or len(slots) != len(set(slots))
+            or template_character_id == EMPTY_SLOT_CHARACTER_ID):
+        raise HTTPException(422, "再認識する配置とキャラクターを確認してください。")
+    data = await read_single_deck(request)
+    try:
+        if slots:
+            matched = await run_cpu_analysis(
+                bulk_deck_templates.recheck_slots, data, pre_cropped, round_number, slots, template_character_id,
+                reservation=request_analysis_reservation(capacity), response_timeout=45,
+            )
+            return bulk_player_response({"positions": matched})
+        analysis = await run_cpu_analysis(
+            process_images, [data], tournament_id, player_id,
+            pre_cropped_flags=[pre_cropped], write_crops=False, expected_round=round_number, inline_previews=True,
+            reservation=request_analysis_reservation(capacity), response_timeout=45,
+        )
+    except DeckRoundMismatch:
+        raise HTTPException(422, "元画像の選択中ROUNDが割当先と一致しません。") from None
+    except TimeoutError:
+        raise HTTPException(504, "画像解析が時間内に完了しませんでした。") from None
+    except AnalysisBusyError:
+        raise HTTPException(429, "画像解析が混み合っています。少し待って再試行してください。",
+                            headers={"Retry-After": "5"}) from None
+    except ValueError:
+        raise HTTPException(422, "編成画像からキャラクター領域を検出できません。") from None
+    except Exception:
+        raise HTTPException(500, "編成画像の解析に失敗しました。") from None
+    characters = analysis["suggested_teams"][0]
+    return bulk_player_response({
+        "tournament_id": tournament_id, "group": group, "player_id": player_id, "phase": phase,
+        "round_number": round_number, "detected_round": analysis["detected_round"],
+        "teams": [{"team_number": round_number, "characters": [
+            {
+                "character_id": character.get("predicted_character_id"),
+                "collection_level": None if character.get("predicted_character_id") == EMPTY_SLOT_CHARACTER_ID
+                    else character.get("collection_level") or "unknown",
+                "collection_confidence": character.get("collection_confidence"),
+                "confidence": character.get("confidence"),
+                "preview_image_data_url": character.get("preview_image_data_url"),
+                "unresolved": character.get("predicted_character_id") is None,
+                "round_number": round_number, "position": position,
+            }
+            for position, character in enumerate(characters, 1)
+        ]}],
+    })
+
+
+@app.post("/api/tournaments/{tournament_id}/bulk-decks/{group}/players/{player_id}/rounds/{round_number}/slots/{position}/crop")
+async def preview_bulk_deck_crop(
+    tournament_id: int, group: int, player_id: int, round_number: int, position: int, request: Request,
+    pre_cropped: bool = False, db: Session = Depends(get_db),
+    phase: bulk_decks.BulkPhase = "initial",
+    revision: str | None = Query(default=None, pattern=r"^[a-f0-9]{64}$"),
+    actor: models.AppUser = Depends(auth_module.get_current_user),
+    capacity: AnalysisReservation = Depends(require_analysis_capacity),
+):
+    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, phase=phase, revision=revision)
+    if not 1 <= position <= 5:
+        raise HTTPException(422, "配置番号を確認してください。")
+    identity = [actor.id, tournament_id, group, player_id, round_number, position]
+    if phase != "initial":
+        identity.extend((phase, revision))
+    data = await read_single_deck(request)
+    try:
+        result = await run_cpu_analysis(
+            bulk_deck_templates.preview_crop, data, pre_cropped, round_number, position, identity, auth_module.SECRET_KEY,
+            reservation=request_analysis_reservation(capacity), response_timeout=45,
+        )
+    except TimeoutError:
+        raise HTTPException(504, "切り出しが時間内に完了しませんでした。") from None
+    except ValueError:
+        raise HTTPException(422, "元画像のROUNDまたは配置の切り出しを確認してください。") from None
+    return bulk_player_response(result)
+
+
+def persist_bulk_deck_template(identity, choice, db, actor):
+    from services.template_matcher import get_templates, predict_character_match
+    _, tournament_id, group, player_id, round_number, position, *phase_scope = identity
+    phase, revision = phase_scope or ("initial", None)
+    tournament, player = require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor,
+                                                 lock=True, phase=phase, revision=revision)
+    face = bulk_deck_templates.verify_crop(choice, identity, auth_module.SECRET_KEY)
+    installs = []
+    with template_operation_lock(Path(UPLOAD_DIR)):
+        character = db.get(models.Character, choice.character_id)
+        if not character or character.id == EMPTY_SLOT_CHARACTER_ID:
+            raise HTTPException(422, "登録済みのキャラクターを選択してください。")
+        match = predict_character_match(face, get_templates(), threshold=0.65)
+        if actor.role != "admin" and match.character_id == character.id:
+            raise HTTPException(403, "認識済みのキャラクターへの追加は管理者が行えます。")
+        try:
+            install = install_champion_character_template(character.id, face, db, actor, preserve_representative=True)
+            if install:
+                installs.append(install)
+                size = install.staged.stat().st_size
+                add_template_correction_review(
+                    db, payload={"id": character.id, "original_predicted_id": match.character_id,
+                        "round_number": round_number, "position": position, "match_method": match.method,
+                        "matched_template_filename": match.matched_template_filename, "similarity": match.similarity,
+                        "analysis_token": choice.receipt.split(".")[1][:12]},
+                    corrected_template_filename=install.destination.name, tournament=tournament, player=player, actor=actor,
+                    verified_crop=True,
+                )
+            commit_registration_templates(db, installs)
+        except Exception:
+            rollback_registration_templates(db, installs)
+            raise
+        if install:
+            _invalidate_template_matcher_cache()
+            return {"added": True, "filename": install.destination.name, "size_bytes": size}
+        return {"added": False, "filename": None, "size_bytes": 0}
+
+
+@app.post("/api/tournaments/{tournament_id}/bulk-decks/{group}/players/{player_id}/rounds/{round_number}/slots/{position}/template")
+async def add_bulk_deck_template(
+    tournament_id: int, group: int, player_id: int, round_number: int, position: int, request: Request,
+    phase: bulk_decks.BulkPhase = "initial",
+    revision: str | None = Query(default=None, pattern=r"^[a-f0-9]{64}$"),
+    db: Session = Depends(get_db), actor: models.AppUser = Depends(auth_module.get_current_user),
+    capacity: AnalysisReservation = Depends(require_analysis_capacity),
+):
+    from pydantic import ValidationError
+    require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor, phase=phase, revision=revision)
+    if not 1 <= position <= 5:
+        raise HTTPException(422, "配置番号を確認してください。")
+    raw = await bulk_players.bounded_body(request, 132 * 1024)
+    try:
+        choice = bulk_deck_templates.TemplateChoice.model_validate_json(raw)
+    except ValidationError:
+        raise HTTPException(422, "切り出し画像とテンプレートの登録先を確認してください。") from None
+    identity = [actor.id, tournament_id, group, player_id, round_number, position]
+    if phase != "initial":
+        identity.extend((phase, revision))
+    try:
+        result = await run_cpu_analysis(
+            persist_bulk_deck_template, identity,
+            choice, db, actor, reservation=request_analysis_reservation(capacity),
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(500, "テンプレートを保存できませんでした。編成の補正はそのまま再開できます。") from None
+    return bulk_player_response(result)
+
+
+@app.put("/api/tournaments/{tournament_id}/bulk-players/{group}")
+async def put_bulk_players(
+    tournament_id: int, group: int, request: Request, db: Session = Depends(get_db),
+    actor: models.AppUser = Depends(auth_module.get_current_user),
+):
+    bulk_player_tournament(tournament_id, group, db, actor)
+    rows = bulk_players.parse_reviewed_roster(await bulk_players.bounded_body(request, bulk_players.SAVE_BYTES))
+    icons = {}
+    if any(row.icon is not None for row in rows.values()):
+        try:
+            icons = await run_cpu_analysis(bulk_players.encode_icons, rows)
+        except AnalysisBusyError:
+            raise HTTPException(429, "画像処理が混み合っています。数秒後にお試しください。",
+                                headers={"Retry-After": "5"}) from None
+    try:
+        result = await run_in_threadpool(persist_bulk_players, tournament_id, group, rows, icons, db, actor)
+    except IntegrityError:
+        raise HTTPException(409, "枠の登録が競合しました。最新の状態を確認してください。") from None
+    except HTTPException:
+        raise
+    except OSError:
+        raise HTTPException(503, "画像を保存できませんでした。時間をおいて再試行してください。") from None
+    except Exception:
+        # Driver exceptions can include bound parameters with private names.
+        raise HTTPException(503, "指揮官を保存できませんでした。時間をおいて再試行してください。") from None
+    return bulk_player_response(result)

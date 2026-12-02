@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // Node 24 executes this TypeScript test directly via --experimental-strip-types.
-// @ts-expect-error The explicit extension is required by that runtime mode.
 import { groupSynergyCharacterOptions, mapAndSortSelectableSynergyCharacters, mapAndSortSynergyCharacters, reconcileSynergySelection, shouldResetSynergySelection, teamMatchesSynergyConditions, transitionSynergySelection } from "../src/lib/synergyCharacters.ts";
 
 test("sorts by count, then Japanese name, then character id and keeps zero-count characters last", () => {

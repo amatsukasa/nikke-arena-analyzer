@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // Node executes this TypeScript test directly via --experimental-strip-types.
-// @ts-expect-error The explicit extension is required by that runtime mode.
 import { groupOpponentMatchups, matchupSideResults, teamMatchupPerspective } from "../src/lib/teamMatchupPerspective.ts";
 
 test("maps attacker and defender wins for all four analysis perspectives", () => {

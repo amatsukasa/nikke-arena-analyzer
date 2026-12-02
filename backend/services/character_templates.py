@@ -1,18 +1,17 @@
 from pathlib import Path
 
-from services.template_management import list_template_paths, parse_template_name, representative_template
+from services.template_management import list_template_paths, parse_template_name, representative_priority, representative_template
 
 
 def get_character_template_inventory(upload_dir: str | Path) -> dict[int, Path]:
-    """Return the latest active generation per Character without changing metadata."""
+    """Return the active representative per Character without changing metadata."""
     template_dir = Path(upload_dir) / "templates"
     inventory: dict[int, Path] = {}
-    generations: dict[int, int] = {}
     for path in list_template_paths(template_dir):
         parsed = parse_template_name(path.name)
-        if parsed.generation > generations.get(parsed.character_id, -1):
+        current = inventory.get(parsed.character_id)
+        if current is None or representative_priority(path) > representative_priority(current):
             inventory[parsed.character_id] = path
-            generations[parsed.character_id] = parsed.generation
     return inventory
 
 
