@@ -1,5 +1,11 @@
 export type RegistrationScope = "full_64" | "champion_8";
 
+export interface ChampionshipTitle {
+  id: number;
+  name: string;
+  date: string | null;
+}
+
 export interface TournamentSummary {
   id: number;
   name: string;
@@ -81,6 +87,23 @@ export function isValidDateInput(value: string): boolean {
   const [year, month, day] = value.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export function defaultChampionshipId(titles: readonly Pick<ChampionshipTitle, "id" | "date">[], now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("ja-JP", {
+    timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(now);
+  const { year, month, day } = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  const today = `${year}-${month}-${day}`;
+  let latestDate = "";
+  let selectedId = "";
+  for (const { id, date } of titles) {
+    if (date && date > latestDate && date <= today && isValidDateInput(date)) {
+      latestDate = date;
+      selectedId = String(id);
+    }
+  }
+  return selectedId;
 }
 
 export function apiErrorMessage(payload: unknown, fallback: string): string {
