@@ -17,6 +17,7 @@ export interface TournamentSummary {
   game_start_date: string | null;
   display_order: number | null;
   deck_registration_phases?: boolean;
+  bulk_deck_reregistration_enabled?: boolean;
   is_champion_arena: boolean;
   has_match_data: boolean;
 }

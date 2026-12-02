@@ -42,7 +42,7 @@ function pauseForScopeError(status: number, data: { code?: string; detail?: { co
   const code = data?.code ?? data?.detail?.code;
   if (status === 401 || status === 403
     || (status === 404 && ["tournament_missing", "roster_changed"].includes(code ?? ""))
-    || (status === 409 && ["tournament_published", "registration_changed"].includes(code ?? ""))) {
+    || (status === 409 && ["tournament_published", "registration_changed", "bulk_reregistration_disabled"].includes(code ?? ""))) {
     throw new AnalysisPaused(message);
   }
 }

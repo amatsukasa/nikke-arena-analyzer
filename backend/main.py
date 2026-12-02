@@ -210,7 +210,8 @@ def _finalize_char_position_stats(char):
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-from services.image_processor import process_images, write_lossless_png
+from services.image_processor import process_images
+from services.template_install_recovery import recover_pending_templates, settle_template, stage_template
 from services.bracket_image import (
     analyze_bracket, BracketImageError, BracketImageTooLarge, MAX_IMAGE_BYTES,
 )
@@ -435,6 +436,10 @@ _upload_cleanup_task = None
 def run_stale_upload_cleanup():
     db = SessionLocal()
     try:
+        template_dir = Path(UPLOAD_DIR) / "templates"
+        if template_dir.is_dir():
+            with template_operation_lock(Path(UPLOAD_DIR)):
+                recover_pending_templates(template_dir, db.get_bind())
         referenced_icons = {
             icon_url
             for (icon_url,) in db.query(models.Player.icon_url).filter(
@@ -2021,7 +2026,10 @@ def get_tournament(
     db: Session = Depends(get_db),
     current_user: models.AppUser | None = Depends(auth_module.get_current_user_optional),
 ):
-    return require_tournament_viewer(tournament_id, db, current_user)
+    tournament = require_tournament_viewer(tournament_id, db, current_user)
+    return schemas.Tournament.model_validate(tournament).model_copy(update={
+        "bulk_deck_reregistration_enabled": bulk_decks.reregistration_enabled(),
+    })
 
 @app.put("/api/tournaments/{tournament_id}", response_model=schemas.Tournament)
 def update_tournament(
@@ -2682,7 +2690,7 @@ def load_champion_template_source(
     raise HTTPException(status_code=422, detail="A corrected Character requires its source crop")
 
 
-def install_champion_character_template(character_id: int, source_image, db: Session, *, preserve_representative=False):
+def install_champion_character_template(character_id: int, source_image, db: Session, actor, *, preserve_representative=False):
     """Install one corrected crop using the shared naming/dedup rules."""
     import cv2 as _cv2
 
@@ -2717,19 +2725,20 @@ def install_champion_character_template(character_id: int, source_image, db: Ses
                 continue
         current = representative_template(template_dir, character_id) if preserve_representative else None
         destination = template_dir / next_template_name(template_dir, character_id, alternate=current is not None)
-        if preserve_representative:
-            bulk_deck_templates.write_accepted_template(destination, source_image)
-        elif not write_lossless_png(str(destination), source_image):
-            destination.unlink(missing_ok=True)
-            raise OSError(f"Failed to save template: {destination}")
-        try:
-            character = db.get(models.Character, character_id)
-            character.is_template_available = True
-            character.template_filename = (current or destination).name
-        except Exception:
-            remove_registration_assets([destination], "template staging rollback")
-            raise
-        return destination
+        character = db.get(models.Character, character_id)
+        if character is None:
+            raise HTTPException(422, "登録済みのキャラクターを選択してください。")
+        ok, encoded = _cv2.imencode(".png", source_image, [_cv2.IMWRITE_PNG_COMPRESSION, 9])
+        if not ok:
+            raise OSError("Could not encode the template")
+        png = encoded.tobytes()
+        audit = _template_audit(db, actor.id, "bulk_add" if preserve_representative else "registration_add",
+                                target_character_id=character_id, target_filename=destination.name,
+                                digest=hashlib.sha256(png).hexdigest())
+        install = stage_template(db, destination, png, audit)
+        character.is_template_available = True
+        character.template_filename = (current or destination).name
+        return install
 
 
 def add_template_correction_review(
@@ -3253,10 +3262,10 @@ def prepare_registration_assets(normalized, tournament_id, player_id, *, seed_nu
 
 def install_registration_templates(template_sources, tournament, player, actor, db, created_paths):
     for character_payload, source_image in template_sources:
-        created_path = install_champion_character_template(character_payload.id, source_image, db)
-        if created_path is not None:
-            created_paths.append(created_path)
-        corrected_path = representative_template(Path(UPLOAD_DIR) / "templates", character_payload.id)
+        install = install_champion_character_template(character_payload.id, source_image, db, actor)
+        if install is not None:
+            created_paths.append(install)
+        corrected_path = install.destination if install else representative_template(Path(UPLOAD_DIR) / "templates", character_payload.id)
         add_template_correction_review(db, payload=character_payload,
             corrected_template_filename=corrected_path.name if corrected_path else None,
             tournament=tournament, player=player, actor=actor)
@@ -3276,6 +3285,18 @@ def finish_registration_assets(created_paths, crop_paths):
     remove_registration_assets(crop_paths, "committed crop cleanup")
 
 
+def commit_registration_templates(db, installs):
+    db.commit()
+    for install in installs:
+        settle_template(install, committed=True)
+
+
+def rollback_registration_templates(db, installs):
+    db.rollback()
+    if installs:
+        recover_pending_templates(Path(UPLOAD_DIR) / "templates", db.get_bind(), installs, rolled_back=True)
+
+
 def save_phase_registration_with_assets(tournament, player, phase, payload, db, actor):
     # Resolve eligibility/version conflicts before creating any template files.
     # Registration, template metadata and correction review share one DB commit.
@@ -3292,10 +3313,9 @@ def save_phase_registration_with_assets(tournament, player, phase, payload, db, 
         try:
             arena_phases.save_registration(tournament, player.id, phase, payload, db, commit=False, return_state=False)
             install_registration_templates(sources, tournament, player, actor, db, created_paths)
-            db.commit()
+            commit_registration_templates(db, created_paths)
         except Exception:
-            db.rollback()
-            remove_registration_assets(created_paths, "rollback")
+            rollback_registration_templates(db, created_paths)
             raise
     finish_registration_assets(created_paths, crop_paths)
     return arena_phases.state(tournament, db)
@@ -3329,7 +3349,7 @@ def save_champion_teams(
     deck_set = None if phase_initial else existing_sets[0] if existing_sets else models.DeckSet(player_id=player.id)
     if not phase_initial and not existing_sets:
         db.add(deck_set)
-    created_template_paths: list[Path] = []
+    created_template_paths = []
     committed = False
     response_data = None
     template_lock = contextlib.ExitStack()
@@ -3353,25 +3373,15 @@ def save_champion_teams(
                 bulk_decks.add_legacy_team(db, deck_set, team_number, ids, collections)
         install_registration_templates(template_sources, tournament, player, current_user, db, created_template_paths)
         db.flush()
-        db.commit()
+        commit_registration_templates(db, created_template_paths)
         committed = True
         response_data = champion_teams_response(player, arena_phases.initial_deck_sets(db,[player.id])[0] if phase_initial else deck_set)
     except IntegrityError as exc:
-        db.rollback()
-        for path in created_template_paths:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError as cleanup_error:
-                print(f"[champion-template] rollback cleanup failed file={path.name}: {cleanup_error}")
+        rollback_registration_templates(db, created_template_paths)
         raise HTTPException(status_code=409, detail="Deck data conflicts with existing data") from exc
     except Exception:
         if not committed:
-            db.rollback()
-        for path in ([] if committed else created_template_paths):
-            try:
-                path.unlink(missing_ok=True)
-            except OSError as cleanup_error:
-                print(f"[champion-template] rollback cleanup failed file={path.name}: {cleanup_error}")
+            rollback_registration_templates(db, created_template_paths)
         raise
     finally:
         template_lock.close()
@@ -4044,7 +4054,7 @@ def save_teams(
         for character in team.get("characters", [])
         for url_field in ("image_url", "template_source_url")
     ]
-    created_template_paths: list[Path] = []
+    created_template_paths = []
     template_lock = contextlib.ExitStack()
     try:
         teams = data.get("teams", [])
@@ -4150,20 +4160,19 @@ def save_teams(
                     raise HTTPException(422, "補正元の切り出し画像を指定してください。")
                 source = schemas.ChampionTeamCharacterInput(id=int(c_id), template_source_url=image_url)
                 template_source, _ = load_champion_template_source(source, tournament_id, player_id, seed_number=seed_number)
-                created_path = install_champion_character_template(int(c_id), template_source, db)
-                if created_path is not None:
-                    created_template_paths.append(created_path)
-                representative = representative_template(template_dir, int(c_id))
+                install = install_champion_character_template(int(c_id), template_source, db, current_user)
+                if install is not None:
+                    created_template_paths.append(install)
+                representative = install.destination if install else representative_template(template_dir, int(c_id))
                 add_template_correction_review(
                     db, payload=char_info, corrected_template_filename=representative.name if representative else None,
                     tournament=tournament, player=player, actor=current_user,
                 )
 
 
-        db.commit()
+        commit_registration_templates(db, created_template_paths)
     except Exception as exc:
-        db.rollback()
-        remove_registration_assets(created_template_paths, "rollback")
+        rollback_registration_templates(db, created_template_paths)
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(500, "編成の保存を確認できませんでした。再試行できます。") from None
@@ -7032,6 +7041,7 @@ def get_bulk_deck_targets(tournament_id: int, group: int, db: Session = Depends(
     if phase != "initial":
         tournament = require_tournament_manager(tournament_id, db, actor)
         require_unpublished_champion_edit(tournament)
+        bulk_decks.require_phase_enabled(phase)
         batch = bulk_decks.phase_batch(tournament, group, phase, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR)
         return bulk_player_response(bulk_decks.phase_targets_payload(tournament, phase, batch))
     tournament = bulk_player_tournament(tournament_id, group, db, actor)
@@ -7043,6 +7053,7 @@ def persist_bulk_decks(tournament_id, group, body, db, actor):
     if actor.role != "admin" and tournament.created_by != actor.id:
         raise HTTPException(403, "大会の編集権限がありません。")
     require_unpublished_champion_edit(tournament)
+    bulk_decks.require_phase_enabled(body.phase)
     try:
         result = bulk_decks.persist(tournament, group, body, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR)
         db.commit()
@@ -7067,6 +7078,7 @@ async def put_bulk_decks(tournament_id: int, group: int, request: Request, db: S
     else:
         tournament = require_tournament_manager(tournament_id, db, actor)
         require_unpublished_champion_edit(tournament)
+        bulk_decks.require_phase_enabled(phase)
     raw = await bulk_players.bounded_body(request, 128 * 1024)
     try:
         body = bulk_decks.BulkDeckSave.model_validate_json(raw)
@@ -7097,6 +7109,7 @@ def require_bulk_deck_player(tournament_id, group, player_id, round_number, db, 
         raise HTTPException(403, "大会の編集権限がありません。")
     require_unpublished_champion_edit(tournament)
     if phase != "initial":
+        bulk_decks.require_phase_enabled(phase)
         batch = bulk_decks.phase_batch(tournament, group, phase, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR)
         if batch.blocked_reason:
             raise bulk_decks.change_error(batch.blocked_reason)
@@ -7212,7 +7225,7 @@ def persist_bulk_deck_template(identity, choice, db, actor):
     tournament, player = require_bulk_deck_player(tournament_id, group, player_id, round_number, db, actor,
                                                  lock=True, phase=phase, revision=revision)
     face = bulk_deck_templates.verify_crop(choice, identity, auth_module.SECRET_KEY)
-    path = None
+    installs = []
     with template_operation_lock(Path(UPLOAD_DIR)):
         character = db.get(models.Character, choice.character_id)
         if not character or character.id == EMPTY_SLOT_CHARACTER_ID:
@@ -7220,45 +7233,27 @@ def persist_bulk_deck_template(identity, choice, db, actor):
         match = predict_character_match(face, get_templates(), threshold=0.65)
         if actor.role != "admin" and match.character_id == character.id:
             raise HTTPException(403, "認識済みのキャラクターへの追加は管理者が行えます。")
-        audit_id = None
         try:
-            path = install_champion_character_template(character.id, face, db, preserve_representative=True)
-            size = path.stat().st_size if path else 0
-            if path:
-                audit = _template_audit(db, actor.id, "bulk_add", target_character_id=character.id,
-                                        target_filename=path.name, digest=template_sha256(path))
+            install = install_champion_character_template(character.id, face, db, actor, preserve_representative=True)
+            if install:
+                installs.append(install)
+                size = install.staged.stat().st_size
                 add_template_correction_review(
                     db, payload={"id": character.id, "original_predicted_id": match.character_id,
                         "round_number": round_number, "position": position, "match_method": match.method,
                         "matched_template_filename": match.matched_template_filename, "similarity": match.similarity,
                         "analysis_token": choice.receipt.split(".")[1][:12]},
-                    corrected_template_filename=path.name, tournament=tournament, player=player, actor=actor,
+                    corrected_template_filename=install.destination.name, tournament=tournament, player=player, actor=actor,
                     verified_crop=True,
                 )
-                db.flush()
-                audit_id = audit.id
-            db.commit()
+            commit_registration_templates(db, installs)
         except Exception:
-            db.rollback()
-            if path and bulk_template_rollback_confirmed(db, audit_id):
-                remove_registration_assets([path], "template rollback")
+            rollback_registration_templates(db, installs)
             raise
-        if path:
+        if install:
             _invalidate_template_matcher_cache()
-        return {"added": bool(path), "filename": path.name if path else None, "size_bytes": size}
-
-
-def bulk_template_rollback_confirmed(db, audit_id):
-    if audit_id is None:
-        return True
-    try:
-        with db.get_bind().connect() as connection:
-            return connection.scalar(select(models.CharacterTemplateAudit.id).where(
-                models.CharacterTemplateAudit.id == audit_id)) is None
-    except Exception:
-        # Do not remove an asset that may already be referenced by a committed audit.
-        print("[template-management] bulk template commit could not be checked")
-        return False
+            return {"added": True, "filename": install.destination.name, "size_bytes": size}
+        return {"added": False, "filename": None, "size_bytes": 0}
 
 
 @app.post("/api/tournaments/{tournament_id}/bulk-decks/{group}/players/{player_id}/rounds/{round_number}/slots/{position}/template")

@@ -12,6 +12,9 @@ from typing import Iterator
 
 
 TEMPLATE_NAME = re.compile(r"^char_(?P<char_id>\d+)(?:_(?P<generation>\d{3,})(?P<alternate>_alt)?)?\.png$")
+PENDING_TEMPLATE_NAME = re.compile(
+    r"^\.(?P<filename>char_\d+(?:_\d{3,}(?:_alt)?)?\.png)\.install-(?P<txid>\d+)-(?P<audit>\d+)\.pending$"
+)
 _PROCESS_LOCK = threading.RLock()
 _LOCKED_ROOTS: set[Path] = set()
 
@@ -85,11 +88,12 @@ def representative_template(root: Path, character_id: int) -> Path | None:
 
 
 def next_template_name(root: Path, character_id: int, *, alternate=False) -> str:
-    generations = [
-        parse_template_name(path.name).generation
-        for path in list_template_paths(root)
-        if parse_template_name(path.name).character_id == character_id
-    ]
+    names = [path.name for path in list_template_paths(root)]
+    if root.is_dir():
+        names.extend(match["filename"] for path in root.iterdir()
+                     if (match := PENDING_TEMPLATE_NAME.fullmatch(path.name)))
+    generations = [parsed.generation for name in names
+                   if (parsed := parse_template_name(name)).character_id == character_id]
     suffix = "_alt" if alternate else ""
     return f"char_{character_id}_{max(generations, default=0) + 1:03d}{suffix}.png"
 
@@ -177,7 +181,7 @@ def restore_from_quarantine(upload_root: Path, character_id: int, filename: str)
         raise FileNotFoundError(filename)
     active_root.mkdir(parents=True, exist_ok=True)
     destination = safe_template_path(active_root, filename, character_id)
-    if destination.exists():
+    if destination.exists() or any(active_root.glob(f".{filename}.install-*.pending")):
         destination = safe_template_path(active_root, next_template_name(
             active_root, character_id, alternate=parse_template_name(filename).alternate), character_id)
     os.replace(source, destination)

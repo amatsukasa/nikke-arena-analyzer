@@ -176,7 +176,7 @@ class BulkDeckTest(unittest.TestCase):
         with patch("services.template_matcher.predict_character_match", return_value=SimpleNamespace(character_id=1)):
             self.assertEqual(self.client.post(source + "/template", json=choice).status_code, 403)
         self.actor = SimpleNamespace(id=1, role="admin")
-        with patch.object(bulk_deck_templates, "write_accepted_template", side_effect=OSError):
+        with patch.object(main, "stage_template", side_effect=OSError):
             self.assertEqual(self.client.post(source + "/template", json=choice).status_code, 500)
         self.assertEqual(list(directory.iterdir()), [old])
         installed = self.client.post(source + "/template", json=choice).json()

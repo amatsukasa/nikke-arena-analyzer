@@ -4,6 +4,7 @@ from hashlib import sha256
 from dataclasses import dataclass
 import hmac
 import json
+import os
 from typing import Literal
 
 from fastapi import HTTPException
@@ -16,6 +17,17 @@ from services import arena_phases, bulk_players
 from services.collection_classifier import COLLECTION_VALUES
 
 BulkPhase = Literal["initial", "best8", "final"]
+
+
+def reregistration_enabled():
+    return os.environ.get("BULK_DECK_REREGISTRATION_ENABLED") == "1"
+
+
+def require_phase_enabled(phase):
+    if phase != "initial" and not reregistration_enabled():
+        raise HTTPException(409, {"code": "bulk_reregistration_disabled",
+                                  "message": "編成の一括再登録は現在停止中です。個別の再登録をご利用ください。"})
+
 
 class CharacterSlot(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")

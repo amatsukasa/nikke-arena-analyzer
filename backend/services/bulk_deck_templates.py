@@ -5,9 +5,6 @@ import binascii
 from hashlib import sha256
 import hmac
 import json
-import os
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 import time
 
 import cv2
@@ -71,20 +68,3 @@ def verify_crop(choice, identity, key):
     if face is None or face.shape[:2] != (160, 160) or is_empty_character_face(face):
         raise HTTPException(422, "切り出し画像のサイズを確認してください。")
     return face
-
-
-def write_accepted_template(destination, face):
-    success, encoded = cv2.imencode(".png", face, [cv2.IMWRITE_PNG_COMPRESSION, 9])
-    if not success:
-        raise OSError("Could not encode template")
-    staged = None
-    try:
-        with NamedTemporaryFile(dir=destination.parent, prefix=".bulk_template_", suffix=".tmp", delete=False) as file:
-            staged = Path(file.name)
-            file.write(encoded.tobytes())
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(staged, destination)
-    finally:
-        if staged:
-            staged.unlink(missing_ok=True)

@@ -25,6 +25,7 @@ services:
       FIRST_ADMIN_PASSWORD: bulk-local-admin
       CORS_ORIGINS: http://localhost:3017
       PYTHONDONTWRITEBYTECODE: "1"
+      BULK_DECK_REREGISTRATION_ENABLED: "${BULK_DECK_REREGISTRATION_ENABLED:-1}"
       PYTHONPATH: /source
     depends_on:
       db:

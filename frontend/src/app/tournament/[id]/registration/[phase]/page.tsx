@@ -28,7 +28,7 @@ export default function PhaseRegistrationPage(){
   const requestedPlayerId=requestedPlayer==null?null:/^[1-9]\d*$/.test(requestedPlayer)?Number(requestedPlayer):NaN;
   const tournamentId=Number(params.id);const phase=String(params.phase);const {characters,refreshCharacters}=useCharacterCatalog<any>();
   const privateNames=usePrivatePlayerNames(tournamentId);
-  const [tournament,setTournament]=useState<{name:string;created_by:number;publication_status:string;deck_registration_phases:boolean}|null>(null);
+  const [tournament,setTournament]=useState<{name:string;created_by:number;publication_status:string;deck_registration_phases:boolean;bulk_deck_reregistration_enabled?:boolean}|null>(null);
   const [data,setData]=useState<PhaseState|null>(null);const [playerId,setPlayerId]=useState<number|null>(null);
   const [teams,setTeams]=useState<RegistrationTeam[]>([]);const [editing,setEditing]=useState(false);const [dirty,setDirty]=useState(false);
   const [busy,setBusy]=useState<""|"analysis"|"teams">("");const [error,setError]=useState("");const [history,setHistory]=useState<{id:number;player_id:number;phase:Phase;teams:RegistrationTeam[]}[]>([]);
@@ -68,7 +68,7 @@ export default function PhaseRegistrationPage(){
     {tournament?.publication_status==="published"&&<p role="alert" className="text-amber-300">{t("arenaPhases.published")}</p>}
     {error&&<p role="alert" className="rounded-xl bg-red-950/50 p-3 text-red-300">{error}</p>}
     {!data||isLoading?(error?null:<p>{t("arenaPhases.loading")}</p>):<section className="rounded-3xl bg-slate-900/80 p-6 shadow-2xl ring-1 ring-white/10">
-      {writable && tournament?.deck_registration_phases && (phase === "best8" || phase === "final") &&
+      {writable && tournament?.deck_registration_phases && tournament.bulk_deck_reregistration_enabled === true && (phase === "best8" || phase === "final") &&
         <div className="mb-4"><BulkDeckRegistrationLink tournamentId={tournamentId} group={1} phase={phase}
           onClick={event => { if (!discard()) event.preventDefault(); }} /></div>}
       <h2 className="mb-4 text-2xl font-black text-slate-200">{t("arenaPhases.registrations")}: {t(`arenaPhases.${registrationStage(phase,data?.format) ?? "unknown"}`)}</h2><p className="mb-5 text-sm text-slate-400">{t("arenaPhases.emptyNotice")}</p>

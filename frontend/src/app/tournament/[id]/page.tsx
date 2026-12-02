@@ -82,15 +82,17 @@ export default function TournamentDetailRouter() {
         canEdit={canEdit}
         canBulkEdit={canBulkEdit}
         registrationPhases={Boolean(tournament.deck_registration_phases)}
+        bulkReregistrationEnabled={tournament.bulk_deck_reregistration_enabled === true}
       />
     );
   }
   const canEdit = Boolean(user && (user.role === "admin" || user.id === tournament.created_by || user.email === tournament.creator_email));
-  return <Full64TournamentDetail canEdit={canEdit} canBulkEdit={canBulkEdit} registrationPhases={Boolean(tournament.deck_registration_phases)} published={tournament.publication_status === "published"} />;
+  return <Full64TournamentDetail canEdit={canEdit} canBulkEdit={canBulkEdit} registrationPhases={Boolean(tournament.deck_registration_phases)}
+    bulkReregistrationEnabled={tournament.bulk_deck_reregistration_enabled === true} published={tournament.publication_status === "published"} />;
 }
 
-function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, published }: {
-  canEdit: boolean; canBulkEdit: boolean; registrationPhases: boolean; published: boolean;
+function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulkReregistrationEnabled, published }: {
+  canEdit: boolean; canBulkEdit: boolean; registrationPhases: boolean; bulkReregistrationEnabled: boolean; published: boolean;
 }) {
   const { t } = useI18n();
   const search = useSearchParams();
@@ -531,7 +533,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, publ
           {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={activeTab} />}
         </div>
       )}
-      {canBulkEdit && !published && registrationPhases && tournamentId && activeTab === "champion" && (
+      {canBulkEdit && !published && registrationPhases && bulkReregistrationEnabled && tournamentId && activeTab === "champion" && (
         <div className="flex flex-wrap gap-2">
           {(["best8", "final"] as const).map(phase => <BulkDeckRegistrationLink key={phase} tournamentId={tournamentId} group={1} phase={phase}
             onClick={event => { if ((deckDirty || full64MatchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault(); }} />)}

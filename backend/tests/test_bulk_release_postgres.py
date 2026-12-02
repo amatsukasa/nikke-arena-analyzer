@@ -43,6 +43,7 @@ class BulkReleasePostgresTest(unittest.TestCase):
         self.actor = SimpleNamespace(id=1, role="admin")
         self.enterContext(patch.object(main, "UPLOAD_DIR", str(self.root)))
         self.enterContext(patch.object(main, "PLAYER_ICONS_DIR", self.icons))
+        self.enterContext(patch.dict(os.environ, {"BULK_DECK_REREGISTRATION_ENABLED": "1"}))
         with self.sessions.begin() as db:
             db.add(models.AppUser(id=1, email="bulk-test@example.invalid", hashed_password="unused",
                                   approval_status="active", role="admin"))
@@ -298,6 +299,68 @@ class BulkReleasePostgresTest(unittest.TestCase):
             self.assertEqual(self.main.persist_bulk_players(tid, 1, rows, icons, db, self.actor)["saved"], 8)
             self.assertEqual(len(list(self.icons.rglob("*.webp"))), 2)
 
+    def test_commander_lost_commit_ack_preserves_referenced_icon(self):
+        tid = self.fixture("initial", "champion_8")
+        with self.sessions() as db:
+            tournament = db.get(self.models.Tournament, tid)
+            roster = self.main.bulk_players.target_payload(tournament, 1, db, self.main.auth_module.SECRET_KEY, self.icons)
+            rows = {target["position"]: SimpleNamespace(expected=target["expected"], private_name="Edited")
+                    for target in roster["targets"]}
+            actual_commit = db.commit
+            from services.player_icons import encode_webp
+            import cv2
+            import numpy as np
+            png = cv2.imencode(".png", np.zeros((64, 64, 3), dtype=np.uint8))[1].tobytes()
+            icons = {1: encode_webp(png)}
+
+            def lose_ack():
+                actual_commit()
+                raise OSError("fixture lost commit acknowledgement")
+
+            with patch.object(db, "commit", side_effect=lose_ack), self.assertRaises(OSError):
+                self.main.persist_bulk_players(tid, 1, rows, icons, db, self.actor)
+            player = db.get(self.models.Player, roster["targets"][0]["player"]["id"])
+            self.assertEqual(player.private_name, "Edited")
+            path = self.icons / f"tournament_{tid}" / player.icon_url.rsplit("/", 1)[1]
+            self.assertEqual(path.read_bytes(), icons[1])
+            self.assertEqual(self.main.persist_bulk_players(tid, 1, rows, icons, db, self.actor)["saved"], 8)
+
+    def test_reregistration_switch_blocks_every_bulk_stage_route_only(self):
+        from fastapi.testclient import TestClient
+        tid = self.fixture("final", "champion_8")
+        snapshot = self.snapshot(tid, "final")
+        body = self.request(tid, "final").model_dump()
+        pid = body["players"][0]["player_id"]
+        route = f"/api/tournaments/{tid}/bulk-decks/1"
+        phase_query = "?phase=final"
+        inspection_query = f"{phase_query}&revision={snapshot['revision']}"
+        deck = f"{route}/players/{pid}/rounds/1"
+        headers = {"Authorization": "Bearer " + self.main.auth_module.create_access_token({"sub": "1"})}
+        client = TestClient(self.main.app, headers=headers)
+        self.addCleanup(client.close)
+
+        def dependency():
+            with self.sessions() as db:
+                yield db
+
+        with patch.dict(self.main.app.dependency_overrides, {self.main.get_db: dependency}):
+            with patch.dict(os.environ, {"BULK_DECK_REREGISTRATION_ENABLED": ""}):
+                self.assertIs(client.get(f"/api/tournaments/{tid}").json()["bulk_deck_reregistration_enabled"], False)
+                self.assertEqual(client.get(route).status_code, 200)
+                for response in (client.get(route + phase_query), client.put(route + phase_query, json=body),
+                                 client.post(deck + inspection_query),
+                                 client.post(deck + "/slots/1/crop" + inspection_query),
+                                 client.post(deck + "/slots/1/template" + inspection_query)):
+                    self.assertEqual(response.status_code, 409)
+                    self.assertEqual(response.json()["detail"]["code"], "bulk_reregistration_disabled")
+                state = client.get(f"/api/tournaments/{tid}/arena-phases").json()
+                target = next(row for row in state["registrations"] if row["player_id"] == pid and row["phase"] == "final")
+                individual = client.put(f"/api/tournaments/{tid}/arena-phases/players/{pid}/final",
+                    json={"qualification": target["qualification"], "revision_id": target["revision_id"], "teams": self.teams(1)})
+                self.assertEqual(individual.status_code, 200)
+            self.assertIs(client.get(f"/api/tournaments/{tid}").json()["bulk_deck_reregistration_enabled"], True)
+            self.assertEqual(client.get(route + phase_query).status_code, 200)
+
     def template_request(self, tid):
         import cv2
         import numpy as np
@@ -332,6 +395,112 @@ class BulkReleasePostgresTest(unittest.TestCase):
             self.assertEqual(db.query(self.models.CharacterTemplateAudit).count(), 1)
             self.assertEqual(len(list((self.root / "templates").glob("*.png"))), 1)
             self.assertFalse(self.main.persist_bulk_deck_template(identity, choice, db, self.actor)["added"])
+
+    def test_individual_registration_retains_templates_after_lost_commit_ack(self):
+        import cv2
+        import numpy as np
+        from services import template_matcher
+        for case, offset in (("phase", 0), ("champion", 1), ("legacy", 2)):
+            with self.subTest(case=case), self.sessions() as db:
+                tid = self.fixture("initial", "champion_8" if case == "champion" else "full_64", legacy=case == "legacy")
+                player = db.query(self.models.Player).filter_by(tournament_id=tid).order_by(self.models.Player.id).first()
+                teams = self.teams(offset)
+                char = teams[0]["characters"][0]
+                char["add_to_templates"] = char["was_unrecognized"] = True
+                char["template_source_url"] = "/api/uploads/cropped/crop_fixture.png"
+                parsed = self.main.schemas.ChampionTeamCharacterInput.model_validate(char)
+                face = np.random.default_rng(17 + offset).integers(0, 256, (160, 160, 3), dtype=np.uint8)
+                templates = self.root / "templates"
+                actual_commit = db.commit
+
+                def enter():
+                    if case == "phase":
+                        return self.main.persist_arena_registration(tid, player.id, "initial",
+                            {"qualification": "initial", "revision_id": None, "teams": teams}, db, self.actor)
+                    if case == "champion":
+                        return self.main.save_champion_teams(tid, player.id,
+                            self.main.schemas.ChampionTeamsUpsert(teams=teams), db, self.actor)
+                    return self.main.save_teams(tid, {"seed_number": 1, "teams": teams}, db, self.actor)
+
+                with (
+                    patch.object(template_matcher, "TEMPLATE_DIR", str(templates)),
+                    patch.object(self.main, "prepare_registration_assets", return_value=(set(), [(parsed, face)])),
+                    patch.object(self.main, "load_champion_template_source", return_value=(face, 160 * 160 * 3)),
+                    patch.object(self.main, "validate_owned_champion_crop_url", side_effect=HTTPException(422)),
+                ):
+                    with patch.object(db, "commit", side_effect=OSError("fixture failed commit")), self.assertRaises((OSError, HTTPException)):
+                        enter()
+                    self.assertEqual(list(templates.glob(f"char_{offset + 1}_*.png")), [])
+                    self.assertEqual(list(templates.glob("*.pending")), [])
+
+                    def lose_ack():
+                        actual_commit()
+                        raise OSError("fixture lost commit acknowledgement")
+
+                    with patch.object(db, "commit", side_effect=lose_ack), self.assertRaises((OSError, HTTPException)):
+                        enter()
+                    asset = db.get(self.models.Character, offset + 1).template_filename
+                    self.assertTrue((templates / asset).is_file())
+                    self.assertEqual(list(templates.glob("*.pending")), [])
+                    self.assertIsNotNone(cv2.imread(str(templates / asset)))
+
+    def test_unreachable_commit_check_keeps_template_hidden_until_recovery(self):
+        from services import template_matcher
+        from services.template_install_recovery import recover_pending_templates
+        from services.template_management import template_operation_lock
+        tid = self.fixture("initial")
+        identity, choice = self.template_request(tid)
+        templates = self.root / "templates"
+        with patch.object(template_matcher, "TEMPLATE_DIR", str(templates)), self.sessions() as db:
+            actual_commit = db.commit
+            with patch.object(self.engine, "connect", wraps=self.engine.connect) as fresh_connect:
+                def lose_ack():
+                    actual_commit()
+                    fresh_connect.side_effect = OSError("fixture database unavailable")
+                    raise OSError("fixture lost commit acknowledgement")
+
+                with patch.object(db, "commit", side_effect=lose_ack), self.assertRaises(OSError):
+                    self.main.persist_bulk_deck_template(identity, choice, db, self.actor)
+            self.assertEqual(len(list(templates.glob("*.pending"))), 1)
+            self.assertNotIn(1, template_matcher.get_templates())
+            with template_operation_lock(self.root):
+                recover_pending_templates(templates, self.engine)
+            self.assertIn(1, template_matcher.get_templates())
+            self.assertEqual(list(templates.glob("*.pending")), [])
+
+    def test_template_receipt_rejects_changed_scope_and_leaves_assets_untouched(self):
+        first = self.fixture("final", "champion_8")
+        second = self.fixture("final", "champion_8")
+        identity, choice = self.template_request(first)
+        other_identity, _ = self.template_request(second)
+        snapshot = self.snapshot(first, "final")
+        stage_identity = [1, first, 1, snapshot["targets"][0]["player"]["id"], 1, 1, "final", snapshot["revision"]]
+        service = self.main.bulk_deck_templates
+        png = base64.b64decode(choice.png)
+        expiry = int(time.time()) - 60
+        expired = choice.model_copy(update={"receipt": f"{expiry}.{service._signature(png, identity, expiry, self.main.auth_module.SECRET_KEY)}"})
+        tampered = choice.model_copy(update={"png": base64.b64encode(png + b"x").decode()})
+        cases = [
+            (identity, expired, self.actor),
+            (identity, tampered, self.actor),
+            (other_identity, choice, self.actor),
+            ([*identity[:4], 2, 1], choice, self.actor),
+            (stage_identity, choice, self.actor),
+            ([2, *identity[1:]], choice, SimpleNamespace(id=2, role="admin")),
+        ]
+        with self.sessions() as db:
+            for scope, payload, actor in cases:
+                with self.subTest(scope=scope), self.assertRaises(HTTPException) as rejected:
+                    self.main.persist_bulk_deck_template(scope, payload, db, actor)
+                self.assertEqual(rejected.exception.status_code, 422)
+                db.rollback()
+            self.main.update_private_player_name(first, {"player_id": stage_identity[3], "private_name": "Revised"}, Response(), db, self.actor)
+            with self.assertRaises(HTTPException) as rejected:
+                self.main.persist_bulk_deck_template(stage_identity, choice, db, self.actor)
+            self.assertEqual(rejected.exception.status_code, 409)
+            self.assertEqual(db.query(self.models.CharacterTemplateAudit).count(), 0)
+            self.assertEqual(db.query(self.models.CharacterTemplateReview).count(), 0)
+            self.assertFalse((self.root / "templates").exists())
 
     def test_concurrent_template_installs_and_quarantine_are_consistent(self):
         from services import template_matcher

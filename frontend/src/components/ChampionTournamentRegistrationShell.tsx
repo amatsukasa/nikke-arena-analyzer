@@ -25,11 +25,11 @@ import BulkPlayerRegistration from "./BulkPlayerRegistration";
 import { usePlayerIconCropSettings } from "../hooks/usePlayerIconCropSettings";
 import { useCharacterCatalog } from "../hooks/useCharacterCatalog";
 
-interface Props { registrationPhases?:boolean; tournamentId:number; publicationStatus:"draft"|"published"; providerGameStartDate:string|null; canEdit:boolean; canBulkEdit:boolean; error?:string }
+interface Props { registrationPhases?:boolean; bulkReregistrationEnabled?:boolean; tournamentId:number; publicationStatus:"draft"|"published"; providerGameStartDate:string|null; canEdit:boolean; canBulkEdit:boolean; error?:string }
 const initialSlots=():ChampionSlotState[]=>Array.from({length:8},(_,i)=>({champion_slot:i+1,player:null,teamStatus:"not_saved",teams:[]}));
 export const championSeedRange=(slot:number)=>({minimum:(slot-1)*8+1,maximum:slot*8});
 
-export default function ChampionTournamentRegistrationShell({tournamentId,publicationStatus,canEdit,canBulkEdit,registrationPhases=false,error=""}:Props){
+export default function ChampionTournamentRegistrationShell({tournamentId,publicationStatus,canEdit,canBulkEdit,registrationPhases=false,bulkReregistrationEnabled=false,error=""}:Props){
   const {apiFetch}=useAuth();
   const privateNames=usePrivatePlayerNames(tournamentId);
   const router=useRouter(); const {t}=useI18n();
@@ -72,7 +72,7 @@ export default function ChampionTournamentRegistrationShell({tournamentId,public
     {canEdit && !published && <div className="flex flex-wrap gap-2">
       <BulkPlayerRegistration tournamentId={tournamentId} group={1} />
       {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} champion />}
-      {canBulkEdit && registrationPhases && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} phase="final"
+      {canBulkEdit && registrationPhases && bulkReregistrationEnabled && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} phase="final"
         onClick={event => { if ((dirty || matchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault(); }} />}
     </div>}
     {pageError&&<div role="alert" className="rounded-xl bg-red-950/40 p-3 text-red-300">{pageError}</div>}
