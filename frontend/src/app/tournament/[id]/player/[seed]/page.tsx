@@ -84,7 +84,7 @@ export default function PlayerStatsPage() {
         <button
           type="button"
           onClick={handleBack}
-          className="mt-8 px-6 py-2 bg-blue-600 hover:bg-blue-500 rounded-full font-bold text-on-action transition-colors cursor-pointer"
+          className="mt-8 px-6 py-2 bg-blue-600 hover:bg-action rounded-full font-bold text-on-action transition-colors cursor-pointer"
         >
           {t('common.back')}
         </button>
@@ -101,7 +101,7 @@ export default function PlayerStatsPage() {
         <button
           type="button"
           onClick={handleBack}
-          className="mt-8 px-6 py-2 bg-blue-600 hover:bg-blue-500 rounded-full font-bold text-on-action transition-colors cursor-pointer"
+          className="mt-8 px-6 py-2 bg-blue-600 hover:bg-action rounded-full font-bold text-on-action transition-colors cursor-pointer"
         >
           {t('common.back')}
         </button>

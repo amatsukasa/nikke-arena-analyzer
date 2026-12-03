@@ -385,7 +385,7 @@ function DashboardContent() {
             {t('empty.noTournaments')}<br />
             {t('empty.registerHint')}
           </p>
-          <a href="/tournaments/manage" className="px-6 py-3 bg-blue-600 hover:bg-blue-500 text-on-action rounded-xl font-bold transition-all shadow-xl shadow-blue-500/20">
+          <a href="/tournaments/manage" className="px-6 py-3 bg-blue-600 hover:bg-action text-on-action rounded-xl font-bold transition-all shadow-xl shadow-blue-500/20">
             <span>{t('empty.registerAction')}</span>
           </a>
         </main>

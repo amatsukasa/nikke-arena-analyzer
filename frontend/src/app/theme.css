@@ -88,6 +88,8 @@
   --color-scrim: #000;
   --color-chart-attack: var(--chart-attack);
   --color-chart-defense: var(--chart-defense);
+  --color-rank-gold: var(--ui-rank-gold);
+  --color-gain: var(--ui-gain);
 }
 
 @layer base {
@@ -181,6 +183,10 @@
     --ui-ranking-raised: var(--color-pink-900);
 
     --ui-disabled-opacity: 0.5;
+    --ui-rank-gold: var(--color-yellow-500);
+    --ui-gain: var(--color-green-400);
+    --ui-bracket-path: #3b82f6;
+    --ui-bracket-final: #fbbf24;
 
     /* Chart series and their matching legend marks. */
     --chart-attack: var(--color-blue-400);
@@ -290,5 +296,9 @@
     --chart-weapon-smg: #836000;
     --chart-weapon-sr: #bd1a61;
     --chart-weapon-unknown: #59687e;
+    --ui-rank-gold: #713f12;
+    --ui-gain: #166534;
+    --ui-bracket-path: #142b75;
+    --ui-bracket-final: #4a2606;
   }
 }

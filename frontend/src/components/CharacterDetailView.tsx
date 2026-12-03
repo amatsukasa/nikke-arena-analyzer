@@ -215,8 +215,8 @@ export default function CharacterDetailView({
             <p className="text-3xl font-black text-success">{winRate==null?t("stats.noMatchRecords"):<>{winRate}<span className="text-lg">%</span></>}</p>
           </div>
           <div className="bg-green-500/10 p-5 rounded-2xl ring-1 ring-green-500/20 flex flex-col items-center justify-center">
-            <p className="text-green-400 text-xs font-bold mb-1">{t('match.win')}</p>
-            <p className="text-3xl font-black text-green-400">{charWins}</p>
+            <p className="text-gain text-xs font-bold mb-1">{t('match.win')}</p>
+            <p className="text-3xl font-black text-gain">{charWins}</p>
           </div>
           <div className="bg-surface-hover/30 p-5 rounded-2xl ring-1 ring-tint/10 flex flex-col items-center justify-center">
             <p className="text-subtle text-xs font-bold mb-1">{t('match.loss')}</p>

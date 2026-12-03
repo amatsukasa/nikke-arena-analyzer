@@ -70,7 +70,7 @@ export default function CharacterUsageByResultRanking({
             >
               <div className="row-span-2 flex items-center justify-center md:row-span-1 md:p-4">
                 <span className={`inline-flex h-8 w-8 items-center justify-center rounded-full font-black ${
-                  group.rank === 1 ? "bg-yellow-500/20 text-yellow-500 ring-1 ring-yellow-500/50" :
+                  group.rank === 1 ? "bg-yellow-500/20 text-rank-gold ring-1 ring-yellow-500/50" :
                   group.rank === 2 ? "bg-muted/20 text-muted ring-1 ring-muted/50" :
                   group.rank === 3 ? "bg-amber-600/20 text-warning ring-1 ring-amber-600/50" :
                   "text-quiet"

@@ -74,7 +74,7 @@ function CrossTournamentCharacterDetailContent() {
           <button
             type="button"
             onClick={() => router.push(href("/"))}
-            className="inline-flex items-center space-x-2 px-6 py-3 bg-blue-600 hover:bg-blue-500 text-on-action font-bold rounded-xl transition-colors shadow-lg cursor-pointer"
+            className="inline-flex items-center space-x-2 px-6 py-3 bg-blue-600 hover:bg-action text-on-action font-bold rounded-xl transition-colors shadow-lg cursor-pointer"
           >
             <ChevronLeft size={18} />
             <span>{t('character.backHome')}</span>

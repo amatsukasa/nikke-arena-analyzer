@@ -416,7 +416,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
     );
   };
 
-  const OrthogonalLine = ({ x1, y1, x2, y2, color = "#3b82f6" }: { x1: number, y1: number, x2: number, y2: number, color?: string }) => {
+  const OrthogonalLine = ({ x1, y1, x2, y2, color = "var(--ui-bracket-path)" }: { x1: number, y1: number, x2: number, y2: number, color?: string }) => {
     const midX = x1 + (x2 - x1) * 0.5;
     const d = `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
 
@@ -473,8 +473,8 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
         <OrthogonalLine x1={MX} y1={YM2} x2={CX} y2={YS2} />
         <OrthogonalLine x1={RMX} y1={YM2} x2={CX} y2={YS2} />
 
-        <OrthogonalLine x1={CX} y1={YS1} x2={CX} y2={YF} color="#fbbf24" />
-        <OrthogonalLine x1={CX} y1={YS2} x2={CX} y2={YF} color="#fbbf24" />
+        <OrthogonalLine x1={CX} y1={YS1} x2={CX} y2={YF} color="var(--ui-bracket-final)" />
+        <OrthogonalLine x1={CX} y1={YS2} x2={CX} y2={YF} color="var(--ui-bracket-final)" />
 
         <div className="absolute -translate-x-1/2 -translate-y-1/2 z-20" style={{ left: `${LX}%`, top: `${Y1}%` }}><PlayerCard player={p1} align="left" scale={0.75} /></div>
         <div className="absolute -translate-x-1/2 -translate-y-1/2 z-20" style={{ left: `${LX}%`, top: `${Y2}%` }}><PlayerCard player={p2} align="left" scale={0.75} /></div>
@@ -555,7 +555,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
           ))}
           <button
             onClick={() => setActiveTab("champion")}
-            className={`px-4 md:px-6 py-4 font-black text-xs md:text-sm whitespace-nowrap transition-colors border-b-2 flex items-center space-x-2 ${activeTab === "champion" ? 'border-amber-500 text-warning bg-amber-500/10' : 'border-transparent text-amber-600/70 hover:text-warning hover:bg-tint/5'}`}
+            className={`px-4 md:px-6 py-4 font-black text-xs md:text-sm whitespace-nowrap transition-colors border-b-2 flex items-center space-x-2 ${activeTab === "champion" ? 'border-amber-500 text-warning bg-amber-500/10' : 'border-transparent text-warning hover:text-warning hover:bg-tint/5'}`}
           >
             <Trophy size={16} />
             <span>チャンピオン対抗戦</span>
