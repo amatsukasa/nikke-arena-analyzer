@@ -88,7 +88,7 @@ export default function CompositionDetails({
 
   return <div className="space-y-6">
     <div className="flex flex-wrap gap-3 rounded-xl bg-purple-500/10 p-4 ring-1 ring-purple-500/20">
-      <select aria-label={t("stats.selectTeam")} className="min-w-0 flex-1 rounded-lg border border-slate-600 bg-slate-900 p-2 text-slate-100"
+      <select aria-label={t("stats.selectTeam")} className="min-w-0 flex-1 rounded-lg border border-control-line bg-surface p-2 text-field-ink"
         value={selectedKey} onChange={event => onTeamChange(event.target.value)}>
         {!choices.some(row => row.canonical_id === selectedKey) && <option value={selectedKey}>
           {selectedKey ? label(selectedKey.split(",").map(Number)) : t("stats.selectTeam")}
@@ -102,35 +102,35 @@ export default function CompositionDetails({
       {t("error.matchHistory")}
       <button type="button" className="ml-3 underline" onClick={() => setAttempt(value => value + 1)}>{t("action.retry")}</button>
     </div>}
-    {data && !team && <p className="text-slate-400">{t("stats.teamDataEmpty")}</p>}
+    {data && !team && <p className="text-subtle">{t("stats.teamDataEmpty")}</p>}
     {team && <>
-      <div className="flex flex-wrap items-center gap-6 rounded-xl bg-slate-800/50 p-4 ring-1 ring-white/10">
+      <div className="flex flex-wrap items-center gap-6 rounded-xl bg-surface-raised/50 p-4 ring-1 ring-tint/10">
         <div className="grow">
           <TeamDisplay charIds={team.character_ids} allCharacters={allCharacters} onCharacterClick={onSelectCharacter}/>
           <TeamRegistrationUsage team={team}/>
-          <p className="mt-2 text-sm text-slate-300"><TeamUsageCounts team={team}/></p>
+          <p className="mt-2 text-sm text-muted"><TeamUsageCounts team={team}/></p>
         </div>
         <CompositionBestResult team={team}/>
         <div className="text-right">
-          <p className="text-sm text-slate-400">{t("stats.overallWinRate")}</p>
-          <p className="text-3xl font-black text-emerald-300">{winRate(team.win_rate)}</p>
-          <p className="text-sm text-slate-400">{t("stats.winsLosses", { wins: team.win_count, losses: team.total_matches - team.win_count })}</p>
+          <p className="text-sm text-subtle">{t("stats.overallWinRate")}</p>
+          <p className="text-3xl font-black text-success-bright">{winRate(team.win_rate)}</p>
+          <p className="text-sm text-subtle">{t("stats.winsLosses", { wins: team.win_count, losses: team.total_matches - team.win_count })}</p>
         </div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div id="detail-attack" className="flex flex-col items-center justify-center rounded-2xl bg-blue-500/10 p-6 text-center ring-1 ring-blue-500/20 target:ring-2">
-          <p className="mb-2 text-sm text-blue-400">{t("stats.attackWinRate")}</p>
-          <p className="text-4xl font-black text-blue-400">{sideRate(team.attack_wins, team.attack_matches)}</p>
-          <p className="mt-2 text-sm text-blue-300">
+          <p className="mb-2 text-sm text-info">{t("stats.attackWinRate")}</p>
+          <p className="text-4xl font-black text-info">{sideRate(team.attack_wins, team.attack_matches)}</p>
+          <p className="mt-2 text-sm text-info-bright">
             {t("stats.winsLosses", { wins: team.attack_wins, losses: team.attack_matches - team.attack_wins })}
           </p>
         </div>
         <div id="detail-defense" className="flex flex-col items-center justify-center rounded-2xl bg-red-500/10 p-6 text-center ring-1 ring-red-500/20 target:ring-2">
-          <p className="mb-2 text-sm text-red-400">{t("stats.defenseWinRate")}</p>
-          <p className="text-4xl font-black text-red-400">
+          <p className="mb-2 text-sm text-danger">{t("stats.defenseWinRate")}</p>
+          <p className="text-4xl font-black text-danger">
             {sideRate(defenseWins, defenseRounds)}
           </p>
-          <p className="mt-2 text-sm text-red-300">
+          <p className="mt-2 text-sm text-danger-bright">
             {t("stats.winsLosses", { wins: defenseWins, losses: defenseRounds - defenseWins })}
           </p>
         </div>

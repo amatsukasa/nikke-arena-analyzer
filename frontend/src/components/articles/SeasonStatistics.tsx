@@ -13,7 +13,7 @@ import {
 
 type Character = SummaryCharacter;
 
-const panel = "min-w-0 space-y-4 rounded-2xl border border-white/10 bg-slate-950/60 p-4 sm:p-6";
+const panel = "min-w-0 space-y-4 rounded-2xl border border-tint/10 bg-surface-inset/60 p-4 sm:p-6";
 const stageOrder: SummaryStage[] = ["league", "championship", "final", "legacy"];
 
 function usePercent() {
@@ -28,18 +28,18 @@ function TeamRow({ team, stage, ids, scope, characters }: {
   const { t, href } = useI18n();
   const percent = usePercent();
   return (
-    <li className="space-y-2 rounded-xl border border-white/10 bg-slate-900/70 p-3">
+    <li className="space-y-2 rounded-xl border border-tint/10 bg-surface/70 p-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex items-center gap-2">
-          <span className="shrink-0 text-sm font-bold text-slate-300">{t("seasonSummary.place", { rank: team.rank })}</span>
+          <span className="shrink-0 text-sm font-bold text-muted">{t("seasonSummary.place", { rank: team.rank })}</span>
           <TeamDisplay charIds={team.character_ids} allCharacters={characters} />
         </div>
-        <span className="text-sm text-slate-300 tabular-nums">{t("seasonSummary.adopters", { count: team.count, total: team.population })} <strong className="ml-1 text-sky-300">{percent(team.rate)}</strong></span>
+        <span className="text-sm text-muted tabular-nums">{t("seasonSummary.adopters", { count: team.count, total: team.population })} <strong className="ml-1 text-link-bright">{percent(team.rate)}</strong></span>
       </div>
       <a href={href(compositionSummaryHref(scope, stage, ids, team.canonical_id))}
-        className="inline-block py-1 text-sm text-sky-300 underline">{t("seasonSummary.openComposition")}</a>
+        className="inline-block py-1 text-sm text-link-bright underline">{t("seasonSummary.openComposition")}</a>
       {team.earlier && (
-        <details className="text-sm text-slate-300">
+        <details className="text-sm text-muted">
           <summary className="cursor-pointer py-1">{t("seasonSummary.earlierAdoption")}</summary>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
             {(["league", "championship"] as const).map(earlier => {
@@ -70,28 +70,28 @@ function RankingPanel({ data, characters }: { data: SummaryStatistics; character
         <div role="group" aria-label={t("teamMeaning.registrationPhase")} className="flex flex-wrap gap-2">
           {stageOrder.filter(key => data.rankings[key]).map(key => (
             <button key={key} type="button" aria-pressed={stage === key} onClick={() => setStage(key)}
-              className="min-h-11 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10 aria-pressed:border-sky-500 aria-pressed:bg-sky-900 aria-pressed:text-white">
+              className="min-h-11 control-focus rounded-lg border border-control-line px-3 py-2 text-sm font-medium text-muted hover:bg-tint/10 aria-pressed:border-selection-line aria-pressed:bg-selection aria-pressed:text-selection-ink aria-pressed:inset-ring-1 aria-pressed:inset-ring-selection-line">
               {t(summaryStageLabel(key))}
             </button>
           ))}
         </div>
       )}
-      <p className="text-sm text-slate-300">{t("seasonSummary.population", { total: ranking.population })}</p>
+      <p className="text-sm text-muted">{t("seasonSummary.population", { total: ranking.population })}</p>
       {!ranking.tournament_ids.length ? (
-        <p className="text-slate-400">{t(data.tournament_count ? "seasonSummary.notApplicable" : "seasonSummary.noRegistrations")}</p>
+        <p className="text-subtle">{t(data.tournament_count ? "seasonSummary.notApplicable" : "seasonSummary.noRegistrations")}</p>
       ) : !ranking.population ? (
-        <p className="text-slate-400">{t("seasonSummary.noRegistrations")}</p>
+        <p className="text-subtle">{t("seasonSummary.noRegistrations")}</p>
       ) : list.length > 0 ? (
         <>
           <ol className="grid gap-2">{list.slice(0, 5).map(row)}</ol>
           {list.length > 5 && (
             <details>
-              <summary className="cursor-pointer py-2 text-sm text-sky-300">{t("seasonSummary.moreTies", { count: list.length - 5 })}</summary>
+              <summary className="cursor-pointer py-2 text-sm text-link-bright">{t("seasonSummary.moreTies", { count: list.length - 5 })}</summary>
               <ol className="mt-2 grid gap-2">{list.slice(5).map(row)}</ol>
             </details>
           )}
         </>
-      ) : <p className="text-slate-400">{t("seasonSummary.noCompositions")}</p>}
+      ) : <p className="text-subtle">{t("seasonSummary.noCompositions")}</p>}
     </section>
   );
 }
@@ -101,20 +101,20 @@ function DebutNumbers({ data, characters }: { data: DebutResults; characters: Ch
   const percent = usePercent();
   return (
     <div className="space-y-2">
-      <p className="text-sm text-slate-300">
-        {t("seasonSummary.adopters", { count: data.count, total: data.population })} <strong className="ml-1 text-sky-300">{percent(data.rate)}</strong>
+      <p className="text-sm text-muted">
+        {t("seasonSummary.adopters", { count: data.count, total: data.population })} <strong className="ml-1 text-link-bright">{percent(data.rate)}</strong>
       </p>
-      <p className="text-sm text-slate-300">{t("seasonSummary.characterRounds", {
+      <p className="text-sm text-muted">{t("seasonSummary.characterRounds", {
         wins: data.wins, losses: data.losses, total: data.rounds, pct: percent(data.win_rate),
       })}</p>
       {data.partners.length > 0 && (
         <div className="space-y-1.5 pt-1">
-          <h5 className="text-xs font-semibold text-slate-300">{t("seasonSummary.partners")}</h5>
+          <h5 className="text-xs font-semibold text-muted">{t("seasonSummary.partners")}</h5>
           <ul className="grid grid-cols-4 gap-1">
             {data.partners.map(nikke => (
               <li key={nikke.id} className="min-w-0 text-center">
                 <NikkeBadge nikke={nikke} characters={characters} />
-                <span className="text-xs font-semibold text-sky-300 tabular-nums">{percent(nikke.rate)}</span>
+                <span className="text-xs font-semibold text-link-bright tabular-nums">{percent(nikke.rate)}</span>
               </li>
             ))}
           </ul>
@@ -137,12 +137,12 @@ function DebutPanel({ debut, characters }: { debut: NonNullable<SummaryStatistic
             <span>{character.name}</span>
           </>;
           return (
-            <li key={character.id} className="space-y-3 rounded-xl border border-white/10 bg-slate-900/70 p-3">
-              <h4 className="break-words font-semibold text-slate-100">
+            <li key={character.id} className="space-y-3 rounded-xl border border-tint/10 bg-surface/70 p-3">
+              <h4 className="break-words font-semibold text-content">
                 {!official && debut.tournament_ids.length ? (
                   <LocalizedLink href={characterSummaryHref(character.id, "legacy", debut.tournament_ids)} prefetch={false}
                     title={t(summaryStageLabel("legacy"))}
-                    className="inline-flex items-center gap-2 text-sky-300 underline">
+                    className="inline-flex items-center gap-2 text-link-bright underline">
                     {identity}
                   </LocalizedLink>
                 ) : <span className="inline-flex items-center gap-2">{identity}</span>}
@@ -155,15 +155,15 @@ function DebutPanel({ debut, characters }: { debut: NonNullable<SummaryStatistic
                 const ids = debut.tournament_ids_by_stage[stage] ?? [];
                 const data = character.sections[stage];
                 return (
-                  <details key={stage} className="border-t border-white/10 pt-2">
+                  <details key={stage} className="border-t border-tint/10 pt-2">
                     <summary className="min-h-10 cursor-pointer py-2 text-sm font-medium">{t(summaryStageLabel(stage))}</summary>
                     {ids.length && data ? (
                       <div className="space-y-2 pb-2">
                         <DebutNumbers data={data} characters={characters} />
                         <LocalizedLink href={characterSummaryHref(character.id, stage, ids)} prefetch={false}
-                          className="inline-block text-xs text-sky-300 underline">{t("seasonSummary.openCharacter")}</LocalizedLink>
+                          className="inline-block text-xs text-link-bright underline">{t("seasonSummary.openCharacter")}</LocalizedLink>
                       </div>
-                    ) : <p className="pb-2 text-sm text-slate-400">{t(debut.tournament_ids.length ? "seasonSummary.notApplicable" : "seasonSummary.noRegistrations")}</p>}
+                    ) : <p className="pb-2 text-sm text-subtle">{t(debut.tournament_ids.length ? "seasonSummary.notApplicable" : "seasonSummary.noRegistrations")}</p>}
                   </details>
                 );
               })}

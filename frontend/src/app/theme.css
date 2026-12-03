@@ -86,6 +86,8 @@
   --color-action-hover: var(--color-blue-800);
   --color-on-action: #fff;
   --color-scrim: #000;
+  --color-chart-attack: var(--chart-attack);
+  --color-chart-defense: var(--chart-defense);
 }
 
 @layer base {
@@ -179,6 +181,17 @@
     --ui-ranking-raised: var(--color-pink-900);
 
     --ui-disabled-opacity: 0.5;
+
+    /* Chart series and their matching legend marks. */
+    --chart-attack: var(--color-blue-400);
+    --chart-defense: var(--color-red-400);
+    --chart-weapon-ar: #2484ff;
+    --chart-weapon-mg: #ff721f;
+    --chart-weapon-rl: #9f50ff;
+    --chart-weapon-sg: #00e1aa;
+    --chart-weapon-smg: #ffd31a;
+    --chart-weapon-sr: #ff3d88;
+    --chart-weapon-unknown: #94a3b8;
   }
 
   :root[data-theme="light"] {
@@ -267,5 +280,15 @@
     --ui-ranking-emphasis: var(--color-pink-900);
     --ui-ranking-surface: var(--color-pink-100);
     --ui-ranking-raised: var(--color-pink-200);
+
+    --chart-attack: #1d4ed8;
+    --chart-defense: #b91c1c;
+    --chart-weapon-ar: #0067ce;
+    --chart-weapon-mg: #b64706;
+    --chart-weapon-rl: #7538cf;
+    --chart-weapon-sg: #00765b;
+    --chart-weapon-smg: #836000;
+    --chart-weapon-sr: #bd1a61;
+    --chart-weapon-unknown: #59687e;
   }
 }

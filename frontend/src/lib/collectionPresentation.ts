@@ -10,10 +10,10 @@ export const COLLECTION_OPTIONS = [
 ] as const;
 
 export function collectionBadgeClass(value?: string | null) {
-  if (value?.startsWith("r_")) return "bg-sky-950/70 font-semibold text-sky-300";
-  if (value?.startsWith("sr_")) return "bg-purple-950/70 font-semibold text-purple-300";
-  if (value?.startsWith("treasure_")) return "bg-orange-950/70 font-semibold text-orange-300";
-  return "text-slate-300";
+  if (value?.startsWith("r_")) return "bg-link-surface/70 font-semibold text-link-bright";
+  if (value?.startsWith("sr_")) return "bg-analysis-surface/70 font-semibold text-analysis-bright";
+  if (value?.startsWith("treasure_")) return "bg-orange-surface/70 font-semibold text-orange-bright";
+  return "text-muted";
 }
 
 export function collectionSelectClass(value?: string | null) {

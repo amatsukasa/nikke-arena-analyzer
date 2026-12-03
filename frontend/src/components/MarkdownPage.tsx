@@ -174,7 +174,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
         ),
       );
     } else if (token.startsWith('**')) {
-      nodes.push(<strong key={key} className="font-bold text-slate-100">{token.slice(2, -2)}</strong>);
+      nodes.push(<strong key={key} className="font-bold text-content">{token.slice(2, -2)}</strong>);
     } else {
       nodes.push(<code key={key}>{token.slice(1, -1)}</code>);
     }
@@ -230,12 +230,12 @@ export default async function MarkdownPage({ fileName }: MarkdownPageProps) {
   const { data, body } = parseFrontMatter(source);
 
   return (
-    <main className="min-h-[calc(100vh-4rem)] bg-slate-950 px-4 py-10 text-slate-100 sm:px-6 sm:py-14">
-      <article className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-white/10 bg-slate-900/70 shadow-2xl shadow-black/20">
-        <header className="border-b border-white/10 bg-gradient-to-br from-blue-500/10 via-transparent to-indigo-500/10 px-5 py-8 sm:px-10 sm:py-10">
-          <h1 className="text-3xl font-black tracking-tight text-white sm:text-4xl">{data.title}</h1>
-          {data.description && <p className="mt-3 max-w-2xl leading-7 text-slate-400">{data.description}</p>}
-          {data.updatedAt && <p className="mt-4 text-sm text-slate-500">更新日：{data.updatedAt}</p>}
+    <main className="min-h-[calc(100vh-4rem)] bg-surface-inset px-4 py-10 text-content sm:px-6 sm:py-14">
+      <article className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-tint/10 bg-surface/70 shadow-2xl shadow-black/20">
+        <header className="border-b border-tint/10 bg-gradient-to-br from-blue-500/10 via-transparent to-indigo-500/10 px-5 py-8 sm:px-10 sm:py-10">
+          <h1 className="text-3xl font-black tracking-tight text-heading sm:text-4xl">{data.title}</h1>
+          {data.description && <p className="mt-3 max-w-2xl leading-7 text-subtle">{data.description}</p>}
+          {data.updatedAt && <p className="mt-4 text-sm text-quiet">更新日：{data.updatedAt}</p>}
         </header>
         <div className="px-5 py-8 sm:px-10 sm:py-10">
           <MarkdownContent markdown={body} />

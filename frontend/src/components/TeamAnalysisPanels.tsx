@@ -57,8 +57,8 @@ export function TeamWinRatePanel({ scope, formal, allCharacters, selectedTeam, o
    <div className="space-y-12 animate-in fade-in zoom-in-95 duration-300">
     <section>
       <div className="mb-6 flex flex-col gap-4">
-        <h2 className="text-xl font-bold text-white flex items-center space-x-2">
-          <Trophy className="text-emerald-400" />
+        <h2 className="text-xl font-bold text-heading flex items-center space-x-2">
+          <Trophy className="text-success" />
           <span>{t('stats.teamWinRateRanking')}</span>
         </h2>
 
@@ -144,13 +144,13 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
 
       {/* フィルターUI */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
-        <select className="bg-slate-900 border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-slate-200 control-focus" value={filterRarity} onChange={e => setFilterRarity(e.target.value)}>
+        <select className="bg-surface border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-content-soft control-focus" value={filterRarity} onChange={e => setFilterRarity(e.target.value)}>
           <option value="">{t('filter.rarity')} ({t('common.all')})</option>
           <option value="SSR">SSR</option>
           <option value="SR">SR</option>
           <option value="R">R</option>
         </select>
-        <select className="bg-slate-900 border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-slate-200 control-focus" value={filterManufacturer} onChange={e => setFilterManufacturer(e.target.value)}>
+        <select className="bg-surface border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-content-soft control-focus" value={filterManufacturer} onChange={e => setFilterManufacturer(e.target.value)}>
           <option value="">{t('filter.manufacturer')} ({t('common.all')})</option>
           <option value="エリシオン">{t('manufacturer.elysion')}</option>
           <option value="ミシリス">{t('manufacturer.missilis')}</option>
@@ -158,11 +158,11 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
           <option value="ピルグリム">{t('manufacturer.pilgrim')}</option>
           <option value="アブノーマル">{t('manufacturer.abnormal')}</option>
         </select>
-        <select className="bg-slate-900 border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-slate-200 control-focus" value={filterBurst} onChange={e => setFilterBurst(e.target.value)}>
+        <select className="bg-surface border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-content-soft control-focus" value={filterBurst} onChange={e => setFilterBurst(e.target.value)}>
           <option value="">{t('filter.burst')} ({t('common.all')})</option>
           {[1, 2, 3].map((value) => <option key={value} value={value}>{t('filter.includesAlternate', { value })}</option>)}
         </select>
-        <select className="bg-slate-900 border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-slate-200 control-focus" value={filterElement} onChange={e => setFilterElement(e.target.value)}>
+        <select className="bg-surface border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-content-soft control-focus" value={filterElement} onChange={e => setFilterElement(e.target.value)}>
           <option value="">{t('filter.element')} ({t('common.all')})</option>
           <option value="灼熱">{t('element.fire')}</option>
           <option value="水冷">{t('element.water')}</option>
@@ -170,7 +170,7 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
           <option value="鉄甲">{t('element.iron')}</option>
           <option value="電撃">{t('element.electric')}</option>
         </select>
-        <select className="bg-slate-900 border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-slate-200 control-focus" value={filterWeapon} onChange={e => setFilterWeapon(e.target.value)}>
+        <select className="bg-surface border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-content-soft control-focus" value={filterWeapon} onChange={e => setFilterWeapon(e.target.value)}>
           <option value="">{t('filter.weapon')} ({t('common.all')})</option>
           <option value="AR">{t('weapon.ar')}</option>
           <option value="SG">{t('weapon.sg')}</option>
@@ -192,9 +192,9 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
         onChange={({ includedIds, excludedIds }) => onSelectionChange(includedIds, excludedIds)}
       />
       <div className="mt-4 flex items-center justify-between border-t border-emerald-500/20 pt-4">
-        <span className="text-sm text-slate-400">{t('search.target')}: {includedCharacterIds.length}/5　{t('search.exclude')}: {excludedCharacterIds.length}</span>
+        <span className="text-sm text-subtle">{t('search.target')}: {includedCharacterIds.length}/5　{t('search.exclude')}: {excludedCharacterIds.length}</span>
         {(includedCharacterIds.length > 0 || excludedCharacterIds.length > 0) && (
-          <button onClick={() => onSelectionChange([], [])} className="text-sm text-emerald-400 hover:text-emerald-300 font-bold">
+          <button onClick={() => onSelectionChange([], [])} className="text-sm text-success hover:text-success-bright font-bold">
             {t('common.clear')}
           </button>
         )}
@@ -202,10 +202,10 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
     </div>
 
     <div className="space-y-4">
-      <h3 className="font-bold text-white mb-4">{t('search.results')}</h3>
+      <h3 className="font-bold text-heading mb-4">{t('search.results')}</h3>
       <TeamSearchFilters sort={searchSort} onSortChange={setSearchSort} stage={searchStage} onStageChange={setSearchStage} composition={searchComposition} onCompositionChange={setSearchComposition} winRate={searchWinRate} onWinRateChange={setSearchWinRate} formal={formal}/>
       {includedCharacterIds.length === 0 ? (
-        <p className="text-slate-400 text-center py-12">{t('search.selectOne')}</p>
+        <p className="text-subtle text-center py-12">{t('search.selectOne')}</p>
       ) : (
         <div className="space-y-3">
           <PaginatedTeamList registrationPhase={formal ? searchStage : "all"}

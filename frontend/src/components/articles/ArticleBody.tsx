@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { articleIdPattern, articleImageSrc, isArticleLink, type ArticleNode } from "@/lib/articles";
 import { useI18n } from "@/i18n/I18nProvider";
 
-export const articleTypography = "min-w-0 break-words leading-relaxed [&_p]:my-3 [&_p]:whitespace-pre-wrap [&_h2]:mb-2 [&_h2]:mt-6 [&_h2]:text-xl [&_h2]:font-bold [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&_a]:text-sky-300 [&_a]:underline [&_a]:[overflow-wrap:anywhere]";
+export const articleTypography = "min-w-0 break-words leading-relaxed [&_p]:my-3 [&_p]:whitespace-pre-wrap [&_h2]:mb-2 [&_h2]:mt-6 [&_h2]:text-xl [&_h2]:font-bold [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&_a]:text-link-bright [&_a]:underline [&_a]:[overflow-wrap:anywhere]";
 
 export function ArticleImage({ id, caption }: { id: string; caption: string }) {
   const { t } = useI18n();
@@ -16,9 +16,9 @@ export function ArticleImage({ id, caption }: { id: string; caption: string }) {
         {/* The original WebP remains available at its full size for reading screenshot text. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={caption || t("articles.image")} loading="lazy" decoding="async"
-          className="block h-auto max-w-full rounded-lg border border-white/10" />
+          className="block h-auto max-w-full rounded-lg border border-tint/10" />
       </a>
-      {caption && <figcaption className="mt-2 whitespace-pre-wrap text-sm text-slate-400">{caption}</figcaption>}
+      {caption && <figcaption className="mt-2 whitespace-pre-wrap text-sm text-subtle">{caption}</figcaption>}
     </figure>
   );
 }

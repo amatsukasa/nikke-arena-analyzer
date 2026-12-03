@@ -26,7 +26,7 @@ export function MatchStageBadge({ stage }: { stage?: string | null }) {
   const { t } = useI18n();
   const label = stage || "不明";
   const colorClass = label === "FINAL"
-    ? "bg-amber-400/20 text-amber-300 ring-amber-400/50"
+    ? "bg-amber-400/20 text-warning-bright ring-amber-400/50"
     : tournamentResultClass(label);
   return (
     <div className={`self-start rounded px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ring-1 ${colorClass}`}>
@@ -89,8 +89,8 @@ export default function TeamMatchupHistory({
           : "px-1 py-1 text-[10px] font-bold opacity-70 xl:px-2 xl:text-xs"
       } ${
         result === "WIN"
-          ? "bg-emerald-500/20 text-emerald-300 ring-emerald-500/40"
-          : "bg-red-500/15 text-red-300 ring-red-500/30"
+          ? "bg-emerald-500/20 text-success-bright ring-emerald-500/40"
+          : "bg-red-500/15 text-danger-bright ring-red-500/30"
       }`}>
       {result}
     </span>
@@ -107,17 +107,17 @@ export default function TeamMatchupHistory({
                   character_ids: match.opponent,
                   canonical_id: match.opponentCanonical,
                 })}
-                className="cursor-pointer space-y-2 rounded-xl bg-slate-800/30 p-1 ring-1 ring-white/5 transition-colors hover:bg-slate-700/50 sm:p-4"
+                className="cursor-pointer space-y-2 rounded-xl bg-surface-raised/30 p-1 ring-1 ring-tint/5 transition-colors hover:bg-surface-hover/50 sm:p-4"
               >
                 <div className="flex min-w-0 items-center space-x-2 text-xs">
-                  <span className="shrink-0 whitespace-nowrap rounded bg-indigo-500/10 px-2 py-0.5 font-bold text-indigo-400 ring-1 ring-indigo-500/20">
+                  <span className="shrink-0 whitespace-nowrap rounded bg-indigo-500/10 px-2 py-0.5 font-bold text-navigation ring-1 ring-indigo-500/20">
                     {match.tournamentName || t('common.unknown')}
                   </span>
-                  <span className="min-w-0 truncate text-slate-400">
-                    {match.attackerName} <span className="text-slate-400">vs</span> {match.defenderName}
+                  <span className="min-w-0 truncate text-subtle">
+                    {match.attackerName} <span className="text-subtle">vs</span> {match.defenderName}
                   </span>
                 </div>
-                {match.registration_phase && <div className="text-xs text-blue-300"><RegistrationPhaseLabel phase={match.registration_phase}/></div>}
+                {match.registration_phase && <div className="text-xs text-info-bright"><RegistrationPhaseLabel phase={match.registration_phase}/></div>}
 
               <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-center">
                 <MatchStageBadge stage={match.displayStage} />
@@ -127,10 +127,10 @@ export default function TeamMatchupHistory({
                     <div className="col-start-1 row-start-1 justify-self-center xl:block">
                       {resultBadge(sideResults.attacker, match.isAttacker, t('match.attack'))}
                     </div>
-                    <div data-matchup-side="attacker" className={`col-start-2 row-start-1 w-fit max-w-full min-w-0 justify-self-center rounded-xl p-1 sm:p-2 xl:col-start-auto xl:row-start-auto xl:justify-self-auto ${match.isAttacker ? "bg-purple-500/10 ring-2 ring-purple-400/60" : "ring-1 ring-white/5"}`}>
+                    <div data-matchup-side="attacker" className={`col-start-2 row-start-1 w-fit max-w-full min-w-0 justify-self-center rounded-xl p-1 sm:p-2 xl:col-start-auto xl:row-start-auto xl:justify-self-auto ${match.isAttacker ? "bg-purple-500/10 ring-2 ring-purple-400/60" : "ring-1 ring-tint/5"}`}>
                       <div className="mb-2 flex items-center justify-center gap-2">
-                        <span className="rounded bg-blue-500/20 px-2 py-0.5 text-[10px] font-bold text-blue-400">{t('match.attack')}</span>
-                        {match.isAttacker && <span className="rounded bg-purple-500/20 px-2 py-0.5 text-[10px] font-black text-purple-200 ring-1 ring-purple-400/40">{t('match.target')}</span>}
+                        <span className="rounded bg-blue-500/20 px-2 py-0.5 text-[10px] font-bold text-info">{t('match.attack')}</span>
+                        {match.isAttacker && <span className="rounded bg-purple-500/20 px-2 py-0.5 text-[10px] font-black text-analysis-emphasis ring-1 ring-purple-400/40">{t('match.target')}</span>}
                       </div>
                       <div data-matchup-characters="attacker" className="flex min-w-0 justify-center [&>div]:justify-center">
                         <TeamDisplay charIds={match.attackerTeam} allCharacters={allCharacters}
@@ -138,12 +138,12 @@ export default function TeamMatchupHistory({
                       </div>
                     </div>
                   </div>
-                  <div className="col-start-2 row-start-2 shrink-0 text-center text-sm font-black text-slate-400 xl:col-start-2 xl:row-start-1">VS</div>
+                  <div className="col-start-2 row-start-2 shrink-0 text-center text-sm font-black text-subtle xl:col-start-2 xl:row-start-1">VS</div>
                   <div className="contents xl:col-start-3 xl:row-start-1 xl:flex xl:min-w-0 xl:items-center xl:justify-center xl:gap-2">
-                    <div data-matchup-side="defender" className={`col-start-2 row-start-3 w-fit max-w-full min-w-0 justify-self-center rounded-xl p-1 sm:p-2 xl:col-start-auto xl:row-start-auto xl:justify-self-auto ${!match.isAttacker ? "bg-purple-500/10 ring-2 ring-purple-400/60" : "ring-1 ring-white/5"}`}>
+                    <div data-matchup-side="defender" className={`col-start-2 row-start-3 w-fit max-w-full min-w-0 justify-self-center rounded-xl p-1 sm:p-2 xl:col-start-auto xl:row-start-auto xl:justify-self-auto ${!match.isAttacker ? "bg-purple-500/10 ring-2 ring-purple-400/60" : "ring-1 ring-tint/5"}`}>
                       <div className="mb-2 flex items-center justify-center gap-2">
-                        <span className="rounded bg-red-500/20 px-2 py-0.5 text-[10px] font-bold text-red-400">{t('match.defense')}</span>
-                        {!match.isAttacker && <span className="rounded bg-purple-500/20 px-2 py-0.5 text-[10px] font-black text-purple-200 ring-1 ring-purple-400/40">{t('match.target')}</span>}
+                        <span className="rounded bg-red-500/20 px-2 py-0.5 text-[10px] font-bold text-danger">{t('match.defense')}</span>
+                        {!match.isAttacker && <span className="rounded bg-purple-500/20 px-2 py-0.5 text-[10px] font-black text-analysis-emphasis ring-1 ring-purple-400/40">{t('match.target')}</span>}
                       </div>
                       <div data-matchup-characters="defender" className="flex min-w-0 justify-center [&>div]:justify-center">
                         <TeamDisplay charIds={match.defenderTeam} allCharacters={allCharacters}
@@ -165,10 +165,10 @@ export default function TeamMatchupHistory({
   return (
     <div className="mt-8 space-y-4">
       <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <h3 className="font-bold text-white">{t('match.history')}</h3>
+        <h3 className="font-bold text-heading">{t('match.history')}</h3>
         <div className="flex flex-wrap gap-2">
           <select
-            className="rounded-lg border border-slate-500 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 control-focus"
+            className="rounded-lg border border-control-line bg-surface px-3 py-1.5 text-xs text-muted control-focus"
             value={resultFilter}
             onChange={(event) => setResultFilter(event.target.value as MatchupFilterResult)}
           >
@@ -177,7 +177,7 @@ export default function TeamMatchupHistory({
             <option value="LOSE">{t('match.loss')}</option>
           </select>
           <select
-            className="rounded-lg border border-slate-500 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 control-focus"
+            className="rounded-lg border border-control-line bg-surface px-3 py-1.5 text-xs text-muted control-focus"
             value={sideFilter}
             onChange={(event) => setSideFilter(event.target.value as MatchupFilterSide)}
           >
@@ -186,7 +186,7 @@ export default function TeamMatchupHistory({
             <option value="DEFENSE">{t('match.defense')}</option>
           </select>
           <select
-            className="rounded-lg border border-slate-500 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 control-focus"
+            className="rounded-lg border border-control-line bg-surface px-3 py-1.5 text-xs text-muted control-focus"
             value={stageFilter}
             onChange={(event) => setStageFilter(event.target.value)}
           >
@@ -202,16 +202,16 @@ export default function TeamMatchupHistory({
         opponentGroups ? <div className="space-y-2">
           {Array.from(opponentGroups, ([key, { rows, wins, losses }]) => {
             const rate = Math.round(wins / (wins + losses) * 1000) / 10;
-            return <section key={key} className="space-y-3 rounded-xl bg-slate-800/50 p-2 ring-1 ring-white/10 sm:p-4">
+            return <section key={key} className="space-y-3 rounded-xl bg-surface-raised/50 p-2 ring-1 ring-tint/10 sm:p-4">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <div className="flex items-center gap-2 sm:gap-3">
-                  <span className="shrink-0 rounded-md bg-purple-500/20 px-2 py-1 text-xs font-black tracking-wider text-purple-200 ring-1 ring-inset ring-purple-400/40 sm:px-3 sm:text-sm">VS</span>
+                  <span className="shrink-0 rounded-md bg-purple-500/20 px-2 py-1 text-xs font-black tracking-wider text-analysis-emphasis ring-1 ring-inset ring-purple-400/40 sm:px-3 sm:text-sm">VS</span>
                   <TeamDisplay charIds={rows[0].opponent} allCharacters={allCharacters}/>
                 </div>
-                <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap rounded-lg bg-slate-950/60 px-2.5 py-1.5 text-base font-extrabold tabular-nums text-white ring-1 ring-inset ring-white/15 sm:px-3 sm:text-lg">
+                <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap rounded-lg bg-surface-inset/60 px-2.5 py-1.5 text-base font-extrabold tabular-nums text-heading ring-1 ring-inset ring-tint/15 sm:px-3 sm:text-lg">
                   {t("stats.winsLosses", { wins, losses })}
-                  <span className="text-slate-400">·</span>
-                  <span className="text-purple-200">{rate}%</span>
+                  <span className="text-subtle">·</span>
+                  <span className="text-analysis-emphasis">{rate}%</span>
                 </span>
               </div>
               {renderRounds(rows)}
@@ -219,7 +219,7 @@ export default function TeamMatchupHistory({
           })}
         </div> : renderRounds(filteredMatchups)
       ) : (
-        <div className="rounded-xl bg-slate-800/30 p-8 text-center text-slate-400 ring-1 ring-white/5">
+        <div className="rounded-xl bg-surface-raised/30 p-8 text-center text-subtle ring-1 ring-tint/5">
           {t('common.noData')}
         </div>
       )}

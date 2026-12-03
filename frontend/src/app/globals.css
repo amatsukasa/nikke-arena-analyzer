@@ -55,7 +55,7 @@
   }
 
   .drawer-sub-link {
-    @apply block rounded-xl px-4 py-3 text-sm font-semibold text-slate-300 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 motion-reduce:transition-none;
+    @apply block rounded-xl px-4 py-3 text-sm font-semibold text-muted transition-colors hover:bg-tint/5 hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none;
   }
 
   .markdown-content {
@@ -63,11 +63,11 @@
   }
 
   .markdown-content h1 {
-    @apply mt-10 mb-5 text-3xl font-black tracking-tight text-slate-50 sm:text-4xl;
+    @apply mt-10 mb-5 text-3xl font-black tracking-tight text-content sm:text-4xl;
   }
 
   .markdown-content h2 {
-    @apply mt-10 mb-4 border-b border-white/10 pb-3 text-2xl font-bold text-slate-100;
+    @apply mt-10 mb-4 border-b border-tint/10 pb-3 text-2xl font-bold text-slate-100;
   }
 
   .markdown-content h3 {
@@ -93,7 +93,7 @@
   }
 
   .markdown-content a {
-    @apply font-semibold text-blue-300 underline decoration-blue-400/50 underline-offset-4 transition-colors hover:text-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 motion-reduce:transition-none;
+    @apply font-semibold text-info-bright underline decoration-blue-400/50 underline-offset-4 transition-colors hover:text-info-emphasis focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none;
   }
 
   .markdown-content blockquote {
@@ -105,11 +105,11 @@
   }
 
   .markdown-content code {
-    @apply rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[0.9em] text-amber-200;
+    @apply rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.9em] text-amber-200;
   }
 
   .markdown-content pre {
-    @apply my-6 overflow-x-auto rounded-xl border border-white/10 bg-slate-950 p-4;
+    @apply my-6 overflow-x-auto rounded-xl border border-tint/10 bg-surface-inset p-4;
   }
 
   .markdown-content pre code {
@@ -117,7 +117,7 @@
   }
 
   .markdown-content img {
-    @apply my-6 h-auto max-w-full rounded-xl border border-white/10 shadow-xl;
+    @apply my-6 h-auto max-w-full rounded-xl border border-tint/10 shadow-xl;
   }
 
   .markdown-content > :first-child {

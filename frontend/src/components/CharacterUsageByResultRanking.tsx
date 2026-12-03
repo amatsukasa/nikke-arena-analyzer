@@ -46,43 +46,43 @@ export default function CharacterUsageByResultRanking({
     <section>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="flex items-center space-x-2 text-xl font-bold text-white">
-            <Users className="text-blue-400" />
+          <h2 className="flex items-center space-x-2 text-xl font-bold text-heading">
+            <Users className="text-info" />
             <span>{t('trends.characters')}</span>
           </h2>
-          <p className="mt-2 text-sm text-slate-300">{t('trends.population',{count:denominator})}</p>
+          <p className="mt-2 text-sm text-muted">{t('trends.population',{count:denominator})}</p>
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl bg-slate-900/50 shadow-2xl ring-1 ring-white/10">
-        <div className="hidden grid-cols-[4rem_7rem_8rem_minmax(0,1fr)] border-b border-white/10 bg-slate-800/80 text-sm text-slate-400 md:grid">
+      <div className="overflow-hidden rounded-xl bg-surface/50 shadow-2xl ring-1 ring-tint/10">
+        <div className="hidden grid-cols-[4rem_7rem_8rem_minmax(0,1fr)] border-b border-tint/10 bg-surface-raised/80 text-sm text-subtle md:grid">
           <div className="p-4 text-center font-medium">{t('stats.rank')}</div>
           <div className="p-4 text-center font-medium">{t('stats.usageCount')}</div>
           <div className="p-4 text-center font-medium">{t('stats.adoptionRate')}</div>
           <div className="p-4 font-medium">{t('stats.character')}</div>
         </div>
 
-        <div className="divide-y divide-white/5">
+        <div className="divide-y divide-tint/5">
           {groups.map((group) => (
             <div
               key={`${group.rank}-${group.count}-${group.usageRate}`}
-              className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-3 p-3 transition-colors hover:bg-white/5 sm:p-4 md:grid-cols-[4rem_7rem_8rem_minmax(0,1fr)] md:items-start md:gap-0 md:p-0"
+              className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-3 p-3 transition-colors hover:bg-tint/5 sm:p-4 md:grid-cols-[4rem_7rem_8rem_minmax(0,1fr)] md:items-start md:gap-0 md:p-0"
             >
               <div className="row-span-2 flex items-center justify-center md:row-span-1 md:p-4">
                 <span className={`inline-flex h-8 w-8 items-center justify-center rounded-full font-black ${
                   group.rank === 1 ? "bg-yellow-500/20 text-yellow-500 ring-1 ring-yellow-500/50" :
-                  group.rank === 2 ? "bg-slate-300/20 text-slate-300 ring-1 ring-slate-300/50" :
-                  group.rank === 3 ? "bg-amber-600/20 text-amber-500 ring-1 ring-amber-600/50" :
-                  "text-slate-500"
+                  group.rank === 2 ? "bg-muted/20 text-muted ring-1 ring-muted/50" :
+                  group.rank === 3 ? "bg-amber-600/20 text-warning ring-1 ring-amber-600/50" :
+                  "text-quiet"
                 }`}>
                   {group.rank}
                 </span>
               </div>
 
               <div className="flex items-center gap-2 text-sm md:contents">
-                <span className="font-bold text-slate-200 md:p-4 md:text-center">{t('stats.countTimes', { count: group.count })}</span>
-                <span className="text-slate-600 md:hidden">・</span>
-                <span className="font-bold text-blue-300 md:p-4 md:text-center">{group.usageRate.toFixed(1)}%</span>
+                <span className="font-bold text-content-soft md:p-4 md:text-center">{t('stats.countTimes', { count: group.count })}</span>
+                <span className="text-quiet md:hidden">・</span>
+                <span className="font-bold text-info-bright md:p-4 md:text-center">{group.usageRate.toFixed(1)}%</span>
               </div>
 
               <div className="col-start-2 flex min-w-0 flex-wrap gap-2 md:col-start-auto md:p-3">
@@ -94,9 +94,9 @@ export default function CharacterUsageByResultRanking({
                       key={characterId}
                       type="button"
                       onClick={() => onSelectCharacter(characterId)}
-                      className="flex min-w-0 items-center gap-2 rounded-lg bg-slate-800/70 px-2 py-1.5 ring-1 ring-white/10 transition-colors hover:bg-slate-700 hover:ring-blue-500/50"
+                      className="flex min-w-0 items-center gap-2 rounded-lg bg-surface-raised/70 px-2 py-1.5 ring-1 ring-tint/10 transition-colors hover:bg-surface-hover hover:ring-blue-500/50"
                     >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-slate-700 ring-1 ring-white/10">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-hover ring-1 ring-tint/10">
                         {getCharIconUrl(character) ? (
                           <img
                             src={getCharIconUrl(character)}
@@ -106,10 +106,10 @@ export default function CharacterUsageByResultRanking({
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <span className="text-[8px] font-bold text-slate-500">{character.name?.slice(0, 2)}</span>
+                          <span className="text-[8px] font-bold text-quiet">{character.name?.slice(0, 2)}</span>
                         )}
                       </span>
-                      <span className="max-w-28 truncate text-sm font-bold text-slate-200 sm:max-w-none">{character.name}</span>
+                      <span className="max-w-28 truncate text-sm font-bold text-content-soft sm:max-w-none">{character.name}</span>
                     </button>
                   );
                 })}
@@ -118,7 +118,7 @@ export default function CharacterUsageByResultRanking({
           ))}
 
           {groups.length === 0 && (
-            <div className="p-8 text-center text-slate-500">{t('common.noData')}</div>
+            <div className="p-8 text-center text-quiet">{t('common.noData')}</div>
           )}
         </div>
       </div>

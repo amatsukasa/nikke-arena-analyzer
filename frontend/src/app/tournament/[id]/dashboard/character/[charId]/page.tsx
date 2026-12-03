@@ -82,7 +82,7 @@ export default function SingleTournamentCharacterDetailPage() {
   }
 
   if (error || !tournament) {
-    return <main className="mx-auto max-w-3xl p-6"><div role="alert" className="rounded-xl border border-red-800 bg-red-950/40 p-4 text-red-300">{error || t('tournament.unavailable')}</div></main>;
+    return <main className="mx-auto max-w-3xl p-6"><div role="alert" className="rounded-xl border border-danger bg-danger-surface/40 p-4 text-danger-bright">{error || t('tournament.unavailable')}</div></main>;
   }
 
   return (

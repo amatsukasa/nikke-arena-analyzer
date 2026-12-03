@@ -24,7 +24,7 @@ export function RegistrationPhaseLabel({ phase }: { phase?: string }) {
 export function CompositionBestResult({ team }: { team: TeamMeaning }) {
   const { t } = useI18n();
   return <div className="space-y-1">
-    <div className="text-xs font-semibold text-slate-400">{t("teamMeaning.compositionBest")}</div>
+    <div className="text-xs font-semibold text-subtle">{t("teamMeaning.compositionBest")}</div>
     <CompositionResultBadge team={team}/>
   </div>;
 }
@@ -47,7 +47,7 @@ export function CommanderResultBadge({team}: {team:TeamMeaning}) {
 export function TeamRegistrationUsage({ team }: { team: TeamMeaning }) {
   const { t } = useI18n();
   const phases = team.registration_phases;
-  return <div className="mt-2 text-xs font-semibold text-blue-300">
+  return <div className="mt-2 text-xs font-semibold text-info-bright">
     {phases?.length ? <span>{t("teamMeaning.registrationPhase")}: {phases.map(phase =>
       phase === "legacy" ? t("teamMeaning.legacy") : t(`arenaPhases.${phase}`)).join(" / ")}</span>
       : <RegistrationPhaseLabel phase={team.registration_phase}/>}
@@ -65,7 +65,7 @@ export function TeamBestResults({ team }: { team: TeamMeaning }) {
   </div>;
 }
 
-export const WIN_RATE_FILTER_CLASS = "h-10 rounded-lg border border-slate-500 bg-slate-800 px-3 text-sm text-slate-200 control-focus disabled:opacity-60";
+export const WIN_RATE_FILTER_CLASS = "h-10 rounded-lg border border-control-line bg-surface-raised px-3 text-sm text-content-soft control-focus disabled:opacity-60";
 
 export function TeamStageFilter({ stage, onStageChange, formal, stages = ["league", "championship", "final"] }: {
   stage: string; onStageChange: (value: string) => void; formal: boolean; stages?: string[];

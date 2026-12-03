@@ -25,15 +25,15 @@ export function SynergyPickerInstructions() {
   const { t } = useI18n();
   return (
     <div className="mb-4 space-y-1">
-      <p className="text-sm font-bold leading-relaxed text-slate-100">
+      <p className="text-sm font-bold leading-relaxed text-content">
         {t('synergy.instructions')}
-        <span className="ml-2 inline-block text-emerald-400">✅ {t('search.target')}</span>
-        <span className="mx-1 text-slate-400">→</span>
-        <span className="inline-block text-red-400">✖ {t('search.exclude')}</span>
-        <span className="mx-1 text-slate-400">→</span>
+        <span className="ml-2 inline-block text-success">✅ {t('search.target')}</span>
+        <span className="mx-1 text-subtle">→</span>
+        <span className="inline-block text-danger">✖ {t('search.exclude')}</span>
+        <span className="mx-1 text-subtle">→</span>
         <span className="inline-block">{t('synergy.clearSelection')}</span>
       </p>
-      <p className="text-xs leading-relaxed text-slate-400">{t('synergy.availableOnly')}</p>
+      <p className="text-xs leading-relaxed text-subtle">{t('synergy.availableOnly')}</p>
     </div>
   );
 }
@@ -50,12 +50,12 @@ export function ArenaCharacterDisplaySelect({
 
   return (
     <div className="mb-3 flex items-center gap-2">
-      <label htmlFor={id} className="shrink-0 text-sm font-semibold text-slate-300">
+      <label htmlFor={id} className="shrink-0 text-sm font-semibold text-muted">
         {t('search.display')}:
       </label>
       <select
         id={id}
-        className="min-w-0 rounded-lg border border-emerald-500/30 bg-slate-900 px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+        className="min-w-0 rounded-lg border border-emerald-500/30 bg-surface px-3 py-2 text-sm text-content-soft focus:outline-none focus:ring-1 focus:ring-focus"
         value={value}
         onChange={(event) => onChange(event.target.value as ArenaCharacterDisplayMode)}
       >
@@ -111,7 +111,7 @@ export default function SynergyCharacterPicker({
 
   if (usageState === "ready" && options.length === 0) {
     return (
-      <p className="rounded-lg bg-slate-900/40 px-4 py-6 text-center text-sm text-slate-400">
+      <p className="rounded-lg bg-surface/40 px-4 py-6 text-center text-sm text-subtle">
         {t('synergy.noAvailable')}
       </p>
     );
@@ -120,7 +120,7 @@ export default function SynergyCharacterPicker({
   return (
     <div className="min-w-0 space-y-4">
       {groups.map(({ key, label, options: groupOptions }) => <section key={key} className="min-w-0">
-        <h3 className="mb-2 text-sm font-bold text-slate-200">{label}</h3>
+        <h3 className="mb-2 text-sm font-bold text-content-soft">{label}</h3>
         <div className="flex min-w-0 flex-wrap gap-2">
       {groupOptions.map(({ character, unavailable }) => {
         const isIncluded = includedIds.includes(character.id);
@@ -155,36 +155,36 @@ export default function SynergyCharacterPicker({
               onChange(next);
               setNotice(next.addedAsExclusionDueToLimit ? t('synergy.limitNotice') : "");
             }}
-            className={`relative h-12 w-12 overflow-hidden rounded-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
+            className={`relative h-12 w-12 overflow-hidden rounded-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
               isIncluded
                 ? "scale-110 ring-2 ring-emerald-500 shadow-lg"
                 : isExcluded
                   ? "ring-2 ring-red-500 shadow-lg"
                 : unavailable
-                  ? "cursor-not-allowed opacity-35 grayscale ring-1 ring-white/10"
+                  ? "cursor-not-allowed opacity-35 grayscale ring-1 ring-tint/10"
                   : usageState === "loading"
-                    ? "cursor-wait opacity-70 ring-1 ring-white/10"
+                    ? "cursor-wait opacity-70 ring-1 ring-tint/10"
                     : usageState === "error"
-                      ? "cursor-not-allowed opacity-70 ring-1 ring-white/10"
-                      : "opacity-70 ring-1 ring-white/10 hover:opacity-100"
+                      ? "cursor-not-allowed opacity-70 ring-1 ring-tint/10"
+                      : "opacity-70 ring-1 ring-tint/10 hover:opacity-100"
             }`}
             title={title}
           >
             {getCharIconUrl(character) ? (
               <img src={getCharIconUrl(character)} loading="lazy" decoding="async" alt={character.name || ""} className="h-full w-full object-cover" />
             ) : (
-              <div className="flex h-full w-full items-center justify-center bg-slate-800 text-center text-[10px] font-bold leading-tight text-slate-400">
+              <div className="flex h-full w-full items-center justify-center bg-surface-raised text-center text-[10px] font-bold leading-tight text-subtle">
                 {(character.name || "").slice(0, 4)}
               </div>
             )}
-            {isIncluded && <div aria-hidden="true" className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded-bl-md bg-emerald-600 text-[11px] leading-none text-white">✅</div>}
-            {isExcluded && <div aria-hidden="true" className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded-bl-md bg-red-600 text-[11px] leading-none text-white">✕</div>}
+            {isIncluded && <div aria-hidden="true" className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded-bl-md bg-emerald-600 text-[11px] leading-none text-on-action">✅</div>}
+            {isExcluded && <div aria-hidden="true" className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded-bl-md bg-red-600 text-[11px] leading-none text-on-action">✕</div>}
           </button>
         );
       })}
         </div>
       </section>)}
-      {notice && <div role="status" className="pt-1 text-xs text-amber-300">{notice}</div>}
+      {notice && <div role="status" className="pt-1 text-xs text-warning-bright">{notice}</div>}
     </div>
   );
 }
