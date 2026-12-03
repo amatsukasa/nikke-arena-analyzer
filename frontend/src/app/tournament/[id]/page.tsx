@@ -69,7 +69,7 @@ export default function TournamentDetailRouter() {
     return <div className="loading-screen min-h-[50vh]"><div className="spinner" /><p>{t('tournament.loading')}</p></div>;
   }
   if (loadError || !tournament) {
-    return <main className="mx-auto max-w-3xl p-6"><div role="alert" className="rounded-xl border border-red-800 bg-red-950/40 p-4 text-red-300">{loadError || t('tournament.notFound')}</div></main>;
+    return <main className="mx-auto max-w-3xl p-6"><div role="alert" className="rounded-xl border border-danger bg-danger-surface/40 p-4 text-danger-bright">{loadError || t('tournament.notFound')}</div></main>;
   }
   const canBulkEdit = Boolean(user && (user.role === "admin" || user.id === tournament.created_by));
   if (tournament.registration_scope === "champion_8") {
@@ -384,30 +384,30 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
         }}
         role="button" aria-disabled={!canOpen} tabIndex={canOpen ? 0 : -1}
         onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if(canOpen) handlePairClick(p1.original_seed||p1.seed,p2.original_seed||p2.seed,label); } }}
-        className={`group relative z-30 flex items-center gap-2 p-1.5 rounded-full border transition-all backdrop-blur-md ${canOpen ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'} ${isResolved ? 'bg-slate-900/90 border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.3)]' : 'bg-slate-900/60 border-slate-700 border-dashed'} ${align === 'right' ? 'flex-row-reverse' : ''}`}
+        className={`group relative z-30 flex items-center gap-2 p-1.5 rounded-full border transition-all backdrop-blur-md ${canOpen ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'} ${isResolved ? 'bg-surface/90 border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.3)]' : 'bg-surface/60 border-line border-dashed'} ${align === 'right' ? 'flex-row-reverse' : ''}`}
         style={{ transform: `scale(${scale})` }}
       >
-        <div className={`relative w-10 h-10 rounded-full shrink-0 border-2 overflow-hidden flex items-center justify-center ${isResolved ? 'border-amber-400 bg-slate-800' : 'border-slate-700 bg-slate-900'}`}>
+        <div className={`relative w-10 h-10 rounded-full shrink-0 border-2 overflow-hidden flex items-center justify-center ${isResolved ? 'border-amber-400 bg-surface-raised' : 'border-line bg-surface'}`}>
           {iconUrl ? (
             <img src={iconUrl} alt="icon" className="w-full h-full object-cover" />
           ) : (
-            <span className="text-[10px] font-black text-blue-500 italic">VS</span>
+            <span className="text-[10px] font-black text-info italic">VS</span>
           )}
           {isResolved && (
-            <div className="absolute -top-1 -right-1 bg-amber-500 text-white rounded-full p-0.5 shadow">
+            <div className="absolute -top-1 -right-1 bg-amber-500 text-slate-950 rounded-full p-0.5 shadow">
               <Trophy size={10} />
             </div>
           )}
         </div>
 
         <div className={`flex flex-col justify-center px-2 min-w-[80px] max-w-[100px] ${align === 'right' ? 'items-end text-right' : 'items-start text-left'}`}>
-          <div className="text-[10px] text-slate-400 font-bold tracking-wider">{isResolved ? `SEED ${winner.seed}` : label}</div>
-          <div className={`text-xs font-black truncate w-full ${isResolved ? 'text-amber-400' : 'text-slate-500 italic'}`}>{isResolved ? winner.name : "未確定"}</div>
+          <div className="text-[10px] text-subtle font-bold tracking-wider">{isResolved ? `SEED ${winner.seed}` : label}</div>
+          <div className={`text-xs font-black truncate w-full ${isResolved ? 'text-warning' : 'text-quiet italic'}`}>{isResolved ? winner.name : "未確定"}</div>
         </div>
 
         {canOpen && (
           <div className="absolute inset-0 flex items-center justify-center bg-blue-600/90 rounded-full opacity-0 group-hover:opacity-100 transition-all z-40">
-            <span className="text-white text-[10px] font-black px-2 text-center leading-tight">{isResolved ? "結果を修正" : "勝敗を登録"}</span>
+            <span className="text-on-action text-[10px] font-black px-2 text-center leading-tight">{isResolved ? "結果を修正" : "勝敗を登録"}</span>
           </div>
         )}
       </div>
@@ -451,11 +451,11 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
 
     return (
       <TournamentBracketViewport>
-      <div className={`relative w-full aspect-square mx-auto bg-slate-950/50 rounded-3xl overflow-hidden border border-white/5 p-4 shadow-inner ${isChampion&&registrationPhases?"min-h-[60rem]":""}`}>
-        <div className="absolute inset-0 opacity-10 pointer-events-none flex items-center justify-center"><Trophy size={400} className="text-blue-500 blur-3xl" /></div>
+      <div className={`relative w-full aspect-square mx-auto bg-surface-inset/50 rounded-3xl overflow-hidden border border-tint/5 p-4 shadow-inner ${isChampion&&registrationPhases?"min-h-[60rem]":""}`}>
+        <div className="absolute inset-0 opacity-10 pointer-events-none flex items-center justify-center"><Trophy size={400} className="text-info blur-3xl" /></div>
         <div className="absolute top-2 left-1/2 -translate-x-1/2 text-center z-10 w-full">
-          <div className="text-xs md:text-sm text-blue-400 font-bold tracking-widest">{isChampion ? "CHAMPION FINALS" : "GROUP QUALIFIERS"}</div>
-          <div className="text-xl md:text-3xl font-black text-slate-100 uppercase tracking-widest">{isChampion ? "チャンピオン対抗戦" : "進級戦"}</div>
+          <div className="text-xs md:text-sm text-info font-bold tracking-widest">{isChampion ? "CHAMPION FINALS" : "GROUP QUALIFIERS"}</div>
+          <div className="text-xl md:text-3xl font-black text-content uppercase tracking-widest">{isChampion ? "チャンピオン対抗戦" : "進級戦"}</div>
         </div>
 
         {/* --- Lines --- */}
@@ -510,16 +510,16 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center space-x-4">
           <Link href="/tournaments/manage" aria-label="大会一覧に戻る">
-            <div className="p-2 bg-white/5 hover:bg-white/10 rounded-full transition-colors cursor-pointer">
-              <ChevronLeft size={24} className="text-slate-400" />
+            <div className="p-2 bg-tint/5 hover:bg-tint/10 rounded-full transition-colors cursor-pointer">
+              <ChevronLeft size={24} className="text-subtle" />
             </div>
           </Link>
-          <h1 className="text-2xl md:text-3xl font-black text-slate-100">トーナメント表</h1>
+          <h1 className="text-2xl md:text-3xl font-black text-content">トーナメント表</h1>
         </div>
         <div className="flex items-center space-x-3">
           <Link
             href={`/tournament/${id}/dashboard`}
-            className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl font-bold shadow-lg shadow-blue-500/20 transition-all text-sm ring-1 ring-white/10"
+            className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-on-action rounded-xl font-bold shadow-lg shadow-blue-500/20 transition-all text-sm ring-1 ring-tint/10"
           >
             <span>📊</span>
             <span>この大会の分析を見る（メンバー専用）</span>
@@ -541,21 +541,21 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
       )}
 
       {/* Bracket View Area */}
-      <div className="bg-slate-900/80 backdrop-blur-xl ring-1 ring-white/10 rounded-3xl shadow-2xl overflow-hidden">
+      <div className="bg-surface/80 backdrop-blur-xl ring-1 ring-tint/10 rounded-3xl shadow-2xl overflow-hidden">
         {/* Tabs */}
-        <div className="flex overflow-x-auto border-b border-white/10 bg-slate-950/80 scrollbar-hide">
+        <div className="flex overflow-x-auto border-b border-tint/10 bg-surface-inset/80 scrollbar-hide">
           {[1, 2, 3, 4, 5, 6, 7, 8].map(t => (
             <button
               key={t}
               onClick={() => setActiveTab(t)}
-              className={`px-4 md:px-6 py-4 font-bold text-xs md:text-sm whitespace-nowrap transition-colors border-b-2 ${activeTab === t ? 'border-blue-500 text-blue-400 bg-blue-500/10' : 'border-transparent text-slate-500 hover:text-slate-300 hover:bg-white/5'}`}
+              className={`px-4 md:px-6 py-4 font-bold text-xs md:text-sm whitespace-nowrap transition-colors border-b-2 ${activeTab === t ? 'border-blue-500 text-info bg-blue-500/10' : 'border-transparent text-quiet hover:text-muted hover:bg-tint/5'}`}
             >
               タブ {String(t).padStart(2, '0')}
             </button>
           ))}
           <button
             onClick={() => setActiveTab("champion")}
-            className={`px-4 md:px-6 py-4 font-black text-xs md:text-sm whitespace-nowrap transition-colors border-b-2 flex items-center space-x-2 ${activeTab === "champion" ? 'border-amber-500 text-amber-400 bg-amber-500/10' : 'border-transparent text-amber-600/70 hover:text-amber-500 hover:bg-white/5'}`}
+            className={`px-4 md:px-6 py-4 font-black text-xs md:text-sm whitespace-nowrap transition-colors border-b-2 flex items-center space-x-2 ${activeTab === "champion" ? 'border-amber-500 text-warning bg-amber-500/10' : 'border-transparent text-amber-600/70 hover:text-warning hover:bg-tint/5'}`}
           >
             <Trophy size={16} />
             <span>チャンピオン対抗戦</span>
@@ -563,7 +563,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
         </div>
 
         {/* Bracket Content */}
-        <div className="p-4 md:p-8 bg-slate-900">
+        <div className="p-4 md:p-8 bg-surface">
           {!bracketData ? (
             <div className="flex justify-center items-center h-[600px]">
               <div className="animate-spin w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full" />
@@ -577,23 +577,23 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
       </div>
 
       {/* Upload Form Area */}
-      {!(registrationPhases && activeTab === "champion" && mode === "deck") && <div ref={formRef} className="bg-slate-900/80 backdrop-blur-xl ring-1 ring-white/10 p-6 rounded-3xl shadow-2xl flex flex-col mt-12 scroll-mt-24">
-        <h2 className="text-2xl font-black mb-6 text-center text-slate-200">データ登録フォーム</h2>
+      {!(registrationPhases && activeTab === "champion" && mode === "deck") && <div ref={formRef} className="bg-surface/80 backdrop-blur-xl ring-1 ring-tint/10 p-6 rounded-3xl shadow-2xl flex flex-col mt-12 scroll-mt-24">
+        <h2 className="text-2xl font-black mb-6 text-center text-content-soft">データ登録フォーム</h2>
         {canEdit && published && mode === "deck" && (
-          <p role="alert" className="mb-4 text-amber-300">{t("arenaPhases.published")}</p>
+          <p role="alert" className="mb-4 text-warning-bright">{t("arenaPhases.published")}</p>
         )}
 
         {/* Mode Switcher */}
-        <div className="flex bg-slate-800 p-1 rounded-xl mb-6 ring-1 ring-white/5 max-w-md mx-auto w-full">
+        <div className="flex bg-surface-raised p-1 rounded-xl mb-6 ring-1 ring-tint/5 max-w-md mx-auto w-full">
           <button
             onClick={() => {if(mode==="match"&&full64MatchDirty&&!window.confirm("未保存の勝敗入力を破棄して編成登録へ移動しますか？"))return;setFull64MatchDirty(false);setMode("deck");}}
-            className={`flex-1 py-3 text-sm font-bold rounded-lg transition-all ${mode === "deck" ? "bg-blue-500 text-white shadow" : "text-slate-400 hover:text-slate-300"}`}
+            className={`flex-1 py-3 text-sm font-bold rounded-lg transition-all ${mode === "deck" ? "bg-blue-500 text-heading shadow" : "text-subtle hover:text-muted"}`}
           >
             編成の登録
           </button>
           <button
             onClick={() => setMode("match")}
-            className={`flex-1 py-3 text-sm font-bold rounded-lg transition-all ${mode === "match" ? "bg-emerald-500 text-white shadow" : "text-slate-400 hover:text-slate-300"}`}
+            className={`flex-1 py-3 text-sm font-bold rounded-lg transition-all ${mode === "match" ? "bg-emerald-500 text-heading shadow" : "text-subtle hover:text-muted"}`}
           >
             勝敗結果の登録
           </button>
@@ -603,11 +603,11 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
           {mode === "deck" ? (
             <div className="space-y-6">
               <div ref={seedFieldRef} className="scroll-mt-24">
-                <label className="block text-sm font-medium text-slate-400 mb-2">シード番号 (1-64)</label>
+                <label className="block text-sm font-medium text-subtle mb-2">シード番号 (1-64)</label>
                 <select
                   value={seed}
                   onChange={(e) => setSeed(parseInt(e.target.value))}
-                  className="w-full bg-slate-800/50 border border-white/10 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all appearance-none"
+                  className="w-full bg-surface-raised/50 border border-control-line rounded-xl px-4 py-3 text-field-ink focus:outline-none focus:ring-2 focus:ring-focus transition-all appearance-none"
                 >
                   {seeds.map(s => (
                     <option key={s} value={s}>シード {s}</option>
@@ -616,7 +616,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
               </div>
 
               {isLoadingRegisteredDecks ? (
-                <p className="py-4 text-center text-sm text-slate-500">編成を読み込んでいます...</p>
+                <p className="py-4 text-center text-sm text-quiet">編成を読み込んでいます...</p>
               ) : registeredDecks.length > 0 && deckScreen === "view" ? (
                 <DeckRegistrationViewer
                   playerName={privateNames.name({seed})}
@@ -655,7 +655,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
                 </div>
               )}
             </div>
-          ) : <><div className="mb-5 grid grid-cols-2 gap-4"><label className="text-xs font-bold text-slate-400">攻撃側（左）<select value={attackerSeed} onChange={event=>{if(full64MatchDirty&&!window.confirm("未保存の勝敗入力を破棄して対戦Playerを変更しますか？"))return;setFull64MatchDirty(false);setAttackerSeed(Number(event.target.value));}} className="mt-1 w-full rounded-xl bg-slate-800 p-3">{seeds.map(value=><option key={value} value={value}>シード {value}</option>)}</select></label><label className="text-right text-xs font-bold text-slate-400">防衛側（右）<select value={defenderSeed} onChange={event=>{if(full64MatchDirty&&!window.confirm("未保存の勝敗入力を破棄して対戦Playerを変更しますか？"))return;setFull64MatchDirty(false);setDefenderSeed(Number(event.target.value));}} className="mt-1 w-full rounded-xl bg-slate-800 p-3 text-left">{seeds.map(value=><option key={value} value={value}>シード {value}</option>)}</select></label></div><MatchResultEditor
+          ) : <><div className="mb-5 grid grid-cols-2 gap-4"><label className="text-xs font-bold text-subtle">攻撃側（左）<select value={attackerSeed} onChange={event=>{if(full64MatchDirty&&!window.confirm("未保存の勝敗入力を破棄して対戦Playerを変更しますか？"))return;setFull64MatchDirty(false);setAttackerSeed(Number(event.target.value));}} className="mt-1 w-full rounded-xl bg-surface-raised p-3">{seeds.map(value=><option key={value} value={value}>シード {value}</option>)}</select></label><label className="text-right text-xs font-bold text-subtle">防衛側（右）<select value={defenderSeed} onChange={event=>{if(full64MatchDirty&&!window.confirm("未保存の勝敗入力を破棄して対戦Playerを変更しますか？"))return;setFull64MatchDirty(false);setDefenderSeed(Number(event.target.value));}} className="mt-1 w-full rounded-xl bg-surface-raised p-3 text-left">{seeds.map(value=><option key={value} value={value}>シード {value}</option>)}</select></label></div><MatchResultEditor
             key={`full64-match-${attackerSeed}-${defenderSeed}-${matchStage}`}
             attacker={{id:attackerSeed,name:`Player ${attackerSeed}`,detail:`シード ${attackerSeed}`,iconUrl:getPlayerIconUrl(getPlayerBySeed(attackerSeed))}}
             defender={{id:defenderSeed,name:`Player ${defenderSeed}`,detail:`シード ${defenderSeed}`,iconUrl:getPlayerIconUrl(getPlayerBySeed(defenderSeed))}}

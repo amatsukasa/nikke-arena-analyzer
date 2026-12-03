@@ -38,10 +38,12 @@
     @apply text-on-action inset-ring-2 inset-ring-white/85;
   }
 
+  .theme-secondary,
   .bulk-deck-button {
     @apply rounded-lg border border-control-line bg-surface px-3 py-2 text-sm text-content enabled:hover:bg-surface-raised disabled:cursor-not-allowed;
   }
 
+  .theme-secondary:disabled,
   .bulk-deck-button:disabled {
     opacity: var(--ui-disabled-opacity);
   }

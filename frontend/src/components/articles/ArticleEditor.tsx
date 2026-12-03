@@ -8,18 +8,18 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { isArticleLink, type ArticleNode } from "@/lib/articles";
 import { ArticleImage, articleTypography } from "./ArticleBody";
 
-const buttonStyle = "min-h-11 rounded-lg border border-white/15 px-3 py-2 text-sm hover:bg-white/10 disabled:opacity-50 aria-pressed:border-sky-400 aria-pressed:bg-sky-500/20";
+const buttonStyle = "min-h-11 rounded-lg border border-tint/15 px-3 py-2 text-sm hover:bg-tint/10 disabled:opacity-50 aria-pressed:border-sky-400 aria-pressed:bg-sky-500/20";
 
 function ImageNodeView({ node, updateAttributes, deleteNode }: NodeViewProps) {
   const { t } = useI18n();
   return (
-    <NodeViewWrapper contentEditable={false} className="my-4 rounded-lg border border-white/10 p-3">
+    <NodeViewWrapper contentEditable={false} className="my-4 rounded-lg border border-tint/10 p-3">
       <ArticleImage id={node.attrs.imageId} caption="" />
-      <label className="block text-sm text-slate-300">
+      <label className="block text-sm text-muted">
         {t("articles.caption")}
         <input value={node.attrs.caption} maxLength={300}
           onChange={event => updateAttributes({ caption: event.target.value })}
-          className="mt-1 block min-h-11 w-full rounded-lg border border-white/15 bg-slate-900 px-3"
+          className="mt-1 block min-h-11 w-full rounded-lg border border-control-line bg-surface px-3"
         />
       </label>
       <button type="button" onClick={deleteNode} className={`${buttonStyle} mt-2`}>{t("articles.removeImage")}</button>
@@ -82,7 +82,7 @@ export default function ArticleEditor({ initialBody, disabled, onChange, onUploa
     content: initialBody,
     immediatelyRender: false,
     editorProps: {
-      attributes: { class: `${articleTypography} min-h-56 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 sm:px-4`,
+      attributes: { class: `${articleTypography} min-h-56 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus sm:px-4`,
         role: "textbox", "aria-multiline": "true", "aria-labelledby": label },
     },
     onUpdate: ({ editor }) => onChange(editor.getJSON()),
@@ -156,9 +156,9 @@ export default function ArticleEditor({ initialBody, disabled, onChange, onUploa
 
   return (
     <div className="min-w-0 space-y-2">
-      <div id={label} className="text-sm font-medium text-slate-200">{t("articles.body")}</div>
-      <div className="overflow-hidden rounded-xl border border-white/15 bg-slate-950">
-        <div className="flex flex-wrap gap-2 border-b border-white/10 bg-slate-900 p-2" role="group" aria-label={t("articles.formatting")}>
+      <div id={label} className="text-sm font-medium text-content-soft">{t("articles.body")}</div>
+      <div className="overflow-hidden rounded-xl border border-tint/15 bg-surface-inset">
+        <div className="flex flex-wrap gap-2 border-b border-tint/10 bg-surface p-2" role="group" aria-label={t("articles.formatting")}>
           <ToolbarButton pressed={active?.paragraph} disabled={uploading || !!link} onClick={() => contentEditor.chain().focus().setParagraph().run()}>{t("articles.paragraph")}</ToolbarButton>
           <ToolbarButton pressed={active?.heading} disabled={uploading || !!link} onClick={() => contentEditor.chain().focus().toggleHeading({ level: 2 }).run()}>{t("articles.heading")}</ToolbarButton>
           <ToolbarButton pressed={active?.bold} disabled={uploading || !!link} onClick={() => contentEditor.chain().focus().toggleBold().run()}>{t("articles.bold")}</ToolbarButton>
@@ -177,20 +177,20 @@ export default function ArticleEditor({ initialBody, disabled, onChange, onUploa
           }} />
         </div>
         {link && (
-          <form className="space-y-2 border-b border-white/10 p-3" onSubmit={applyLink}>
+          <form className="space-y-2 border-b border-tint/10 p-3" onSubmit={applyLink}>
             <label className="block text-sm">
               {t("articles.linkUrl")}
               <input autoFocus value={link.href} maxLength={2048} inputMode="url" autoCapitalize="none"
                 onChange={event => setLink({ ...link, href: event.target.value, invalid: false })}
-                className="mt-1 block min-h-11 w-full rounded-lg border border-white/15 bg-slate-900 px-3" />
+                className="mt-1 block min-h-11 w-full rounded-lg border border-control-line bg-surface px-3" />
             </label>
             {link.text !== undefined && (
               <label className="block text-sm">{t("articles.linkText")}
                 <input value={link.text} onChange={event => setLink({ ...link, text: event.target.value, invalid: false })}
-                  className="mt-1 block min-h-11 w-full rounded-lg border border-white/15 bg-slate-900 px-3" />
+                  className="mt-1 block min-h-11 w-full rounded-lg border border-control-line bg-surface px-3" />
               </label>
             )}
-            {link.invalid && <p role="alert" className="text-sm text-rose-300">{t("articles.invalidLink")}</p>}
+            {link.invalid && <p role="alert" className="text-sm text-loss-bright">{t("articles.invalidLink")}</p>}
             <div className="flex flex-wrap gap-2">
               <button type="submit" className={buttonStyle}>{t("articles.applyLink")}</button>
               {link.text === undefined && link.href && (
@@ -205,8 +205,8 @@ export default function ArticleEditor({ initialBody, disabled, onChange, onUploa
         )}
         <EditorContent editor={editor} />
       </div>
-      {uploading && <p role="status" className="text-sm text-slate-300">{t("articles.uploading")}</p>}
-      {imageError && <p role="alert" className="text-sm text-rose-300">{imageError}</p>}
+      {uploading && <p role="status" className="text-sm text-muted">{t("articles.uploading")}</p>}
+      {imageError && <p role="alert" className="text-sm text-loss-bright">{imageError}</p>}
     </div>
   );
 }

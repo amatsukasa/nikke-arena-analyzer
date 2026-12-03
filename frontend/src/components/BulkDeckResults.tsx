@@ -344,15 +344,15 @@ export default function BulkDeckResults({
   }
 
   function notices() {
-    return <>{error && <p role="alert" className="text-red-300">{error}</p>}
-      {message && <p role="status" className="text-emerald-300">{message}</p>}</>;
+    return <>{error && <p role="alert" className="text-danger-bright">{error}</p>}
+      {message && <p role="status" className="text-success-bright">{message}</p>}</>;
   }
 
-  return <section className="space-y-4 text-slate-100">
-    <div className="space-y-2 rounded-xl border border-slate-700 p-3">
+  return <section className="space-y-4 text-content">
+    <div className="space-y-2 rounded-xl border border-line p-3">
       <h2 className="text-lg font-bold">編成の認識結果</h2>
       <p>未確認 {cards.filter(review).length}/{imageCount} · 未確定のキャラ枠 {unresolvedCount}</p>
-      {(recheckJob || recheckedCount > 0 || recheckFailures > 0) && <p role="status" className="text-sm text-slate-300">
+      {(recheckJob || recheckedCount > 0 || recheckFailures > 0) && <p role="status" className="text-sm text-muted">
         {recheckJob && "他の指揮官の未判定枠を再認識中… "}
         {recheckedCount > 0 && `再認識で ${recheckedCount} 枠を補完。`}
         {recheckFailures > 0 && ` ${recheckFailures} 枚の再認識に失敗しました。`}
@@ -361,7 +361,7 @@ export default function BulkDeckResults({
         stopRecheck.current = true;
         setRecheckNotice("現在の画像が終わり次第、自動再認識を停止します。");
       }}>自動再認識を停止</button>}
-      {recheckNotice && <p role="status" className="text-sm text-amber-200">{recheckNotice}</p>}
+      {recheckNotice && <p role="status" className="text-sm text-warning-emphasis">{recheckNotice}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={filterControl} aria-pressed={!filter} onClick={() => setFilter(false)}>
           <Check aria-hidden="true" size={16} className="invisible group-aria-pressed:visible" /> 全編成
@@ -378,7 +378,7 @@ export default function BulkDeckResults({
     {targets.map(target => {
       const visible = cards.filter(card => card.entry.playerId === target.id && (!filter || review(card)));
       if (!visible.length) return null;
-      return <section key={target.id} className="min-w-0 space-y-2 rounded-xl border border-slate-700 p-3">
+      return <section key={target.id} className="min-w-0 space-y-2 rounded-xl border border-line p-3">
         <div className="flex min-w-0 items-center gap-2">
           {target.icon_url && <img src={target.icon_url} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />}
           <h3 className="font-bold">{label(target.number)}</h3>
@@ -387,16 +387,16 @@ export default function BulkDeckResults({
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{visible.map(card => {
           const {entry, result, slots} = card;
           return <article key={entry.cell} id={"bulk-result-" + entry.cell} tabIndex={-1}
-            className="flex min-w-0 scroll-mt-4 flex-col gap-2 rounded-lg border border-slate-700 p-2">
+            className="flex min-w-0 scroll-mt-4 flex-col gap-2 rounded-lg border border-line p-2">
             <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
               <h4 className="font-semibold">ROUND {String(entry.round).padStart(2, "0")}</h4>
-              <span className={review(card) ? "text-amber-200" : "text-emerald-300"}>
+              <span className={review(card) ? "text-warning-emphasis" : "text-success-bright"}>
                 {result?.status === "failure" ? "解析失敗" : confirmed[entry.cell] && ready(card) ? "確認済み"
                   : Object.values(edits[entry.cell] ?? {}).some(edit => edit && !edit.rechecked) ? "手動補正済み・要確認" : result ? "要確認" : "未処理"}
               </span>
             </div>
-            {result?.status === "failure" && <p className="text-xs text-amber-200">{result.message}</p>}
-            {result?.status === "success" && result.detectedRound == null && <p className="text-xs text-amber-200">元画像のROUNDを確認してください。</p>}
+            {result?.status === "failure" && <p className="text-xs text-warning-emphasis">{result.message}</p>}
+            {result?.status === "success" && result.detectedRound == null && <p className="text-xs text-warning-emphasis">元画像のROUNDを確認してください。</p>}
             <ol className="grid min-w-0 grid-cols-5 gap-1">{slots.map((slot, position) => {
               const info = slot.id == null ? undefined : byId.get(slot.id);
               const name = characterName(slot.id);
@@ -404,12 +404,12 @@ export default function BulkDeckResults({
               const unrecognized = slot.id == null && result?.status === "success";
               const preview = result?.status === "success" ? result.team.characters[position]?.preview_image_data_url : null;
               const duplicate = slot.id != null && duplicateIds.get(entry.playerId)?.has(slot.id);
-              const warningRing = unrecognized ? "inset-ring-2 inset-ring-red-500" : duplicate ? "inset-ring-2 inset-ring-amber-400" : "";
+              const warningRing = unrecognized ? "inset-ring-2 inset-ring-danger" : duplicate ? "inset-ring-2 inset-ring-warning" : "";
               return <li key={position} className="min-w-0">
                 <button type="button" id={`bulk-result-${entry.cell}-slot-${position}`}
                   disabled={busyNow} aria-label={`ROUND ${entry.round} 配置 ${position + 1} ${name}を編集`}
                   onClick={() => showSlot(entry.cell, position)}
-                  className={`control-focus flex w-full min-w-0 flex-col items-center gap-1 rounded border border-slate-500 bg-slate-900 p-1 text-xs text-slate-100 enabled:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 ${warningRing}`}>
+                  className={`control-focus flex w-full min-w-0 flex-col items-center gap-1 rounded border border-control-line bg-surface p-1 text-xs text-content enabled:hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-50 ${warningRing}`}>
                   <span>{position + 1}</span>
                   <AnalysisCharacterCrop imageUrl={slot.id === EMPTY_SLOT ? null : preview || registrationCharacterImageUrl(slot, info)}
                     alt={preview ? `配置 ${position + 1} の切り出し画像` : name}
@@ -418,22 +418,22 @@ export default function BulkDeckResults({
                     className={`flex h-9 w-full shrink-0 items-center justify-center break-all rounded px-0.5 text-center text-[11px] leading-3 ${collectionBadgeClass(slot.collection_level)}`}>
                     {slot.collection_level === "none" ? "なし" : collection}
                   </span>
-                  <span className={`max-w-full break-all ${unrecognized ? "font-bold text-red-400" : ""}`}>{name}</span>
-                  {result && edits[entry.cell]?.[position]?.rechecked === result && <span className="text-sky-300">再認識</span>}
-                  {duplicate && <span className="text-amber-200">重複</span>}
+                  <span className={`max-w-full break-all ${unrecognized ? "font-bold text-danger" : ""}`}>{name}</span>
+                  {result && edits[entry.cell]?.[position]?.rechecked === result && <span className="text-link-bright">再認識</span>}
+                  {duplicate && <span className="text-warning-emphasis">重複</span>}
                 </button>
               </li>;
             })}</ol>
             <footer className="mt-auto flex flex-col items-start gap-1 text-xs">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <button type="button" className="control-focus rounded text-sky-300 underline" onClick={() => inspect(card)}>元画像・プレビュー</button>
-                <label className={busyNow ? "text-sky-300 opacity-50" : "cursor-pointer rounded text-sky-300 underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cyan-300"}>画像を差し替えて再解析
+                <button type="button" className="control-focus rounded text-link-bright underline" onClick={() => inspect(card)}>元画像・プレビュー</button>
+                <label className={busyNow ? "text-link-bright opacity-50" : "cursor-pointer rounded text-link-bright underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cyan-300"}>画像を差し替えて再解析
                   <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busyNow}
                     onChange={event => { const file = event.currentTarget.files?.[0]; if (file) replace(entry.cell, file); event.currentTarget.value = ""; }} />
                 </label>
               </div>
               <label className="inline-flex min-h-8 items-center gap-1.5">
-                <input type="checkbox" className="control-focus shrink-0 accent-cyan-300" disabled={busyNow || !ready(card)} checked={Boolean(confirmed[entry.cell])}
+                <input type="checkbox" className="control-focus shrink-0 accent-focus" disabled={busyNow || !ready(card)} checked={Boolean(confirmed[entry.cell])}
                   onChange={event => setConfirmed(current => ({ ...current, [entry.cell]: event.target.checked }))} />
                 この編成を確認済みにする
               </label>
@@ -442,31 +442,31 @@ export default function BulkDeckResults({
         })}</div>
       </section>;
     })}
-    <section className="space-y-3 rounded-xl border border-slate-700 p-4">
+    <section className="space-y-3 rounded-xl border border-line p-4">
       <button type="button" className={control} disabled={busyNow || !allReady || allConfirmed}
         onClick={() => setConfirmed(Object.fromEntries(cards.map(card => [card.entry.cell, true])))}>
         {imageCount}編成を確認済みにする
       </button>
-      {existing.length > 0 && <div className="space-y-2 text-sm text-amber-200">
+      {existing.length > 0 && <div className="space-y-2 text-sm text-warning-emphasis">
         <p>{phaseLabel}編成が登録済みの枠 · {existing.map(target => label(target.number)).join("、")}</p>
-        <label><input type="checkbox" className="control-focus accent-cyan-300" checked={overwrite} disabled={busyNow} onChange={event => setOverwrite(event.target.checked)} /> 登録済み{phaseLabel}編成の変更を確認しました</label>
+        <label><input type="checkbox" className="control-focus accent-focus" checked={overwrite} disabled={busyNow} onChange={event => setOverwrite(event.target.checked)} /> 登録済み{phaseLabel}編成の変更を確認しました</label>
       </div>}
-      <button type="button" className="control-focus rounded-lg border border-emerald-400 bg-emerald-700 px-4 py-2 font-semibold text-white enabled:hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+      <button type="button" className="control-focus rounded-lg border border-emerald-400 bg-emerald-700 px-4 py-2 font-semibold text-on-action enabled:hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
         disabled={busyNow || rechecking || !allConfirmed || (existing.length > 0 && !overwrite)} onClick={save}>
         {operation === "save" ? "保存中…" : imageCount + "編成を一括保存"}
       </button>
-      {!selected && error && <p role="alert" className="text-red-300">{error}</p>}
+      {!selected && error && <p role="alert" className="text-danger-bright">{error}</p>}
     </section>
     {selected && picked && chosen && <Dialog.Root open onOpenChange={open => { if (!open) closeSlot(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-scrim/75" />
         <Dialog.Content aria-describedby={askForTemplate ? "bulk-template-description" : undefined}
-          className="fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,34rem)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl border border-slate-600 bg-slate-950 p-4 text-slate-100">
+          className="fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,34rem)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl border border-line-strong bg-dialog p-4 text-content">
       <div className="space-y-3">
         <Dialog.Title className="text-lg font-bold">{askForTemplate ? "テンプレートに追加しますか？"
           : `${label(picked.entry.targetNumber)} · ROUND ${picked.entry.round} · 配置 ${selected.position + 1}`}</Dialog.Title>
         {slotNotice && <p role={slotNotice.type === "error" ? "alert" : "status"}
-          className={slotNotice.type === "error" ? "text-red-300" : "text-emerald-300"}>{slotNotice.text}</p>}
+          className={slotNotice.type === "error" ? "text-danger-bright" : "text-success-bright"}>{slotNotice.text}</p>}
         {chosenPreview && <AnalysisCharacterCrop imageUrl={chosenPreview} alt="元画像から切り出したキャラクター"
           fallback="画像なし" className="size-28 rounded-lg" />}
         {askForTemplate && templateId != null ? <>
@@ -507,7 +507,7 @@ export default function BulkDeckResults({
               {operation === "template" ? "追加中…" : "テンプレートを追加"}
             </button>}
         </div>
-        {canAdopt && rerun && <div className="space-y-2 rounded-lg border border-slate-700 p-2">
+        {canAdopt && rerun && <div className="space-y-2 rounded-lg border border-line p-2">
           <p>再認識候補 {characterName(rerun.predicted_id)}</p>
           {rerun.predicted_id != null && known.has(rerun.predicted_id) && rerun.predicted_id !== chosen.id &&
             <button type="button" className={control} disabled={busyNow} onClick={() => {

@@ -53,22 +53,22 @@ export default function BulkDeckPage() {
   }, [id, group, phase, scope, valid]);
 
   return <main className="mx-auto max-w-7xl space-y-5 p-4 pb-24 md:p-8">
-    <a href={back} className="text-sm text-blue-300 underline">大会画面に戻る</a>
+    <a href={back} className="text-sm text-info-bright underline">大会画面に戻る</a>
     <h1 className="text-2xl font-bold">{phase && (phase !== "initial" || context) && bulkDeckPhaseLabel(phase, champion)}編成一括登録</h1>
-    {context && <p className="text-sm text-slate-300">{champion ? "チャンピオン対抗戦" : phase === "initial"
+    {context && <p className="text-sm text-muted">{champion ? "チャンピオン対抗戦" : phase === "initial"
       ? "タブ " + group.padStart(2, "0") : "チャンピオン対抗戦"} · {context.required_players}人・{context.required_players * 5}枚</p>}
     {!valid || error ? <p role="alert">{error || "対象の大会・タブ・登録段階を確認してください。"}</p>
       : !context ? <p role="status">大会情報を取得中…</p>
-      : context.blocked_reason ? <section className="rounded-lg border border-slate-700 p-4">
+      : context.blocked_reason ? <section className="rounded-lg border border-line p-4">
         <p role="alert">{context.blocked_reason}</p>
-        {!!players.length && <ul className="mt-2 text-sm text-slate-300">{players.map(player => <li key={player.id}>
+        {!!players.length && <ul className="mt-2 text-sm text-muted">{players.map(player => <li key={player.id}>
           {champion ? "対抗戦枠 " : "シード "}{player.number}{player.private_name && <> · <bdi>{player.private_name}</bdi></>}
           {" · "}{player.has_deck ? "登録済み" : "未登録"}
         </li>)}</ul>}
       </section>
-      : players.length !== context.required_players ? <section className="rounded-lg border border-slate-700 p-4">
+      : players.length !== context.required_players ? <section className="rounded-lg border border-line p-4">
         <p>指揮官の登録状況は {players.length}/8 です。先に対象の8人を登録してください。</p>
-        <a href={path + "/bulk-players?group=" + group} className="text-blue-300 underline">指揮官一括登録を開く</a>
+        <a href={path + "/bulk-players?group=" + group} className="text-info-bright underline">指揮官一括登録を開く</a>
       </section> : <BulkDeckReview key={scope} tournamentId={Number(id)} group={Number(group)}
         targets={players} champion={champion} phase={context.phase} revision={context.revision} back={back} />}
   </main>;

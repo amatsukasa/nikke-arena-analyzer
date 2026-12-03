@@ -64,31 +64,31 @@ export default function SecretLoginPage() {
 
   return (
     <div className="auth-wrapper flex items-center justify-center min-h-[80vh] px-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-xl p-8 shadow-2xl">
+      <div className="w-full max-w-md bg-surface border border-line-soft rounded-xl p-8 shadow-2xl">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-bold text-slate-100 flex items-center justify-center gap-2">
+          <h1 className="text-2xl font-bold text-content flex items-center justify-center gap-2">
             🔑 関係者ログイン
           </h1>
-          <p className="text-slate-400 text-sm mt-2">
+          <p className="text-subtle text-sm mt-2">
             NIKKE Arena Analyzer 登録・管理スタッフ専用
           </p>
         </div>
 
         {error && (
-          <div className="bg-red-950/50 border border-red-800 text-red-300 px-4 py-3 rounded-lg text-sm mb-6">
+          <div className="bg-danger-surface/50 border border-danger text-danger-bright px-4 py-3 rounded-lg text-sm mb-6">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label className="block text-slate-300 text-sm font-medium mb-2" htmlFor="email">
+            <label className="block text-muted text-sm font-medium mb-2" htmlFor="email">
               メールアドレス
             </label>
             <input
               id="email"
               type="email"
-              className="control-focus w-full bg-slate-950 border border-slate-500 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-400 transition"
+              className="theme-field w-full px-4 py-3 transition"
               placeholder="name@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -97,13 +97,13 @@ export default function SecretLoginPage() {
           </div>
 
           <div>
-            <label className="block text-slate-300 text-sm font-medium mb-2" htmlFor="password">
+            <label className="block text-muted text-sm font-medium mb-2" htmlFor="password">
               パスワード
             </label>
             <input
               id="password"
               type="password"
-              className="control-focus w-full bg-slate-950 border border-slate-500 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-400 transition"
+              className="theme-field w-full px-4 py-3 transition"
               placeholder="パスワードを入力"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -113,22 +113,22 @@ export default function SecretLoginPage() {
 
           <button
             type="submit"
-            className="control-focus w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-3 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
+            className="control-focus w-full bg-indigo-600 hover:bg-indigo-700 text-on-action font-medium py-3 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={loading}
           >
             {loading ? 'ログイン中...' : 'ログイン'}
           </button>
         </form>
 
-        <div className="text-center mt-6 text-sm text-slate-400">
+        <div className="text-center mt-6 text-sm text-subtle">
           <p>
             アカウントをお持ちでないですか？{' '}
-            <Link href="/secret-register" className="text-indigo-400 hover:underline">
+            <Link href="/secret-register" className="text-navigation hover:underline">
               スタッフ登録はこちら
             </Link>
           </p>
           <div className="mt-4">
-            <Link href="/" className="control-focus rounded text-slate-400 underline hover:text-slate-200 text-xs">
+            <Link href="/" className="control-focus rounded text-subtle underline hover:text-content-soft text-xs">
               ← ダッシュボード（公開表示）に戻る
             </Link>
           </div>

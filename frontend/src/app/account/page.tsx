@@ -80,7 +80,7 @@ export default function AccountPage() {
     }
   };
 
-  const inputClass = "w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-3 text-slate-100 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-950 transition";
+  const inputClass = "w-full bg-surface-inset border border-line rounded-lg px-4 py-3 text-content focus:outline-none focus:border-focus focus:ring-2 focus:ring-focus transition";
 
   return (
     <main className="min-h-screen px-4 py-8 md:py-12">
@@ -92,43 +92,43 @@ export default function AccountPage() {
             </div>
             <div>
               <h1 className="text-2xl font-bold">アカウント情報</h1>
-              <p className="text-sm text-slate-400 mt-1">登録情報とパスワードを変更できます</p>
+              <p className="text-sm text-subtle mt-1">登録情報とパスワードを変更できます</p>
             </div>
           </div>
-          <Link href="/staff" className="p-2 text-slate-400 hover:text-white" title="大会一覧へ戻る">
+          <Link href="/staff" className="p-2 text-subtle hover:text-heading" title="大会一覧へ戻る">
             <ArrowLeft size={22} />
           </Link>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-slate-900 border border-slate-800 rounded-lg p-6 md:p-8 space-y-6">
-          {error && <div role="alert" className="p-3 bg-red-950/50 border border-red-800 rounded-lg text-sm text-red-300">{error}</div>}
-          {success && <div role="status" className="p-3 bg-emerald-950/50 border border-emerald-800 rounded-lg text-sm text-emerald-300">{success}</div>}
+        <form onSubmit={handleSubmit} className="bg-surface border border-line-soft rounded-lg p-6 md:p-8 space-y-6">
+          {error && <div role="alert" className="p-3 bg-danger-surface/50 border border-danger rounded-lg text-sm text-danger-bright">{error}</div>}
+          {success && <div role="status" className="p-3 bg-success-surface/50 border border-success rounded-lg text-sm text-success-bright">{success}</div>}
 
           <div>
-            <label htmlFor="email" className="block text-sm font-medium text-slate-300 mb-2">メールアドレス（ID）</label>
+            <label htmlFor="email" className="block text-sm font-medium text-muted mb-2">メールアドレス（ID）</label>
             <input id="email" type="email" value={email} onChange={e => setEmail(e.target.value)} className={inputClass} required disabled={isLoading} />
           </div>
 
           <div className="grid md:grid-cols-2 gap-5">
             <div>
-              <label htmlFor="providerName" className="block text-sm font-medium text-slate-300 mb-2">指揮官名</label>
+              <label htmlFor="providerName" className="block text-sm font-medium text-muted mb-2">指揮官名</label>
               <input id="providerName" type="text" value={providerName} onChange={e => setProviderName(e.target.value)} className={inputClass} disabled={isLoading} />
             </div>
             <div>
-              <label htmlFor="gameStartDate" className="block text-sm font-medium text-slate-300 mb-2">ゲーム開始日</label>
+              <label htmlFor="gameStartDate" className="block text-sm font-medium text-muted mb-2">ゲーム開始日</label>
               <input id="gameStartDate" type="date" value={gameStartDate} onChange={e => setGameStartDate(e.target.value)} className={inputClass} disabled={isLoading} />
             </div>
           </div>
 
           <div>
-            <label htmlFor="playServer" className="block text-sm font-medium text-slate-300 mb-2">プレイしているサーバー</label>
+            <label htmlFor="playServer" className="block text-sm font-medium text-muted mb-2">プレイしているサーバー</label>
             <select id="playServer" value={playServer} onChange={e => setPlayServer(e.target.value)} className={inputClass} disabled={isLoading}>
               <option value="">未選択</option>
               {SERVER_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </div>
 
-          <div className="border-t border-slate-800 pt-6">
+          <div className="border-t border-line-soft pt-6">
             <h2 className="text-base font-semibold mb-4">パスワード変更</h2>
             <div className="space-y-4">
               <input type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} className={inputClass} placeholder="現在のパスワード" autoComplete="current-password" />

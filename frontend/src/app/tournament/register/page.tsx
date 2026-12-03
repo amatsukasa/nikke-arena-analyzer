@@ -95,39 +95,38 @@ function RegisterForm() {
 
   if (isLoading || !token) {
     return (
-      <div className="loading-screen" style={{ height: '50vh' }}>
-        <div className="spinner"></div>
+      <div role="status" className="grid min-h-[50vh] place-content-center gap-3 text-subtle">
+        <div className="mx-auto size-8 animate-spin rounded-full border-2 border-focus border-t-transparent"></div>
         <p>認証チェック中...</p>
       </div>
     );
   }
 
   return (
-    <div className="auth-wrapper" style={{ maxWidth: '600px' }}>
-      <div className="card">
+    <main className="mx-auto max-w-[600px] px-4 py-6">
+      <div className="rounded-xl border border-line bg-surface p-5 text-content">
         <h1 style={{ fontSize: '1.8rem', marginBottom: '10px', textAlign: 'center' }}>
           📝 大会データの新規登録
         </h1>
-        <p style={{ color: 'var(--text-muted)', textAlign: 'center', marginBottom: '30px' }}>
+        <p className="mb-7 text-center text-subtle">
           対戦結果を入力してください。登録したデータは即座にダッシュボードに反映されます。
         </p>
 
-        {error && <div className="error-msg">{error}</div>}
-        {success && <div className="success-msg">{success}</div>}
+        {error && <div role="alert" className="mb-4 rounded-lg border border-danger bg-danger-surface/60 p-3 text-danger-bright">{error}</div>}
+        {success && <div role="status" className="mb-4 rounded-lg border border-success bg-success-surface/60 p-3 text-success-bright">{success}</div>}
 
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label className="form-label" htmlFor="championshipId">
+        <form className="space-y-4" onSubmit={handleSubmit}>
+          <div className="space-y-1">
+            <label className="block text-sm font-semibold text-muted" htmlFor="championshipId">
               対象の大会名称 (※表記ゆれ防止のため選択式)
             </label>
             <select
               id="championshipId"
-              className="form-input"
+              className="theme-field w-full px-3 py-2 disabled:opacity-50"
               value={selectedChampionshipId}
               onChange={(e) => setSelectedChampionshipId(e.target.value)}
               required
               disabled={!!queryChampionshipId} // URLから遷移した場合は固定
-              style={{ backgroundColor: 'var(--bg-input)' }}
             >
               <option value="" disabled>-- 大会タイトルを選択してください --</option>
               {championships.map((c) => (
@@ -138,17 +137,16 @@ function RegisterForm() {
             </select>
           </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="stage">
+          <div className="space-y-1">
+            <label className="block text-sm font-semibold text-muted" htmlFor="stage">
               大会ステージ
             </label>
             <select
               id="stage"
-              className="form-input"
+              className="theme-field w-full px-3 py-2"
               value={stage}
               onChange={(e) => setStage(e.target.value)}
               required
-              style={{ backgroundColor: 'var(--bg-input)' }}
             >
               <option value="予選">予選</option>
               <option value="準々決勝">準々決勝</option>
@@ -159,15 +157,15 @@ function RegisterForm() {
             </select>
           </div>
 
-          <div className="form-group" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+          <div className="grid grid-cols-2 gap-5">
             <div>
-              <label className="form-label" htmlFor="winnerTeam">
+              <label className="mb-1 block text-sm font-semibold text-muted" htmlFor="winnerTeam">
                 🏆 勝利チーム / 選手
               </label>
               <input
                 id="winnerTeam"
                 type="text"
-                className="form-input"
+                className="theme-field w-full px-3 py-2"
                 placeholder="勝利チーム名"
                 value={winnerTeam}
                 onChange={(e) => setWinnerTeam(e.target.value)}
@@ -175,13 +173,13 @@ function RegisterForm() {
               />
             </div>
             <div>
-              <label className="form-label" htmlFor="loserTeam">
+              <label className="mb-1 block text-sm font-semibold text-muted" htmlFor="loserTeam">
                 💀 敗北チーム / 選手
               </label>
               <input
                 id="loserTeam"
                 type="text"
-                className="form-input"
+                className="theme-field w-full px-3 py-2"
                 placeholder="敗北チーム名"
                 value={loserTeam}
                 onChange={(e) => setLoserTeam(e.target.value)}
@@ -193,7 +191,7 @@ function RegisterForm() {
           <div style={{ display: 'flex', gap: '15px', marginTop: '30px' }}>
             <button
               type="button"
-              className="btn btn-secondary"
+              className="theme-secondary control-focus"
               style={{ flex: 1, padding: '12px' }}
               onClick={() => {
                 router.push('/tournaments/manage');
@@ -203,7 +201,7 @@ function RegisterForm() {
             </button>
             <button
               type="submit"
-              className="btn btn-success"
+              className="control-focus rounded-lg bg-action font-semibold text-on-action hover:bg-action-hover disabled:opacity-50"
               style={{ flex: 2, padding: '12px' }}
               disabled={submitting}
             >
@@ -212,15 +210,15 @@ function RegisterForm() {
           </div>
         </form>
       </div>
-    </div>
+    </main>
   );
 }
 
 export default function RegisterTournamentPage() {
   return (
     <Suspense fallback={
-      <div className="loading-screen" style={{ height: '50vh' }}>
-        <div className="spinner"></div>
+      <div role="status" className="grid min-h-[50vh] place-content-center gap-3 text-subtle">
+        <div className="mx-auto size-8 animate-spin rounded-full border-2 border-focus border-t-transparent"></div>
         <p>読み込み中...</p>
       </div>
     }>
