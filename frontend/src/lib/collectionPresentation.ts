@@ -18,14 +18,14 @@ export function collectionBadgeClass(value?: string | null) {
 
 export function collectionSelectClass(value?: string | null) {
   switch (value) {
-    case "r_0_14": return "border-blue-500 bg-white text-blue-700";
+    case "r_0_14": return "scheme-light border-blue-500 bg-white text-blue-700";
     case "r_15": return "border-blue-500 bg-black text-white";
-    case "sr_0_14": return "border-purple-500 bg-white text-purple-700";
+    case "sr_0_14": return "scheme-light border-purple-500 bg-white text-purple-700";
     case "sr_15": return "border-purple-500 bg-black text-white";
-    case "treasure_0_14": return "border-orange-500 bg-white text-orange-700";
+    case "treasure_0_14": return "scheme-light border-orange-500 bg-white text-orange-700";
     case "treasure_15": return "border-orange-500 bg-black text-white";
-    case "unknown": return "border-red-500 bg-red-50 text-red-700";
-    case "none": return "border-slate-400 bg-white text-slate-700";
-    default: return "border-slate-600 bg-slate-800 text-slate-300";
+    case "unknown": return "scheme-light border-red-500 bg-red-50 text-red-700";
+    case "none": return "scheme-light border-slate-400 bg-white text-slate-700";
+    default: return "border-slate-500 bg-slate-800 text-slate-300";
   }
 }

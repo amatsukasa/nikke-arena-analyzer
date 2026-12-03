@@ -487,7 +487,7 @@ function DashboardContent() {
 
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-3 xl:block xl:space-y-6">
               <div>
-                <div className="text-xs font-bold text-slate-500 mb-3 uppercase tracking-wider">{t('filter.server')}</div>
+                <div className="text-xs font-bold text-slate-400 mb-3 uppercase tracking-wider">{t('filter.server')}</div>
                 <select 
                   value={filterServer}
                   onChange={(e) => {
@@ -517,7 +517,7 @@ function DashboardContent() {
               <div className="hidden h-px w-full bg-white/10 xl:block"></div>
 
               <div>
-                <div className="text-xs font-bold text-slate-500 mb-3 uppercase tracking-wider">{t('filter.season')}</div>
+                <div className="text-xs font-bold text-slate-400 mb-3 uppercase tracking-wider">{t('filter.season')}</div>
                 <select
                   value={filterSeason}
                   onChange={(e) => {
@@ -540,7 +540,7 @@ function DashboardContent() {
               <div className="hidden h-px w-full bg-white/10 xl:block"></div>
 
               <div>
-                <div className="text-xs font-bold text-slate-500 mb-3 uppercase tracking-wider">{t('filter.tournaments')}</div>
+                <div className="text-xs font-bold text-slate-400 mb-3 uppercase tracking-wider">{t('filter.tournaments')}</div>
                 <div className="flex items-center space-x-4 mb-3 px-1">
                   <label className="flex items-center space-x-2 cursor-pointer group">
                     <input type="radio" 
@@ -602,20 +602,23 @@ function DashboardContent() {
           <div className="flex snap-x snap-mandatory bg-slate-900/80 backdrop-blur-xl p-1 rounded-lg md:p-1.5 md:rounded-2xl ring-1 ring-white/10 shadow-2xl overflow-x-auto hide-scrollbar">
             <button
               onClick={() => setActiveTab("summary")}
-              className={`flex snap-start items-center px-3 py-2.5 text-xs md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "summary" ? "bg-sky-700 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+              aria-pressed={activeTab === "summary"}
+              className="dashboard-tab control-focus flex snap-start items-center px-3 py-2.5 text-xs md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-sky-700"
             >
               <span>{t("articles.summary")}</span>
             </button>
             <button 
               onClick={() => setActiveTab("team_winrate")}
-              className={`flex snap-start items-center space-x-1.5 px-3 py-2.5 text-xs md:space-x-2 md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "team_winrate" ? "bg-pink-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+              aria-pressed={activeTab === "team_winrate"}
+              className="dashboard-tab control-focus flex snap-start items-center space-x-1.5 px-3 py-2.5 text-xs md:space-x-2 md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-pink-700"
             >
               <Users size={18} />
               <span>Win Rate</span>
             </button>
             <button 
               onClick={() => setActiveTab("matchups")}
-              className={`flex snap-start items-center space-x-1.5 px-3 py-2.5 text-xs md:space-x-2 md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "matchups" ? "bg-purple-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+              aria-pressed={activeTab === "matchups"}
+              className="dashboard-tab control-focus flex snap-start items-center space-x-1.5 px-3 py-2.5 text-xs md:space-x-2 md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-purple-700"
             >
               <Swords size={18} />
               <span>Details</span>
@@ -623,14 +626,16 @@ function DashboardContent() {
 
             <button 
               onClick={() => setActiveTab("search")}
-              className={`flex snap-start items-center space-x-1.5 px-3 py-2.5 text-xs md:space-x-2 md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "search" ? "bg-emerald-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+              aria-pressed={activeTab === "search"}
+              className="dashboard-tab control-focus flex snap-start items-center space-x-1.5 px-3 py-2.5 text-xs md:space-x-2 md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-emerald-700"
             >
               <Search size={18} />
               <span>Team Search</span>
             </button>
             <button
               onClick={() => setActiveTab("overview")}
-              className={`flex snap-start items-center space-x-1.5 px-3 py-2.5 text-xs md:space-x-2 md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "overview" ? "bg-blue-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+              aria-pressed={activeTab === "overview"}
+              className="dashboard-tab control-focus flex snap-start items-center space-x-1.5 px-3 py-2.5 text-xs md:space-x-2 md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-blue-700"
             >
               <TrendingUp size={18} />
               <span>Trends</span>
@@ -877,7 +882,7 @@ function DashboardContent() {
                                         <span className="text-slate-500 text-[10px]">{ps.wins}W {ps.total - ps.wins}L</span>
                                       </>
                                     ) : (
-                                      <span className="text-slate-600 text-xs">{t('stats.noMatches')}</span>
+                                      <span className="text-slate-400 text-xs">{t('stats.noMatches')}</span>
                                     )}
                                   </td>
                                   <td className="py-2 px-2">
@@ -996,10 +1001,10 @@ function DashboardContent() {
                           "ベスト4":  "bg-orange-500/20 text-orange-400 ring-orange-500/50",
                           "ベスト8":  "bg-blue-500/20 text-blue-400 ring-blue-500/50",
                           "ベスト16": "bg-purple-500/20 text-purple-400 ring-purple-500/50",
-                          "ベスト32": "bg-slate-700/60 text-slate-400 ring-slate-600/50",
-                          "ベスト64": "bg-slate-800/60 text-slate-500 ring-slate-700/50",
+                          "ベスト32": "bg-slate-700/60 text-slate-300 ring-slate-600/50",
+                          "ベスト64": "bg-slate-800/60 text-slate-300 ring-slate-700/50",
                         };
-                        const teamResultClass = teamResultColors[team.best_result] ?? "bg-slate-800/60 text-slate-500 ring-slate-700/50";
+                        const teamResultClass = teamResultColors[team.best_result] ?? "bg-slate-800/60 text-slate-300 ring-slate-700/50";
                         return (
                           <div key={idx} onClick={() => handleTeamClick(team.canonical_id, team)} className="flex flex-col bg-slate-800/50 hover:bg-slate-700/60 cursor-pointer transition-colors p-4 rounded-xl ring-1 ring-white/5 space-y-3">
                             {/* 編成アイコン行 */}

@@ -896,7 +896,7 @@ export default function AdminPage() {
                         <td className="p-4 text-slate-400 text-xs">{c.manufacturer || '-'}</td>
                         <td className="p-4 text-slate-400">{c.weapon || '-'}</td>
                         <td className="p-4">
-                          <span className={c.is_arena_relevant ? 'text-emerald-400 font-bold' : 'text-slate-600'}>
+                          <span className={c.is_arena_relevant ? 'text-emerald-400 font-bold' : 'text-slate-400'}>
                             {c.is_arena_relevant ? '対象' : '対象外'}
                           </span>
                         </td>
@@ -914,7 +914,7 @@ export default function AdminPage() {
                               {c.template_count}枚を見る →
                             </button>
                           ) : (
-                            <span className="whitespace-nowrap px-2 py-0.5 text-xs text-slate-500">
+                            <span className="whitespace-nowrap px-2 py-0.5 text-xs text-slate-400">
                               0枚
                             </span>
                           )}

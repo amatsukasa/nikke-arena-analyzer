@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
+import { Check } from "lucide-react";
 import AnalysisCharacterCrop from "./AnalysisCharacterCrop";
 import CharacterSearchSelect from "./CharacterSearchSelect";
 import type { RegistrationCharacter } from "./DeckRegistrationEditor";
@@ -16,7 +17,8 @@ import { prepareAnalysisImage } from "../lib/deckImagePreparation";
 import { registrationCharacterImageUrl } from "../lib/deckRegistration";
 import { bulkDeckPhaseLabel, bulkDeckQuery, type BulkDeckPhase } from "../lib/bulkDeckScope";
 
-const control = "rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm disabled:opacity-45";
+const control = "bulk-deck-button control-focus";
+const filterControl = control + " group inline-flex items-center gap-1.5";
 type Crop = { png: string; receipt: string; predicted_id: number | null };
 type Selection = { cell: number; position: number };
 type SlotNotice = { type: "success" | "error"; text: string };
@@ -346,7 +348,7 @@ export default function BulkDeckResults({
       {message && <p role="status" className="text-emerald-300">{message}</p>}</>;
   }
 
-  return <section className="space-y-4">
+  return <section className="space-y-4 text-slate-100">
     <div className="space-y-2 rounded-xl border border-slate-700 p-3">
       <h2 className="text-lg font-bold">編成の認識結果</h2>
       <p>未確認 {cards.filter(review).length}/{imageCount} · 未確定のキャラ枠 {unresolvedCount}</p>
@@ -361,8 +363,12 @@ export default function BulkDeckResults({
       }}>自動再認識を停止</button>}
       {recheckNotice && <p role="status" className="text-sm text-amber-200">{recheckNotice}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={control} aria-pressed={!filter} onClick={() => setFilter(false)}>全編成</button>
-        <button type="button" className={control} aria-pressed={filter} onClick={() => setFilter(true)}>要確認のみ</button>
+        <button type="button" className={filterControl} aria-pressed={!filter} onClick={() => setFilter(false)}>
+          <Check aria-hidden="true" size={16} className="invisible group-aria-pressed:visible" /> 全編成
+        </button>
+        <button type="button" className={filterControl} aria-pressed={filter} onClick={() => setFilter(true)}>
+          <Check aria-hidden="true" size={16} className="invisible group-aria-pressed:visible" /> 要確認のみ
+        </button>
         <button type="button" className={control} disabled={!firstUnresolved}
           onClick={() => goTo(firstUnresolved, firstUnresolved?.slots.findIndex(slot => unresolved(slot, known)))}>未確定のキャラ枠へ</button>
         <button type="button" className={control} disabled={!firstFailure} onClick={() => goTo(firstFailure)}>解析失敗箇所へ</button>
@@ -403,7 +409,7 @@ export default function BulkDeckResults({
                 <button type="button" id={`bulk-result-${entry.cell}-slot-${position}`}
                   disabled={busyNow} aria-label={`ROUND ${entry.round} 配置 ${position + 1} ${name}を編集`}
                   onClick={() => showSlot(entry.cell, position)}
-                  className={`flex w-full min-w-0 flex-col items-center gap-1 rounded bg-slate-900 p-1 text-xs hover:bg-slate-800 disabled:opacity-50 ${warningRing}`}>
+                  className={`control-focus flex w-full min-w-0 flex-col items-center gap-1 rounded border border-slate-500 bg-slate-900 p-1 text-xs text-slate-100 enabled:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 ${warningRing}`}>
                   <span>{position + 1}</span>
                   <AnalysisCharacterCrop imageUrl={slot.id === EMPTY_SLOT ? null : preview || registrationCharacterImageUrl(slot, info)}
                     alt={preview ? `配置 ${position + 1} の切り出し画像` : name}
@@ -420,14 +426,14 @@ export default function BulkDeckResults({
             })}</ol>
             <footer className="mt-auto flex flex-col items-start gap-1 text-xs">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <button type="button" className="underline" onClick={() => inspect(card)}>元画像・プレビュー</button>
-                <label className={busyNow ? "opacity-40" : "cursor-pointer underline"}>画像を差し替えて再解析
+                <button type="button" className="control-focus rounded text-sky-300 underline" onClick={() => inspect(card)}>元画像・プレビュー</button>
+                <label className={busyNow ? "text-sky-300 opacity-50" : "cursor-pointer rounded text-sky-300 underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cyan-300"}>画像を差し替えて再解析
                   <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busyNow}
                     onChange={event => { const file = event.currentTarget.files?.[0]; if (file) replace(entry.cell, file); event.currentTarget.value = ""; }} />
                 </label>
               </div>
               <label className="inline-flex min-h-8 items-center gap-1.5">
-                <input type="checkbox" className="shrink-0" disabled={busyNow || !ready(card)} checked={Boolean(confirmed[entry.cell])}
+                <input type="checkbox" className="control-focus shrink-0 accent-cyan-300" disabled={busyNow || !ready(card)} checked={Boolean(confirmed[entry.cell])}
                   onChange={event => setConfirmed(current => ({ ...current, [entry.cell]: event.target.checked }))} />
                 この編成を確認済みにする
               </label>
@@ -443,9 +449,9 @@ export default function BulkDeckResults({
       </button>
       {existing.length > 0 && <div className="space-y-2 text-sm text-amber-200">
         <p>{phaseLabel}編成が登録済みの枠 · {existing.map(target => label(target.number)).join("、")}</p>
-        <label><input type="checkbox" checked={overwrite} disabled={busyNow} onChange={event => setOverwrite(event.target.checked)} /> 登録済み{phaseLabel}編成の変更を確認しました</label>
+        <label><input type="checkbox" className="control-focus accent-cyan-300" checked={overwrite} disabled={busyNow} onChange={event => setOverwrite(event.target.checked)} /> 登録済み{phaseLabel}編成の変更を確認しました</label>
       </div>}
-      <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold disabled:opacity-45"
+      <button type="button" className="control-focus rounded-lg border border-emerald-400 bg-emerald-700 px-4 py-2 font-semibold text-white enabled:hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
         disabled={busyNow || rechecking || !allConfirmed || (existing.length > 0 && !overwrite)} onClick={save}>
         {operation === "save" ? "保存中…" : imageCount + "編成を一括保存"}
       </button>
@@ -486,7 +492,7 @@ export default function BulkDeckResults({
           }} />
         </fieldset>
         <label className="grid gap-1 text-sm">コレクション
-          <select aria-label="コレクション" className={control + " " + collectionSelectClass(chosen.collection_level)} disabled={busyNow || chosen.id === EMPTY_SLOT}
+          <select aria-label="コレクション" className={"control-focus rounded-lg border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 " + collectionSelectClass(chosen.collection_level)} disabled={busyNow || chosen.id === EMPTY_SLOT}
             value={chosen.id === EMPTY_SLOT ? "" : chosen.collection_level ?? "unknown"}
             onChange={event => updateSlot(selected.cell, selected.position, { id: chosen.id, collection_level: event.target.value })}>
             {chosen.id === EMPTY_SLOT ? <option value="">空き枠</option> :

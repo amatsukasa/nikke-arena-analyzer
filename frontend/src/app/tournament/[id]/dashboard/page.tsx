@@ -634,63 +634,72 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
       <div className="flex bg-slate-900/80 backdrop-blur-xl p-1.5 rounded-2xl ring-1 ring-white/10 shadow-2xl overflow-x-auto">
         <button
           onClick={() => setActiveTab("review")}
-          className={`flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "review" ? "bg-slate-600 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+          aria-pressed={activeTab === "review"}
+          className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-slate-600"
         >
           <ShieldAlert size={18} />
           <span>入力確認</span>
         </button>
         <button
           onClick={() => setActiveTab("summary")}
-          className={`flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "summary" ? "bg-blue-600 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+          aria-pressed={activeTab === "summary"}
+          className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-blue-700"
         >
           <Layers3 size={18} />
           <span>Summary</span>
         </button>
         <button
           onClick={() => setActiveTab("team_winrate")}
-          className={`flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "team_winrate" ? "bg-pink-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+          aria-pressed={activeTab === "team_winrate"}
+          className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-pink-700"
         >
           <Users size={18} />
           <span>Win Rate</span>
         </button>
         <button 
           onClick={() => setActiveTab("matchups")}
-          className={`flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "matchups" ? "bg-purple-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+          aria-pressed={activeTab === "matchups"}
+          className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-purple-700"
         >
           <Swords size={18} />
           <span>Details</span>
         </button>
         <button 
           onClick={() => setActiveTab("search")}
-          className={`flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "search" ? "bg-emerald-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+          aria-pressed={activeTab === "search"}
+          className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-emerald-700"
         >
           <Search size={18} />
           <span>Team Search</span>
         </button>
         <button
           onClick={() => setActiveTab("overview")}
-          className={`flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "overview" ? "bg-blue-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+          aria-pressed={activeTab === "overview"}
+          className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-blue-700"
         >
           <TrendingUp size={18} />
           <span>Trends</span>
         </button>
         <button
           onClick={() => setActiveTab("winrate")}
-          className={`flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "winrate" ? "bg-red-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+          aria-pressed={activeTab === "winrate"}
+          className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-red-700"
         >
           <Trophy size={18} />
           <span>{t('dashboard.characterWinRateTab')}</span>
         </button>
         <button
           onClick={() => setActiveTab("my_dashboard")}
-          className={`flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "my_dashboard" ? "bg-amber-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+          aria-pressed={activeTab === "my_dashboard"}
+          className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-amber-800"
         >
           <UserIcon size={18} />
           <span>{t('dashboard.playerStatsTab')}</span>
         </button>
         <button
           onClick={() => setActiveTab("best8")}
-          className={`flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap ${activeTab === "best8" ? "bg-indigo-500 text-white shadow-lg" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
+          aria-pressed={activeTab === "best8"}
+          className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-indigo-700"
         >
           <Trophy size={18} />
           <span>{t("dashboard.best8Compositions")}</span>
@@ -1030,10 +1039,10 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
                           "ベスト4":  "bg-orange-500/20 text-orange-400 ring-orange-500/50",
                           "ベスト8":  "bg-blue-500/20 text-blue-400 ring-blue-500/50",
                           "ベスト16": "bg-purple-500/20 text-purple-400 ring-purple-500/50",
-                          "ベスト32": "bg-slate-700/60 text-slate-400 ring-slate-600/50",
-                          "ベスト64": "bg-slate-800/60 text-slate-500 ring-slate-700/50",
+                          "ベスト32": "bg-slate-700/60 text-slate-300 ring-slate-600/50",
+                          "ベスト64": "bg-slate-800/60 text-slate-300 ring-slate-700/50",
                         };
-                        const resultClass = resultColors[entry.best_result] ?? "bg-slate-800/60 text-slate-500 ring-slate-700/50";
+                        const resultClass = resultColors[entry.best_result] ?? "bg-slate-800/60 text-slate-300 ring-slate-700/50";
                         return (
                           <tr key={index} className="hover:bg-white/5 transition-colors cursor-pointer group" onClick={() => setSelectedCharId(c.id)}>
                             <td className="p-4 text-center">
@@ -1109,10 +1118,10 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
                       "ベスト4":  "bg-orange-500/20 text-orange-400 ring-orange-500/50",
                       "ベスト8":  "bg-blue-500/20 text-blue-400 ring-blue-500/50",
                       "ベスト16": "bg-purple-500/20 text-purple-400 ring-purple-500/50",
-                      "ベスト32": "bg-slate-700/60 text-slate-400 ring-slate-600/50",
-                      "ベスト64": "bg-slate-800/60 text-slate-500 ring-slate-700/50",
+                      "ベスト32": "bg-slate-700/60 text-slate-300 ring-slate-600/50",
+                      "ベスト64": "bg-slate-800/60 text-slate-300 ring-slate-700/50",
                     };
-                    const resultClass = resultColors[entry.best_result] ?? "bg-slate-800/60 text-slate-500 ring-slate-700/50";
+                    const resultClass = resultColors[entry.best_result] ?? "bg-slate-800/60 text-slate-300 ring-slate-700/50";
                     return (
                       <div
                         key={index}
@@ -1607,7 +1616,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
                                         <span className="text-slate-500 text-[10px]">{ps.wins}W {ps.total - ps.wins}L</span>
                                       </>
                                     ) : (
-                                      <span className="text-slate-600 text-xs">{t('stats.noMatches')}</span>
+                                      <span className="text-slate-400 text-xs">{t('stats.noMatches')}</span>
                                     )}
                                   </td>
                                   <td className="py-2 px-2">
@@ -1726,10 +1735,10 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
                           "ベスト4":  "bg-orange-500/20 text-orange-400 ring-orange-500/50",
                           "ベスト8":  "bg-blue-500/20 text-blue-400 ring-blue-500/50",
                           "ベスト16": "bg-purple-500/20 text-purple-400 ring-purple-500/50",
-                          "ベスト32": "bg-slate-700/60 text-slate-400 ring-slate-600/50",
-                          "ベスト64": "bg-slate-800/60 text-slate-500 ring-slate-700/50",
+                          "ベスト32": "bg-slate-700/60 text-slate-300 ring-slate-600/50",
+                          "ベスト64": "bg-slate-800/60 text-slate-300 ring-slate-700/50",
                         };
-                        const teamResultClass = teamResultColors[team.best_result] ?? "bg-slate-800/60 text-slate-500 ring-slate-700/50";
+                        const teamResultClass = teamResultColors[team.best_result] ?? "bg-slate-800/60 text-slate-300 ring-slate-700/50";
                         return (
                           <div key={idx} onClick={() => handleTeamClick(team.canonical_id, team)} className="flex flex-col bg-slate-800/50 hover:bg-slate-700/60 cursor-pointer transition-colors p-4 rounded-xl ring-1 ring-white/5 space-y-3">
                             {/* 編成アイコン行 */}
