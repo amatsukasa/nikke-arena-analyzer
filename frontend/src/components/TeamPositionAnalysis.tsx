@@ -31,7 +31,7 @@ export default function TeamPositionAnalysis({ positionStats, open, onToggle }: 
                 <div key={position} className="grid grid-cols-2 gap-3 p-3 text-center sm:grid-cols-4 sm:items-center">
                   <div className="text-lg font-black text-white">{t('team.positionValue', { position })}</div>
                   <div><strong className="text-lg text-white">{stat.count}</strong><span className="ml-0.5 text-xs text-slate-500">{t('team.people')}</span><div className="text-xs text-slate-400">({stat.pct}%)</div></div>
-                  <div>{stat.total > 0 && stat.win_rate != null ? <><strong className={`text-lg ${stat.win_rate >= 50 ? "text-emerald-400" : "text-amber-400"}`}>{stat.win_rate}%</strong><div className="text-[10px] text-slate-500">{stat.wins}W {stat.total - stat.wins}L</div></> : <span className="text-xs text-slate-600">{t('stats.noMatches')}</span>}</div>
+                  <div>{stat.total > 0 && stat.win_rate != null ? <><strong className={`text-lg ${stat.win_rate >= 50 ? "text-emerald-400" : "text-amber-400"}`}>{stat.win_rate}%</strong><div className="text-[10px] text-slate-400">{stat.wins}W {stat.total - stat.wins}L</div></> : <span className="text-xs text-slate-400">{t('stats.noMatches')}</span>}</div>
                   <div><CompositionResultBadge team={stat}/></div>
                 </div>
               );

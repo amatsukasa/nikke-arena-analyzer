@@ -88,7 +88,7 @@ export default function SecretLoginPage() {
             <input
               id="email"
               type="email"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-950 transition"
+              className="control-focus w-full bg-slate-950 border border-slate-500 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-400 transition"
               placeholder="name@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -103,7 +103,7 @@ export default function SecretLoginPage() {
             <input
               id="password"
               type="password"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-950 transition"
+              className="control-focus w-full bg-slate-950 border border-slate-500 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-400 transition"
               placeholder="パスワードを入力"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -113,7 +113,7 @@ export default function SecretLoginPage() {
 
           <button
             type="submit"
-            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-3 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
+            className="control-focus w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-3 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={loading}
           >
             {loading ? 'ログイン中...' : 'ログイン'}
@@ -128,7 +128,7 @@ export default function SecretLoginPage() {
             </Link>
           </p>
           <div className="mt-4">
-            <Link href="/" className="text-slate-500 hover:text-slate-300 text-xs">
+            <Link href="/" className="control-focus rounded text-slate-400 underline hover:text-slate-200 text-xs">
               ← ダッシュボード（公開表示）に戻る
             </Link>
           </div>

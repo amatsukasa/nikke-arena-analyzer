@@ -98,15 +98,15 @@ export default function CharacterSearchSelect({
   }, [characters, recentCharIds]);
 
   const buttonStyle = error 
-    ? 'bg-red-950/80 text-red-400 border-2 border-red-500 font-bold shadow-[0_0_10px_rgba(239,68,68,0.5)]'
-    : 'bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700/80';
+    ? 'bg-red-950/80 text-red-300 border-2 border-red-400 font-bold shadow-[0_0_10px_rgba(239,68,68,0.5)]'
+    : 'bg-slate-800 border border-slate-500 text-slate-200 hover:bg-slate-700/80';
 
   const TriggerButton = React.forwardRef<HTMLButtonElement, any>((props, ref) => (
     <button
       ref={ref}
       type="button"
       id={id}
-      className={`relative w-full flex items-center justify-between text-left cursor-pointer sm:text-sm h-11 sm:h-10 px-3 rounded-lg sm:rounded-md transition-colors ${buttonStyle} ${className}`}
+      className={`control-focus relative w-full flex items-center justify-between text-left cursor-pointer sm:text-sm h-11 sm:h-10 px-3 rounded-lg sm:rounded-md transition-colors ${buttonStyle} ${className}`}
       {...props}
     >
       <span className="block truncate pr-2">
@@ -116,7 +116,7 @@ export default function CharacterSearchSelect({
           placeholder
         )}
       </span>
-      <ChevronDown className="h-4 w-4 opacity-50 shrink-0" />
+      <ChevronDown className="h-4 w-4 text-slate-300 shrink-0" />
     </button>
   ));
   TriggerButton.displayName = "TriggerButton";
@@ -138,7 +138,7 @@ export default function CharacterSearchSelect({
         <div className="flex items-center px-3 py-2 sm:py-1">
           <Search className="mr-2 h-5 w-5 sm:h-4 sm:w-4 shrink-0 text-slate-400" />
           <Command.Input
-            className="flex h-10 w-full rounded-md bg-transparent py-3 text-base sm:text-sm outline-none placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="control-focus flex h-10 w-full rounded-md bg-transparent py-3 text-base sm:text-sm placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-50"
             placeholder="キャラ名で検索..."
             // eslint-disable-next-line jsx-a11y/no-autofocus
             autoFocus={!isMobile} // Disable autofocus on mobile to prevent immediate keyboard pop
@@ -245,7 +245,7 @@ function CommandItem({ char, selected, onSelect, showUsage = false }: { char: Ch
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {showUsage && char.usage_count !== undefined && (
-          <span className="text-xs text-slate-500 font-mono">({char.usage_count}回)</span>
+          <span className="text-xs text-slate-300 font-mono">({char.usage_count}回)</span>
         )}
         {selected && <Check className="h-5 w-5 sm:h-4 sm:w-4 text-indigo-400" />}
       </div>

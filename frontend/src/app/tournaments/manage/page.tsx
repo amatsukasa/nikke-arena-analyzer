@@ -299,7 +299,7 @@ export default function Home() {
               </button>
               <button 
                 onClick={logout}
-                className="flex items-center space-x-2 px-4 py-2 bg-red-650 hover:bg-red-500 ring-1 ring-red-500/20 text-red-400 hover:text-white rounded-full font-bold shadow-lg transition-all active:scale-95"
+                className="flex items-center space-x-2 px-4 py-2 control-focus bg-red-950 hover:bg-red-900 ring-1 ring-red-400 text-red-200 hover:text-white rounded-full font-bold shadow-lg transition-all active:scale-95"
               >
                 <LogOut size={16} />
                 <span className="text-sm">ログアウト</span>
@@ -320,7 +320,7 @@ export default function Home() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="text-lg font-bold text-slate-200 group-hover/item:text-blue-400 transition-colors">{t.name}</div>
-                        <span className="text-xs text-slate-500 bg-slate-800 px-2 py-0.5 rounded font-mono">ID: {t.id}</span>
+                        <span className="text-xs text-slate-300 bg-slate-800 px-2 py-0.5 rounded font-mono">ID: {t.id}</span>
                         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold ring-1 ${
                           t.publication_status === "published"
                             ? "bg-emerald-500/10 text-emerald-300 ring-emerald-500/30"
@@ -401,7 +401,7 @@ export default function Home() {
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-slate-900 shadow-2xl ring-1 ring-white/10 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between p-6 border-b border-white/5">
               <h3 className="text-xl font-bold text-slate-100">{editTournamentId ? "大会情報の編集" : "新規大会の作成"}</h3>
-              <button type="button" onClick={closeModal} disabled={isSaving} aria-label="大会フォームを閉じる" className="text-slate-400 hover:text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40">
+              <button type="button" onClick={closeModal} disabled={isSaving} aria-label="大会フォームを閉じる" className="control-focus rounded text-slate-400 hover:text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40">
                 <X size={20} />
               </button>
             </div>
@@ -416,7 +416,7 @@ export default function Home() {
                   <select 
                     value={selectedChampionshipId}
                     onChange={(e) => setChosenChampionshipId(e.target.value)}
-                    className="w-full bg-slate-800/50 border border-white/10 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all mb-4"
+                    className="control-focus w-full bg-slate-800/50 border border-slate-500 rounded-xl px-4 py-3 text-slate-100 transition-all mb-4"
                   >
                     <option value="" disabled>-- 大会タイトルを選択 --</option>
                     {championships.map((c) => (
@@ -444,7 +444,7 @@ export default function Home() {
                           value={scope}
                           checked={registrationScope === scope}
                           onChange={() => setRegistrationScope(scope)}
-                          className="mt-1"
+                          className="control-focus mt-1 accent-cyan-300"
                         />
                         <span className="min-w-0"><span className="block font-bold text-slate-200">{REGISTRATION_SCOPE_LABELS[scope]}</span><span className="mt-1 block text-sm leading-6 text-slate-400">{REGISTRATION_SCOPE_DESCRIPTIONS[scope]}</span></span>
                       </label>
@@ -466,7 +466,7 @@ export default function Home() {
                     providerDateInitialized.current = true;
                     setProviderGameStartDate(event.target.value);
                   }}
-                  className="mt-2 w-full rounded-xl border border-white/10 bg-slate-800/50 px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="control-focus mt-2 w-full rounded-xl border border-slate-500 bg-slate-800/50 px-4 py-3 text-slate-100"
                 />
                 {!editTournamentId && user && !user.game_start_date && (
                   <p id="provider-game-start-date-profile" className="mt-2 text-xs text-amber-300">プロフィールにゲーム開始日が設定されていません。分かる場合は入力してください。</p>
@@ -480,7 +480,7 @@ export default function Home() {
               <button 
                 onClick={handleSave}
                 disabled={championships.length === 0 || isSaving}
-                className="w-full py-3 bg-gradient-to-r from-blue-500 to-indigo-600 rounded-xl font-bold text-white shadow-lg transition-all hover:shadow-blue-500/25 active:scale-95 disabled:opacity-50"
+                className="control-focus w-full py-3 bg-gradient-to-r from-blue-700 to-indigo-600 rounded-xl font-bold text-white shadow-lg transition-all hover:shadow-blue-500/25 active:scale-95 disabled:opacity-50"
               >
                 {isSaving ? "保存中..." : editTournamentId ? "更新する" : "作成する"}
               </button>

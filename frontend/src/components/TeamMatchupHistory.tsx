@@ -114,7 +114,7 @@ export default function TeamMatchupHistory({
                     {match.tournamentName || t('common.unknown')}
                   </span>
                   <span className="min-w-0 truncate text-slate-400">
-                    {match.attackerName} <span className="text-slate-600">vs</span> {match.defenderName}
+                    {match.attackerName} <span className="text-slate-400">vs</span> {match.defenderName}
                   </span>
                 </div>
                 {match.registration_phase && <div className="text-xs text-blue-300"><RegistrationPhaseLabel phase={match.registration_phase}/></div>}
@@ -138,7 +138,7 @@ export default function TeamMatchupHistory({
                       </div>
                     </div>
                   </div>
-                  <div className="col-start-2 row-start-2 shrink-0 text-center text-sm font-black text-slate-500 xl:col-start-2 xl:row-start-1">VS</div>
+                  <div className="col-start-2 row-start-2 shrink-0 text-center text-sm font-black text-slate-400 xl:col-start-2 xl:row-start-1">VS</div>
                   <div className="contents xl:col-start-3 xl:row-start-1 xl:flex xl:min-w-0 xl:items-center xl:justify-center xl:gap-2">
                     <div data-matchup-side="defender" className={`col-start-2 row-start-3 w-fit max-w-full min-w-0 justify-self-center rounded-xl p-1 sm:p-2 xl:col-start-auto xl:row-start-auto xl:justify-self-auto ${!match.isAttacker ? "bg-purple-500/10 ring-2 ring-purple-400/60" : "ring-1 ring-white/5"}`}>
                       <div className="mb-2 flex items-center justify-center gap-2">
@@ -168,7 +168,7 @@ export default function TeamMatchupHistory({
         <h3 className="font-bold text-white">{t('match.history')}</h3>
         <div className="flex flex-wrap gap-2">
           <select
-            className="rounded-lg border border-white/10 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-purple-500"
+            className="rounded-lg border border-slate-500 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 control-focus"
             value={resultFilter}
             onChange={(event) => setResultFilter(event.target.value as MatchupFilterResult)}
           >
@@ -177,7 +177,7 @@ export default function TeamMatchupHistory({
             <option value="LOSE">{t('match.loss')}</option>
           </select>
           <select
-            className="rounded-lg border border-white/10 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-purple-500"
+            className="rounded-lg border border-slate-500 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 control-focus"
             value={sideFilter}
             onChange={(event) => setSideFilter(event.target.value as MatchupFilterSide)}
           >
@@ -186,7 +186,7 @@ export default function TeamMatchupHistory({
             <option value="DEFENSE">{t('match.defense')}</option>
           </select>
           <select
-            className="rounded-lg border border-white/10 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-purple-500"
+            className="rounded-lg border border-slate-500 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 control-focus"
             value={stageFilter}
             onChange={(event) => setStageFilter(event.target.value)}
           >

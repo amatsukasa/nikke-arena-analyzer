@@ -65,7 +65,7 @@ export function TeamBestResults({ team }: { team: TeamMeaning }) {
   </div>;
 }
 
-export const WIN_RATE_FILTER_CLASS = "h-10 rounded-lg border border-slate-600 bg-slate-800 px-3 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-60";
+export const WIN_RATE_FILTER_CLASS = "h-10 rounded-lg border border-slate-500 bg-slate-800 px-3 text-sm text-slate-200 control-focus disabled:opacity-60";
 
 export function TeamStageFilter({ stage, onStageChange, formal, stages = ["league", "championship", "final"] }: {
   stage: string; onStageChange: (value: string) => void; formal: boolean; stages?: string[];

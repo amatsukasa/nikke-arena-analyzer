@@ -448,7 +448,7 @@ export default function CharacterDetailView({
                             <span className="text-slate-500 text-[10px] sm:text-xs">{ps.wins}W {ps.total - ps.wins}L</span>
                           </>
                         ) : (
-                          <span className="text-slate-600 text-xs sm:text-sm">{t('stats.noMatches')}</span>
+                          <span className="text-slate-400 text-xs sm:text-sm">{t('stats.noMatches')}</span>
                         )}
                       </td>
                       <td className="py-3 sm:py-4 px-2 sm:px-4">

@@ -46,7 +46,7 @@ export default async function RootLayout({
   const showAds = process.env.NIKKE_LOCAL_BULK_TEST !== "1" && !/\/tournament\/[1-9]\d*\/bulk-(?:players|decks)\/?$/.test(pathname);
 
   return (
-    <html lang={locale} className="dark">
+    <html lang={locale}>
       <head>
         {showAds && <script
           async
@@ -55,7 +55,7 @@ export default async function RootLayout({
         />}
       </head>
 
-      <body className={`${inter.className} bg-slate-950 text-slate-100 min-h-screen antialiased`}>
+      <body className={`${inter.className} min-h-screen antialiased`}>
         <I18nProvider locale={locale} messages={messages}>
           <AuthProvider>
             <Navbar />

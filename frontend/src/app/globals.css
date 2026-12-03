@@ -1,10 +1,5 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -12,20 +7,46 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
+@layer base {
   :root {
+    color-scheme: dark;
     --background: #0a0a0a;
     --foreground: #ededed;
   }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: Arial, Helvetica, sans-serif;
+  }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@utility control-focus {
+  &:focus-visible {
+    @apply outline-2 outline-offset-2 outline-cyan-300;
+  }
 }
 
 @layer components {
+  .dashboard-tab {
+    @apply text-slate-300;
+  }
+
+  .dashboard-tab[aria-pressed="false"]:hover {
+    @apply bg-white/5 text-slate-100;
+  }
+
+  .dashboard-tab[aria-pressed="true"] {
+    @apply text-white inset-ring-2 inset-ring-slate-100/85;
+  }
+
+  .bulk-deck-button {
+    @apply rounded-lg border border-slate-500 bg-slate-900 px-3 py-2 text-sm text-slate-100 enabled:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .bulk-deck-button[aria-pressed="true"] {
+    @apply border-cyan-300 bg-sky-950 text-sky-100 enabled:hover:bg-sky-900;
+  }
+
   .drawer-sub-link {
     @apply block rounded-xl px-4 py-3 text-sm font-semibold text-slate-300 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 motion-reduce:transition-none;
   }
