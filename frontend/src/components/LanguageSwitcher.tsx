@@ -43,14 +43,14 @@ export default function LanguageSwitcher() {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-200 ring-1 ring-white/15 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+        className="flex h-11 w-11 items-center justify-center rounded-xl text-content-soft ring-1 ring-tint/15 transition-colors hover:bg-tint/10 hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <Globe aria-hidden="true" className="h-5 w-5" />
       </button>
       {open && (
-        <div role="menu" aria-label={t('language.label')} className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-44 overflow-hidden rounded-xl border border-white/10 bg-slate-900 p-1.5 shadow-2xl">
+        <div role="menu" aria-label={t('language.label')} className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-44 overflow-hidden rounded-xl border border-tint/10 bg-surface p-1.5 shadow-2xl">
           {locales.map((item) => (
-            <button key={item} type="button" role="menuitemradio" aria-checked={item === locale} onClick={() => changeLocale(item)} className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-colors ${item === locale ? 'bg-blue-500/15 text-blue-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}>
+            <button key={item} type="button" role="menuitemradio" aria-checked={item === locale} onClick={() => changeLocale(item)} className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-colors ${item === locale ? 'bg-blue-500/15 text-info-bright' : 'text-muted hover:bg-tint/5 hover:text-heading'}`}>
               <span className="flex h-4 w-4 items-center justify-center">{item === locale && <Check aria-hidden="true" className="h-4 w-4" />}</span>
               {localeNames[item]}
             </button>

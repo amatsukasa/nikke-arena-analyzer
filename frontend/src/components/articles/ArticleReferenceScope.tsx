@@ -30,30 +30,30 @@ export default function ArticleReferenceScope({ championship, saved, pending, on
 
   const live = result?.server === server ? result?.scope : undefined;
   return (
-    <fieldset className="min-w-0 space-y-3 rounded-xl border border-white/15 p-3 text-sm">
+    <fieldset className="min-w-0 space-y-3 rounded-xl border border-tint/15 p-3 text-sm">
       <legend className="px-1 font-medium">{t("seasonSummary.referenceTitle")}</legend>
-      {saved && <p className="text-slate-200"><ReferenceScopeText scope={saved} /></p>}
+      {saved && <p className="text-content-soft"><ReferenceScopeText scope={saved} /></p>}
       <label className="block">
         {t("seasonSummary.referenceServer")}
         <select aria-label={t("seasonSummary.referenceServer")} value={server} onChange={event => {
           const chosen = event.target.value;
           setServer(isPlayServer(chosen) ? chosen : "");
           onCapture(null);
-        }} className="mt-1 block min-h-11 w-full rounded-lg border border-white/15 bg-slate-950 px-3">
+        }} className="mt-1 block min-h-11 w-full rounded-lg border border-control-line bg-field px-3">
           <option value="">{t("seasonSummary.chooseServer")}</option>
           {Object.keys(serverLabels).map((key: PlayServer) => <option key={key} value={key}>{t(serverLabels[key])}</option>)}
         </select>
       </label>
-      {server && live === undefined && <p role="status" className="text-slate-400">{t("articles.loading")}</p>}
-      {live === null && <p role="alert" className="text-rose-300">{t("articles.loadError")}</p>}
+      {server && live === undefined && <p role="status" className="text-subtle">{t("articles.loading")}</p>}
+      {live === null && <p role="alert" className="text-loss-bright">{t("articles.loadError")}</p>}
       {live && (
         <>
-          <p className="text-slate-300">{t("seasonSummary.currentCount", { count: live.tournament_count })}</p>
+          <p className="text-muted">{t("seasonSummary.currentCount", { count: live.tournament_count })}</p>
           <button type="button" onClick={() => onCapture(pending ? null : live.play_server)}
-            className="min-h-11 rounded-lg border border-white/15 px-3 text-sky-200 hover:bg-white/10">
+            className="min-h-11 rounded-lg border border-tint/15 px-3 text-link-emphasis hover:bg-tint/10">
             {t(pending ? "seasonSummary.cancelCapture" : "seasonSummary.capture")}
           </button>
-          {pending && <p role="status" className="text-sky-200">{t("seasonSummary.capturePending")}</p>}
+          {pending && <p role="status" className="text-link-emphasis">{t("seasonSummary.capturePending")}</p>}
         </>
       )}
     </fieldset>

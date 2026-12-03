@@ -81,24 +81,24 @@ export default function ChampionArenaResultsPage() {
       setSaveError(true);
     }
   }
-  return <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100"><div className="mx-auto max-w-4xl space-y-6">
-    <header><h1 className="text-3xl font-black">{t("championArena.title")}</h1><p className="mt-2 text-sm text-slate-400">{t("championArena.description")}</p></header>
+  return <main className="min-h-screen bg-surface-inset px-4 py-8 text-content"><div className="mx-auto max-w-4xl space-y-6">
+    <header><h1 className="text-3xl font-black">{t("championArena.title")}</h1><p className="mt-2 text-sm text-subtle">{t("championArena.description")}</p></header>
     {!storageError && <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
       <Stat label={t("championArena.appearanceCount")} value={t("championArena.appearanceCountValue",{count:stats.appearanceCount})}/><Stat label={t("championArena.bestResult")} value={stats.bestResult?t(resultKeys[stats.bestResult]):"－"}/>
       <Stat label={t("championArena.latestResult")} value={stats.latest?t("championArena.latestResultValue",{tournament:stats.latest.tournament.title,result:t(resultKeys[stats.latest.result])}):"－"}/>
       <Stat label={t("championArena.knownResults")} value={t("championArena.knownResultsValue",{known:stats.knownCount,total:stats.appearanceCount})}/><Stat label={t("championArena.unknownCount")} value={String(stats.unknownCount)}/>
     </section>}
-    {loadError && <p role="alert" className="rounded border border-red-700 p-3 text-red-300">{t("championArena.loadError")}</p>}
-    {(storageError || saveError) && <p role="alert" className="rounded border border-red-700 p-3 text-red-300">{t(storageError ? "championArena.storageError" : "championArena.saveError")}</p>}
-    {loading&&<p className="text-slate-400">{t("common.loading")}</p>}
-    {!loading&&!loadError&&tournaments.length===0&&<p className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-slate-400">{t("championArena.noTournaments")}</p>}
+    {loadError && <p role="alert" className="rounded border border-danger p-3 text-danger-bright">{t("championArena.loadError")}</p>}
+    {(storageError || saveError) && <p role="alert" className="rounded border border-danger p-3 text-danger-bright">{t(storageError ? "championArena.storageError" : "championArena.saveError")}</p>}
+    {loading&&<p className="text-subtle">{t("common.loading")}</p>}
+    {!loading&&!loadError&&tournaments.length===0&&<p className="rounded-xl border border-line-soft bg-surface p-4 text-subtle">{t("championArena.noTournaments")}</p>}
     <section className="space-y-3">{entries.map(entry => {
       const { tournament, result, conflicts } = entry;
       const descriptionId = conflicts.length ? `result-conflict-${tournament.id}` : undefined;
-      return <label key={tournament.id} className="block rounded-xl border border-slate-800 bg-slate-900 p-4">
+      return <label key={tournament.id} className="block rounded-xl border border-line-soft bg-surface p-4">
         <span className="mb-2 block font-bold">{tournament.title}</span>
-        {tournament.source === "legacy_tournament" && <span className="mb-2 block text-xs text-amber-300">{t("championArena.legacyMaster", { id: tournament.tournament_id ?? "—" })}</span>}
-        {descriptionId && <span id={descriptionId} className="mb-2 block text-xs text-amber-300">
+        {tournament.source === "legacy_tournament" && <span className="mb-2 block text-xs text-warning-bright">{t("championArena.legacyMaster", { id: tournament.tournament_id ?? "—" })}</span>}
+        {descriptionId && <span id={descriptionId} className="mb-2 block text-xs text-warning-bright">
           {t("championArena.conflict", { results: conflicts.map(value => t(resultKeys[value])).join(" / ") })}
         </span>}
         <select
@@ -107,7 +107,7 @@ export default function ChampionArenaResultsPage() {
           value={descriptionId ? "" : result}
           disabled={!data || storageError}
           onChange={event => update(entry, event.target.value as ArenaResult)}
-          className="w-full rounded border border-slate-700 bg-slate-950 p-3"
+          className="w-full rounded border border-control-line bg-field p-3"
         >
           {descriptionId && <option value="" disabled>{t("championArena.chooseConflict")}</option>}
           {choices.map(value => <option key={value} value={value}>{t(resultKeys[value])}</option>)}
@@ -116,4 +116,4 @@ export default function ChampionArenaResultsPage() {
     })}</section>
   </div></main>;
 }
-function Stat({label,value}:{label:string;value:string}){return <div className="rounded-xl border border-slate-800 bg-slate-900 p-4"><div className="text-xs text-slate-400">{label}</div><div className="mt-1 font-bold">{value}</div></div>}
+function Stat({label,value}:{label:string;value:string}){return <div className="rounded-xl border border-line-soft bg-surface p-4"><div className="text-xs text-subtle">{label}</div><div className="mt-1 font-bold">{value}</div></div>}

@@ -64,11 +64,11 @@ export default function TeamDisplay({
       {displayChars.map((c: any, i: number) => {
         if (c.id === 9999) {
           return (
-            <div key={i} className="flex flex-col items-center space-y-1 opacity-50">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-slate-800/50 ring-1 ring-white/5 overflow-hidden flex items-center justify-center">
-                <div className="text-slate-600 text-xs">-</div>
+            <div key={i} className="flex flex-col items-center space-y-1">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-surface-raised/50 ring-1 ring-tint/5 overflow-hidden flex items-center justify-center opacity-50" aria-hidden="true">
+                <div className="text-quiet text-xs">-</div>
               </div>
-              <span className="text-[8px] sm:text-[9px] text-slate-500 w-9 sm:w-10 truncate text-center" title={t('character.emptySlot')}>{t('character.emptySlot')}</span>
+              <span className="text-[8px] sm:text-[9px] text-quiet w-9 sm:w-10 truncate text-center" title={t('character.emptySlot')}>{t('character.emptySlot')}</span>
             </div>
           );
         }
@@ -82,7 +82,7 @@ export default function TeamDisplay({
               onCharacterClick(c.id);
             }}
           >
-            <div className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-slate-800 ring-1 ring-white/10 group-hover:ring-blue-500 overflow-hidden flex items-center justify-center transition-all">
+            <div className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-surface-raised ring-1 ring-tint/10 group-hover:ring-blue-500 overflow-hidden flex items-center justify-center transition-all">
               <CharacterIcon character={c} />
               {collectionLevels && (
                 <img
@@ -93,7 +93,7 @@ export default function TeamDisplay({
                 />
               )}
             </div>
-            <span className="text-[8px] sm:text-[9px] text-slate-400 w-9 sm:w-10 truncate text-center" title={c?.name || t('common.unknown')}>{c?.name || t('common.unknown')}</span>
+            <span className="text-[8px] sm:text-[9px] text-subtle w-9 sm:w-10 truncate text-center" title={c?.name || t('common.unknown')}>{c?.name || t('common.unknown')}</span>
           </div>
         );
       })}
@@ -108,7 +108,7 @@ function CharacterIcon({ character }: { character: Character }) {
   useEffect(() => setFailed(false), [url]);
   if (!url || failed) {
     const fallback = character?.name || (character?.id ? `ID:${character.id}` : t('character.imageUnavailable'));
-    return <span className="px-0.5 text-center text-[9px] font-bold leading-tight text-slate-400" title={fallback}>{fallback.slice(0, 6)}</span>;
+    return <span className="px-0.5 text-center text-[9px] font-bold leading-tight text-subtle" title={fallback}>{fallback.slice(0, 6)}</span>;
   }
   return <img src={url} loading="lazy" decoding="async" alt={character?.name || `Character ${character.id}`} className="h-full w-full object-cover" onError={() => setFailed(true)} />;
 }

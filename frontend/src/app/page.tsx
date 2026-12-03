@@ -1,4 +1,6 @@
 "use client";
+
+import { tournamentResultClass } from "@/lib/tournamentResult";
 import dynamicComponent from "next/dynamic";
 import { TeamSearchPanel, TeamWinRatePanel, useTeamSearchFilters, useTeamWinRateFilters } from "@/components/TeamAnalysisPanels";
 import CompositionDetails from "@/components/CompositionDetails";
@@ -20,6 +22,7 @@ import { getCharIconUrl } from "@/utils/charIcon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { localizedTournamentResult } from "@/lib/tournamentResult";
 import { isPlayServer } from "@/lib/seasonSummary";
+import { readBrowserStorage, writeBrowserStorage } from "@/lib/browserStorage";
 
 const SERVER_LABELS: Record<string, string> = {
   KR: "server.kr",
@@ -38,7 +41,7 @@ function PlayerAvatar({ url, seed }: { url?: string | null; seed: number }) {
   const [failed, setFailed] = useState(false);
 
   return (
-    <div className="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center mb-2 font-black text-slate-300 ring-1 ring-white/10 group-hover:ring-amber-400 transition-colors shadow-lg overflow-hidden shrink-0">
+    <div className="w-10 h-10 rounded-full bg-surface-raised flex items-center justify-center mb-2 font-black text-muted ring-1 ring-tint/10 group-hover:ring-amber-400 transition-colors shadow-lg overflow-hidden shrink-0">
       {url && !failed ? (
         <img
           src={url}
@@ -145,7 +148,7 @@ function DashboardContent() {
   const seeds = Array.from({length: 64}, (_, i) => i + 1);
 
   useEffect(() => {
-    const savedSeed = localStorage.getItem(`nikke_dashboard_seed_cross`);
+    const savedSeed = readBrowserStorage('nikke_dashboard_seed_cross');
     if (savedSeed) {
       setSelectedSeed(parseInt(savedSeed));
     }
@@ -155,7 +158,7 @@ function DashboardContent() {
   // 2. シードが変更されたら localStorage に保存
   useEffect(() => {
     if (!isFirstLoad) {
-      localStorage.setItem(`nikke_dashboard_seed_cross`, selectedSeed.toString());
+      writeBrowserStorage('nikke_dashboard_seed_cross', selectedSeed.toString());
     }
   }, [selectedSeed, isFirstLoad]);
 
@@ -179,10 +182,10 @@ function DashboardContent() {
         if (data.length > 0) {
           const availableServers = new Set(data.map(t => t.play_server).filter(Boolean));
           
-          const savedServer = localStorage.getItem('nikke_filter_server');
-          const savedSeason = localStorage.getItem('nikke_filter_season');
-          const savedIsAll = localStorage.getItem('nikke_filter_is_all');
-          const savedSpecificIdsStr = localStorage.getItem('nikke_filter_specific_ids');
+          const savedServer = readBrowserStorage('nikke_filter_server');
+          const savedSeason = readBrowserStorage('nikke_filter_season');
+          const savedIsAll = readBrowserStorage('nikke_filter_is_all');
+          const savedSpecificIdsStr = readBrowserStorage('nikke_filter_specific_ids');
 
           const fallbackServer = availableServers.has("JP") ? "JP" : Array.from(availableServers)[0] as string | undefined;
           const requestedTitle = summaryChampionship || (useSummaryDetails ? linkedDetailsTitle : 0);
@@ -277,10 +280,10 @@ function DashboardContent() {
   // フィルタ状態を localStorage に保存
   useEffect(() => {
     if (isFirstLoad || allTournaments.length === 0) return;
-    localStorage.setItem('nikke_filter_server', filterServer);
-    localStorage.setItem('nikke_filter_season', filterSeason);
-    localStorage.setItem('nikke_filter_is_all', isAllTournamentsSelected.toString());
-    localStorage.setItem('nikke_filter_specific_ids', JSON.stringify(selectedSpecificTournamentIds));
+    writeBrowserStorage('nikke_filter_server', filterServer);
+    writeBrowserStorage('nikke_filter_season', filterSeason);
+    writeBrowserStorage('nikke_filter_is_all', isAllTournamentsSelected.toString());
+    writeBrowserStorage('nikke_filter_specific_ids', JSON.stringify(selectedSpecificTournamentIds));
   }, [filterServer, filterSeason, isAllTournamentsSelected, selectedSpecificTournamentIds, allTournaments, isFirstLoad]);
 
   useEffect(() => {
@@ -364,26 +367,26 @@ function DashboardContent() {
   );
 
   if (allTournaments.length === 0 && activeTab === "summary" && summaryTitle > 0) {
-    return <main className="mx-auto max-w-5xl bg-slate-950 px-4 py-8"><SeasonSummary
+    return <main className="mx-auto max-w-5xl bg-surface-inset px-4 py-8"><SeasonSummary
       selectedId={summaryTitle} onSelect={setSummaryTitle} championships={[{ id: summaryTitle, label: String(summaryTitle) }]}
       server={summaryServer} characters={allCharacters} /></main>;
   }
 
   if (allTournaments.length === 0) {
     return (
-      <div className="flex flex-col min-h-screen bg-slate-950 text-slate-100 font-sans">
+      <div className="flex flex-col min-h-screen bg-surface-inset text-content font-sans">
         <main className="flex-1 max-w-4xl mx-auto px-4 py-16 flex flex-col items-center justify-center text-center">
-          <div className="w-24 h-24 rounded-3xl bg-slate-900 border border-white/10 flex items-center justify-center mb-8 shadow-2xl">
+          <div className="w-24 h-24 rounded-3xl bg-surface border border-tint/10 flex items-center justify-center mb-8 shadow-2xl">
             <span className="text-4xl">📊</span>
           </div>
-          <h1 className="text-3xl font-black mb-4 tracking-tight bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent">
+          <h1 className="text-3xl font-black mb-4 tracking-tight bg-gradient-to-r from-heading via-content-soft to-subtle bg-clip-text text-transparent">
             {t('empty.welcome')}
           </h1>
-          <p className="text-slate-400 text-base max-w-md mb-8 leading-relaxed">
+          <p className="text-subtle text-base max-w-md mb-8 leading-relaxed">
             {t('empty.noTournaments')}<br />
             {t('empty.registerHint')}
           </p>
-          <a href="/tournaments/manage" className="px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold transition-all shadow-xl shadow-blue-500/20">
+          <a href="/tournaments/manage" className="px-6 py-3 bg-blue-600 hover:bg-action text-on-action rounded-xl font-bold transition-all shadow-xl shadow-blue-500/20">
             <span>{t('empty.registerAction')}</span>
           </a>
         </main>
@@ -400,24 +403,24 @@ function DashboardContent() {
         {displayChars.map((c: any, i: number) => {
           if (c.id === 9999) {
             return (
-              <div key={i} className="flex flex-col items-center space-y-1 opacity-50">
-                <div className="w-10 h-10 rounded-lg bg-slate-800/50 ring-1 ring-white/5 overflow-hidden flex items-center justify-center">
-                  <div className="text-slate-600 text-xs">-</div>
+              <div key={i} className="flex flex-col items-center space-y-1">
+                <div className="w-10 h-10 rounded-lg bg-surface-raised/50 ring-1 ring-tint/5 overflow-hidden flex items-center justify-center opacity-50" aria-hidden="true">
+                  <div className="text-quiet text-xs">-</div>
                 </div>
-                <span className="text-[9px] text-slate-500 w-10 truncate text-center" title={t('character.emptySlot')}>{t('character.emptySlot')}</span>
+                <span className="text-[9px] text-quiet w-10 truncate text-center" title={t('character.emptySlot')}>{t('character.emptySlot')}</span>
               </div>
             );
           }
           return (
             <div key={i} className="flex flex-col items-center space-y-1 cursor-pointer group" onClick={(e) => { e.stopPropagation(); setSelectedCharId(c.id); }}>
-              <div className="w-10 h-10 rounded-lg bg-slate-800 ring-1 ring-white/10 group-hover:ring-blue-500 overflow-hidden flex items-center justify-center transition-all">
+              <div className="w-10 h-10 rounded-lg bg-surface-raised ring-1 ring-tint/10 group-hover:ring-blue-500 overflow-hidden flex items-center justify-center transition-all">
                 {getCharIconUrl(c) ? (
                   <img src={getCharIconUrl(c)} loading="lazy" decoding="async" alt={c?.name || t('common.unknown')} className="w-full h-full object-cover" />
                 ) : (
-                  <span className="text-[10px] text-slate-500 font-bold leading-tight text-center">{c?.name?.slice(0, 3) || t('common.unknown')}</span>
+                  <span className="text-[10px] text-quiet font-bold leading-tight text-center">{c?.name?.slice(0, 3) || t('common.unknown')}</span>
                 )}
               </div>
-              <span className="text-[9px] text-slate-400 w-10 truncate text-center" title={c?.name || t('common.unknown')}>{c?.name || t('common.unknown')}</span>
+              <span className="text-[9px] text-subtle w-10 truncate text-center" title={c?.name || t('common.unknown')}>{c?.name || t('common.unknown')}</span>
             </div>
           );
         })}
@@ -447,7 +450,7 @@ function DashboardContent() {
   )).sort() as string[];
 
   return (
-    <main className={`p-3 sm:p-4 md:p-8 max-w-[1400px] mx-auto space-y-4 md:space-y-8 pb-24 overflow-x-hidden ${activeTab === "summary" ? "min-h-screen bg-slate-950" : ""}`}>
+    <main className={`p-3 sm:p-4 md:p-8 max-w-[1400px] mx-auto space-y-4 md:space-y-8 pb-24 overflow-x-hidden ${activeTab === "summary" ? "min-h-screen bg-surface-inset" : ""}`}>
       <h1 className="sr-only">{t('dashboard.title')}</h1>
 
 
@@ -458,36 +461,36 @@ function DashboardContent() {
           <button
             type="button"
             onClick={() => setIsMobileFiltersOpen(open => !open)}
-            className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-slate-900/90 px-4 py-3 text-left ring-1 ring-white/10 xl:hidden"
+            className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-surface/90 px-4 py-3 text-left ring-1 ring-tint/10 xl:hidden"
             aria-expanded={isMobileFiltersOpen}
             aria-controls="mobile-dashboard-filters"
           >
-            <SlidersHorizontal className="h-5 w-5 shrink-0 text-blue-400" />
+            <SlidersHorizontal className="h-5 w-5 shrink-0 text-info" />
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-bold text-slate-100">{t('filter.title')}</span>
-              <span className="block truncate text-xs text-slate-400">
+              <span className="block text-sm font-bold text-content">{t('filter.title')}</span>
+              <span className="block truncate text-xs text-subtle">
                 {t('filter.analysisTarget', { server: SERVER_LABELS[filterServer] ? t(SERVER_LABELS[filterServer]) : filterServer, season: filterSeason, tournaments: isAllTournamentsSelected ? t('filter.allTournaments', { count: allTournaments.filter(item => item.play_server === filterServer && (item.season || "β30") === filterSeason).length }) : t('filter.tournamentCount', { count: selectedTournamentIds.length }) })}
               </span>
             </span>
-            <span className="shrink-0 rounded bg-blue-500/15 px-2 py-1 text-xs font-bold text-blue-300">
+            <span className="shrink-0 rounded bg-blue-500/15 px-2 py-1 text-xs font-bold text-info-bright">
               {t('filter.tournamentCount', { count: selectedTournamentIds.length })}
             </span>
-            <ChevronDown className={`h-5 w-5 shrink-0 text-slate-400 transition-transform ${isMobileFiltersOpen ? "rotate-180" : ""}`} />
+            <ChevronDown className={`h-5 w-5 shrink-0 text-subtle transition-transform ${isMobileFiltersOpen ? "rotate-180" : ""}`} />
           </button>
 
           <div
             id="mobile-dashboard-filters"
-            className={`${isMobileFiltersOpen ? "block" : "hidden"} bg-slate-900/80 backdrop-blur-xl ring-1 ring-white/10 p-4 sm:p-5 xl:p-6 rounded-lg sm:rounded-xl xl:rounded-3xl shadow-2xl xl:sticky xl:top-6 xl:block`}
+            className={`${isMobileFiltersOpen ? "block" : "hidden"} bg-surface/80 backdrop-blur-xl ring-1 ring-tint/10 p-4 sm:p-5 xl:p-6 rounded-lg sm:rounded-xl xl:rounded-3xl shadow-2xl xl:sticky xl:top-6 xl:block`}
           >
-            <h3 className="hidden text-lg font-bold text-slate-100 mb-6 xl:flex items-center space-x-2">
-              <Search size={18} className="text-blue-400" />
+            <h3 className="hidden text-lg font-bold text-content mb-6 xl:flex items-center space-x-2">
+              <Search size={18} className="text-info" />
               <span>{t('filter.title')}</span>
             </h3>
             
 
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-3 xl:block xl:space-y-6">
               <div>
-                <div className="text-xs font-bold text-slate-400 mb-3 uppercase tracking-wider">{t('filter.server')}</div>
+                <div className="text-xs font-bold text-subtle mb-3 uppercase tracking-wider">{t('filter.server')}</div>
                 <select 
                   value={filterServer}
                   onChange={(e) => {
@@ -504,7 +507,7 @@ function DashboardContent() {
                     setIsAllTournamentsSelected(true);
                     setSelectedSpecificTournamentIds([]);
                   }}
-                  className="w-full bg-slate-800 text-slate-200 text-sm rounded-lg border border-white/10 px-3 py-2 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  className="w-full bg-surface-raised text-content-soft text-sm rounded-lg border border-control-line px-3 py-2 outline-none focus:border-focus focus:ring-1 focus:ring-focus"
                 >
                   {playServers.map(server => (
                     <option key={server} value={server} disabled={!availableServers.has(server)}>
@@ -514,10 +517,10 @@ function DashboardContent() {
                 </select>
               </div>
 
-              <div className="hidden h-px w-full bg-white/10 xl:block"></div>
+              <div className="hidden h-px w-full bg-tint/10 xl:block"></div>
 
               <div>
-                <div className="text-xs font-bold text-slate-400 mb-3 uppercase tracking-wider">{t('filter.season')}</div>
+                <div className="text-xs font-bold text-subtle mb-3 uppercase tracking-wider">{t('filter.season')}</div>
                 <select
                   value={filterSeason}
                   onChange={(e) => {
@@ -529,7 +532,7 @@ function DashboardContent() {
                     setIsAllTournamentsSelected(true);
                     setSelectedSpecificTournamentIds([]);
                   }}
-                  className="w-full bg-slate-800 text-slate-200 text-sm rounded-lg border border-white/10 px-3 py-2 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  className="w-full bg-surface-raised text-content-soft text-sm rounded-lg border border-control-line px-3 py-2 outline-none focus:border-focus focus:ring-1 focus:ring-focus"
                 >
                   {Array.from(new Set(allTournaments.filter(t => t.play_server === filterServer).map(t => t.season || "β30").filter(Boolean))).map((s: any) => (
                     <option key={s} value={s}>{s}</option>
@@ -537,31 +540,31 @@ function DashboardContent() {
                 </select>
               </div>
 
-              <div className="hidden h-px w-full bg-white/10 xl:block"></div>
+              <div className="hidden h-px w-full bg-tint/10 xl:block"></div>
 
               <div>
-                <div className="text-xs font-bold text-slate-400 mb-3 uppercase tracking-wider">{t('filter.tournaments')}</div>
+                <div className="text-xs font-bold text-subtle mb-3 uppercase tracking-wider">{t('filter.tournaments')}</div>
                 <div className="flex items-center space-x-4 mb-3 px-1">
                   <label className="flex items-center space-x-2 cursor-pointer group">
                     <input type="radio" 
                       checked={isAllTournamentsSelected} 
                       onChange={() => { setUseSummaryDetails(false); setIsAllTournamentsSelected(true); }}
-                      className="w-4 h-4 text-blue-500 bg-slate-800 border-white/20 focus:ring-blue-500 focus:ring-offset-slate-900" 
+                      className="w-4 h-4 text-info bg-surface-raised border-control-line focus:ring-focus"
                     />
-                    <span className="text-sm font-medium text-slate-300 group-hover:text-white transition-colors">{t('common.all')}</span>
+                    <span className="text-sm font-medium text-muted group-hover:text-heading transition-colors">{t('common.all')}</span>
                   </label>
                   <label className="flex items-center space-x-2 cursor-pointer group">
                     <input type="radio" 
                       checked={!isAllTournamentsSelected} 
                       onChange={() => { setUseSummaryDetails(false); setIsAllTournamentsSelected(false); }}
-                      className="w-4 h-4 text-blue-500 bg-slate-800 border-white/20 focus:ring-blue-500 focus:ring-offset-slate-900" 
+                      className="w-4 h-4 text-info bg-surface-raised border-control-line focus:ring-focus"
                     />
-                    <span className="text-sm font-medium text-slate-300 group-hover:text-white transition-colors">{t('filter.individual')}</span>
+                    <span className="text-sm font-medium text-muted group-hover:text-heading transition-colors">{t('filter.individual')}</span>
                   </label>
                 </div>
                 
                 {!isAllTournamentsSelected && (
-                  <div className="space-y-2.5 max-h-48 overflow-y-auto pr-2 custom-scrollbar mt-2 bg-slate-950/30 p-2 rounded-lg ring-1 ring-white/5">
+                  <div className="space-y-2.5 max-h-48 overflow-y-auto pr-2 custom-scrollbar mt-2 bg-surface-inset/30 p-2 rounded-lg ring-1 ring-tint/5">
                     {allTournaments
                       .filter(t => (t.play_server || "") === filterServer && (t.season || "β30") === filterSeason)
                       .sort((a, b) => new Date(a.provider_game_start_date || 0).getTime() - new Date(b.provider_game_start_date || 0).getTime())
@@ -576,9 +579,9 @@ function DashboardContent() {
                               setSelectedSpecificTournamentIds(selectedSpecificTournamentIds.filter(id => id !== tournament.id));
                             }
                           }}
-                          className="w-4 h-4 rounded bg-slate-800 border-white/20 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-slate-900 transition-colors cursor-pointer"
+                          className="w-4 h-4 rounded bg-surface-raised border-control-line text-success focus:ring-focus transition-colors cursor-pointer"
                         />
-                        <span className="text-xs font-medium text-slate-300 group-hover:text-white transition-colors truncate">
+                        <span className="text-xs font-medium text-muted group-hover:text-heading transition-colors truncate">
                           {tournament.provider_game_start_date ? t('filter.startedAt', { date: tournament.provider_game_start_date }) : (tournament.name || t('filter.tournamentFallback', { id: tournament.id }))}
                         </span>
                       </label>
@@ -589,8 +592,8 @@ function DashboardContent() {
             </div>
             
             <div className="hidden mt-8 p-4 rounded-xl bg-blue-500/10 ring-1 ring-blue-500/20 xl:block">
-              <div className="text-xs text-blue-400 font-bold mb-1">{t('filter.targetTournamentCount')}</div>
-              <div className="text-2xl font-black text-slate-100">{selectedTournamentIds.length}</div>
+              <div className="text-xs text-info font-bold mb-1">{t('filter.targetTournamentCount')}</div>
+              <div className="text-2xl font-black text-content">{selectedTournamentIds.length}</div>
             </div>
           </div>
         </aside>
@@ -598,8 +601,8 @@ function DashboardContent() {
         {/* Main Content Area */}
         <div className="flex-1 space-y-4 md:space-y-8 min-w-0">
           {/* Tabs */}
-          <div className="sticky top-0 z-20 -mx-3 bg-slate-950/95 px-3 py-2 backdrop-blur-xl sm:-mx-4 sm:px-4 md:static md:mx-0 md:bg-transparent md:p-0">
-          <div className="flex snap-x snap-mandatory bg-slate-900/80 backdrop-blur-xl p-1 rounded-lg md:p-1.5 md:rounded-2xl ring-1 ring-white/10 shadow-2xl overflow-x-auto hide-scrollbar">
+          <div className="sticky top-0 z-20 -mx-3 bg-surface-inset/95 px-3 py-2 backdrop-blur-xl sm:-mx-4 sm:px-4 md:static md:mx-0 md:bg-transparent md:p-0">
+          <div className="flex snap-x snap-mandatory bg-surface/80 backdrop-blur-xl p-1 rounded-lg md:p-1.5 md:rounded-2xl ring-1 ring-tint/10 shadow-2xl overflow-x-auto hide-scrollbar">
             <button
               onClick={() => setActiveTab("summary")}
               aria-pressed={activeTab === "summary"}
@@ -644,7 +647,7 @@ function DashboardContent() {
           </div>
 
           {/* Content */}
-          <div className="bg-slate-900/80 backdrop-blur-xl ring-1 ring-white/10 p-3 sm:p-4 md:p-8 rounded-lg sm:rounded-xl md:rounded-3xl shadow-2xl min-h-[500px]">
+          <div className="bg-surface/80 backdrop-blur-xl ring-1 ring-tint/10 p-3 sm:p-4 md:p-8 rounded-lg sm:rounded-xl md:rounded-3xl shadow-2xl min-h-[500px]">
         {activeTab === "summary" && (
           <SeasonSummary selectedId={summaryTitle} onSelect={setSummaryTitle} server={summaryServer}
             characters={allCharacters} championships={Array.from(summaryTitleIds, id => ({
@@ -686,17 +689,17 @@ function DashboardContent() {
   {/* Character Details Modal */}
       {selectedCharId && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim/80 backdrop-blur-sm"
           onClick={() => setSelectedCharId(null)}
         >
           <div
-            className="bg-slate-900 ring-1 ring-white/10 rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl relative"
+            className="bg-surface ring-1 ring-tint/10 rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl relative"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sticky top-0 z-50 flex justify-end p-4 -mb-14 pointer-events-none">
               <button
                 onClick={() => setSelectedCharId(null)}
-                className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/90 text-slate-300 ring-1 ring-white/20 shadow-xl backdrop-blur hover:bg-slate-800 hover:text-white transition-all"
+                className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-surface/90 text-muted ring-1 ring-tint/20 shadow-xl backdrop-blur hover:bg-surface-raised hover:text-heading transition-all"
                 aria-label={t('common.close')}
               >
                 <X size={20} />
@@ -705,7 +708,7 @@ function DashboardContent() {
             {selectedCharacterDetailLoading ? (
               <div className="p-16 flex flex-col items-center justify-center space-y-4">
                 <div className="animate-spin w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full" />
-                <p className="text-slate-400 text-sm font-bold">{t('character.loadingDetails')}</p>
+                <p className="text-subtle text-sm font-bold">{t('character.loadingDetails')}</p>
               </div>
             ) : (() => {
               const c = allCharacters.find(x => x.id === selectedCharId);
@@ -749,16 +752,16 @@ function DashboardContent() {
                 <div className="p-6 sm:p-8 space-y-8 animate-in fade-in zoom-in-95 duration-200">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pr-12 sm:pr-14">
                     <div className="flex items-center space-x-4 sm:space-x-6">
-                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-slate-800 ring-2 ring-blue-500 overflow-hidden shadow-xl flex items-center justify-center shrink-0">
+                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-surface-raised ring-2 ring-blue-500 overflow-hidden shadow-xl flex items-center justify-center shrink-0">
                         {getCharIconUrl(c) ? (
                           <img src={getCharIconUrl(c)} loading="lazy" decoding="async" alt={c.name} className="w-full h-full object-cover" />
                         ) : (
-                          <span className="text-2xl text-slate-500 font-black">{c.name.slice(0,3)}</span>
+                          <span className="text-2xl text-quiet font-black">{c.name.slice(0,3)}</span>
                         )}
                       </div>
                       <div>
-                        <h2 className="text-2xl sm:text-3xl font-black text-white mb-2">{c.name}</h2>
-                        <span className="px-3 py-1 bg-slate-800 text-slate-300 font-bold rounded-lg ring-1 ring-white/10 text-xs sm:text-sm">
+                        <h2 className="text-2xl sm:text-3xl font-black text-heading mb-2">{c.name}</h2>
+                        <span className="px-3 py-1 bg-surface-raised text-muted font-bold rounded-lg ring-1 ring-tint/10 text-xs sm:text-sm">
                           {t('character.rarity', { rarity: c.rarity || t('common.unknown') })}
                         </span>
                       </div>
@@ -766,7 +769,7 @@ function DashboardContent() {
                     <div className="flex items-center self-start sm:self-auto">
                       <Link
                         href={`/character/${selectedCharId}?tournaments=${selectedTournamentIds.join(',')}&registration_phase=${registrationPhase}`}
-                        className="flex items-center space-x-1.5 px-4 py-2 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 rounded-xl text-sm font-bold ring-1 ring-blue-500/30 transition-all whitespace-nowrap"
+                        className="flex items-center space-x-1.5 px-4 py-2 bg-blue-500/10 hover:bg-blue-500/20 text-info rounded-xl text-sm font-bold ring-1 ring-blue-500/30 transition-all whitespace-nowrap"
                         onClick={() => setSelectedCharId(null)}
                       >
                         <span>📄</span>
@@ -777,41 +780,41 @@ function DashboardContent() {
                   
                   <div className="grid grid-cols-2 gap-4">
                     <div className="bg-blue-500/10 p-6 rounded-2xl ring-1 ring-blue-500/20 flex flex-col items-center justify-center">
-                      <p className="text-blue-400 text-sm font-bold mb-1">{t('stats.tournamentPicks')}</p>
-                      <p className="text-3xl font-black text-blue-400">{t('stats.countTimes', { count: usageCount })}</p>
+                      <p className="text-info text-sm font-bold mb-1">{t('stats.tournamentPicks')}</p>
+                      <p className="text-3xl font-black text-info">{t('stats.countTimes', { count: usageCount })}</p>
                     </div>
                     <div className="bg-emerald-500/10 p-6 rounded-2xl ring-1 ring-emerald-500/20 flex flex-col items-center justify-center">
-                      <p className="text-emerald-400 text-sm font-bold mb-1">{t('stats.nonMirrorWinRate')}</p>
-                      <p className="text-3xl font-black text-emerald-400">{winRate == null ? t("stats.noMatchRecords") : `${winRate}%`}</p>
-                      <p className="text-xs text-emerald-500/60 mt-1">{t('stats.winsLosses', { wins: charWins, losses: charLosses })}</p>
+                      <p className="text-success text-sm font-bold mb-1">{t('stats.nonMirrorWinRate')}</p>
+                      <p className="text-3xl font-black text-success">{winRate == null ? t("stats.noMatchRecords") : `${winRate}%`}</p>
+                      <p className="text-xs text-success mt-1">{t('stats.winsLosses', { wins: charWins, losses: charLosses })}</p>
                     </div>
                   </div>
 
                   {/* 編成順（配置ポジション分析） */}
                   {hasPositionStats && (
                     <div className="space-y-3">
-                      <h3 className="font-bold text-white flex items-center space-x-2">
+                      <h3 className="font-bold text-heading flex items-center space-x-2">
                         <span className="text-lg">📊</span>
                         <span>{t('character.positionTrend')}</span>
                       </h3>
-                      <div className="bg-slate-800/50 rounded-xl ring-1 ring-white/10 overflow-x-auto">
+                      <div className="bg-surface-raised/50 rounded-xl ring-1 ring-tint/10 overflow-x-auto">
                         <table className="w-full text-center">
                           <thead>
-                            <tr className="border-b border-white/10">
+                            <tr className="border-b border-tint/10">
                               {[1,2,3,4,5].map(p => (
-                                <th key={p} className="py-3 px-2 text-slate-400 font-black text-lg">{p}</th>
+                                <th key={p} className="py-3 px-2 text-subtle font-black text-lg">{p}</th>
                               ))}
                             </tr>
                           </thead>
                           <tbody>
                             {/* 配置回数（割合） */}
-                            <tr className="border-b border-white/5">
+                            <tr className="border-b border-tint/5">
                               {usageData.position_stats.map((ps: any) => (
                                 <td key={ps.position} className="py-3 px-2">
-                                  <span className="text-white font-bold text-lg">{ps.count}</span>
-                                  <span className="text-slate-500 text-xs ml-0.5">{t('unit.times')}</span>
+                                  <span className="text-heading font-bold text-lg">{ps.count}</span>
+                                  <span className="text-quiet text-xs ml-0.5">{t('unit.times')}</span>
                                   <br />
-                                  <span className="text-slate-400 text-xs">({ps.pct}%)</span>
+                                  <span className="text-subtle text-xs">({ps.pct}%)</span>
                                 </td>
                               ))}
                             </tr>
@@ -821,21 +824,21 @@ function DashboardContent() {
                                 <td key={ps.position} className="py-3 px-2">
                                   {ps.total > 0 && ps.win_rate != null ? (
                                     <>
-                                      <span className={`font-black text-lg ${ps.win_rate >= 50 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                      <span className={`font-black text-lg ${ps.win_rate >= 50 ? 'text-success' : 'text-warning'}`}>
                                         {ps.win_rate}%
                                       </span>
                                       <br />
-                                      <span className="text-slate-500 text-[10px]">{ps.wins}W {ps.total - ps.wins}L</span>
+                                      <span className="text-quiet text-[10px]">{ps.wins}W {ps.total - ps.wins}L</span>
                                     </>
                                   ) : (
-                                    <span className="text-slate-600 text-xs">-</span>
+                                    <span className="text-quiet text-xs">-</span>
                                   )}
                                 </td>
                               ))}
                             </tr>
                           </tbody>
                         </table>
-                        <div className="px-4 py-2 bg-slate-900/50 border-t border-white/5 flex justify-between text-[10px] text-slate-500">
+                        <div className="px-4 py-2 bg-surface/50 border-t border-tint/5 flex justify-between text-[10px] text-quiet">
                           <span>{t('character.positionLegendTop')}</span>
                           <span>{t('character.positionLegendBottom')}</span>
                         </div>
@@ -846,43 +849,43 @@ function DashboardContent() {
                   {/* 編成の配置傾向 */}
                   {hasTeamPositionStats && (
                     <div className="space-y-3">
-                      <h3 className="font-bold text-white flex items-center space-x-2">
+                      <h3 className="font-bold text-heading flex items-center space-x-2">
                         <span className="text-lg">📊</span>
                         <span>{t('character.teamPositionTrend')}</span>
                       </h3>
-                      <div className="bg-slate-800/50 rounded-xl ring-1 ring-white/10 overflow-x-auto">
+                      <div className="bg-surface-raised/50 rounded-xl ring-1 ring-tint/10 overflow-x-auto">
                         <table className="w-full text-center">
                           <thead>
-                            <tr className="border-b border-white/10 bg-slate-900/50">
-                              <th className="py-2 px-2 text-slate-400 font-bold text-xs">{t('team.position')}</th>
-                              <th className="py-2 px-2 text-slate-400 font-bold text-xs">{t('stats.usageCount')}</th>
-                              <th className="py-2 px-2 text-slate-400 font-bold text-xs">{t('stats.winRate')}</th>
-                              <th className="py-2 px-2 text-slate-400 font-bold text-xs">{t('teamMeaning.compositionBest')}</th>
+                            <tr className="border-b border-tint/10 bg-surface/50">
+                              <th className="py-2 px-2 text-subtle font-bold text-xs">{t('team.position')}</th>
+                              <th className="py-2 px-2 text-subtle font-bold text-xs">{t('stats.usageCount')}</th>
+                              <th className="py-2 px-2 text-subtle font-bold text-xs">{t('stats.winRate')}</th>
+                              <th className="py-2 px-2 text-subtle font-bold text-xs">{t('teamMeaning.compositionBest')}</th>
                             </tr>
                           </thead>
                           <tbody>
                             {[1, 2, 3, 4, 5].map(pos => {
                               const ps = usageData.team_position_stats.find((p:any) => p.position === pos) || { count: 0, pct: 0, wins: 0, total: 0, win_rate: null, best_result: null };
                               return (
-                                <tr key={pos} className="border-b border-white/5 last:border-0 hover:bg-white/5 transition-colors">
-                                  <td className="py-2 px-2 text-white font-bold text-sm">{t('team.positionValue', { position: pos })}</td>
+                                <tr key={pos} className="border-b border-tint/5 last:border-0 hover:bg-tint/5 transition-colors">
+                                  <td className="py-2 px-2 text-heading font-bold text-sm">{t('team.positionValue', { position: pos })}</td>
                                   <td className="py-2 px-2">
-                                    <span className="text-white font-bold text-sm">{ps.count}</span>
-                                    <span className="text-slate-500 text-[10px] ml-0.5">{t('team.people')}</span>
+                                    <span className="text-heading font-bold text-sm">{ps.count}</span>
+                                    <span className="text-quiet text-[10px] ml-0.5">{t('team.people')}</span>
                                     <br />
-                                    <span className="text-slate-400 text-[10px]">({ps.pct}%)</span>
+                                    <span className="text-subtle text-[10px]">({ps.pct}%)</span>
                                   </td>
                                   <td className="py-2 px-2">
                                     {ps.total > 0 && ps.win_rate != null ? (
                                       <>
-                                        <span className={`font-bold text-sm ${ps.win_rate >= 50 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                        <span className={`font-bold text-sm ${ps.win_rate >= 50 ? 'text-success' : 'text-warning'}`}>
                                           {ps.win_rate}%
                                         </span>
                                         <br />
-                                        <span className="text-slate-500 text-[10px]">{ps.wins}W {ps.total - ps.wins}L</span>
+                                        <span className="text-quiet text-[10px]">{ps.wins}W {ps.total - ps.wins}L</span>
                                       </>
                                     ) : (
-                                      <span className="text-slate-400 text-xs">{t('stats.noMatches')}</span>
+                                      <span className="text-subtle text-xs">{t('stats.noMatches')}</span>
                                     )}
                                   </td>
                                   <td className="py-2 px-2">
@@ -899,89 +902,89 @@ function DashboardContent() {
 
                   {/* よく一緒に編成されるキャラクター */}
                   <div className="space-y-3">
-                    <h3 className="font-bold text-white flex items-center space-x-2">
-                      <Users size={18} className="text-slate-400" />
+                    <h3 className="font-bold text-heading flex items-center space-x-2">
+                      <Users size={18} className="text-subtle" />
                       <span>{t('character.synergy')}</span>
                     </h3>
-                    <div className="bg-slate-800/50 rounded-xl ring-1 ring-white/10 overflow-hidden divide-y divide-white/5">
+                    <div className="bg-surface-raised/50 rounded-xl ring-1 ring-tint/10 overflow-hidden divide-y divide-tint/5">
                       {/* Burst 1 */}
                       <div className="flex flex-col md:flex-row">
-                        <div className="md:w-24 bg-slate-800/80 p-3 flex items-center justify-center shrink-0 border-b md:border-b-0 md:border-r border-white/5">
-                          <span className="font-bold text-slate-300 text-xs">BURST 1</span>
+                        <div className="md:w-24 bg-surface-raised/80 p-3 flex items-center justify-center shrink-0 border-b md:border-b-0 md:border-r border-tint/5">
+                          <span className="font-bold text-muted text-xs">BURST 1</span>
                         </div>
                         <div className="p-3 flex flex-wrap gap-2 flex-1">
                           {burst1Chars.map((ch: any) => (
-                            <div key={ch.id} className="flex flex-col items-center space-y-1 p-1 rounded-lg hover:bg-slate-700/50 transition-colors">
-                              <div className="w-10 h-10 rounded-lg bg-slate-800 ring-1 ring-white/10 overflow-hidden flex items-center justify-center">
+                            <div key={ch.id} className="flex flex-col items-center space-y-1 p-1 rounded-lg hover:bg-surface-hover/50 transition-colors">
+                              <div className="w-10 h-10 rounded-lg bg-surface-raised ring-1 ring-tint/10 overflow-hidden flex items-center justify-center">
                                 {getCharIconUrl(ch) ? (
                                   <img src={getCharIconUrl(ch)} loading="lazy" decoding="async" alt={ch.name} className="w-full h-full object-cover" />
                                 ) : (
-                                  <span className="text-[9px] text-slate-500 font-bold">{ch.name?.slice(0, 3)}</span>
+                                  <span className="text-[9px] text-quiet font-bold">{ch.name?.slice(0, 3)}</span>
                                 )}
                               </div>
-                              <span className="text-[9px] text-slate-300 w-12 truncate text-center" title={ch.name}>{ch.name}</span>
-                              <span className="text-[9px] text-emerald-400 font-bold bg-emerald-400/10 px-1 rounded-full">
+                              <span className="text-[9px] text-muted w-12 truncate text-center" title={ch.name}>{ch.name}</span>
+                              <span className="text-[9px] text-success font-bold bg-emerald-400/10 px-1 rounded-full">
                                 {t('stats.countTimes', { count: ch.synergyCount })} ({usageCount > 0 ? Math.round((ch.synergyCount / usageCount) * 100) : 0}%)
                               </span>
                             </div>
                           ))}
-                          {burst1Chars.length === 0 && <span className="text-slate-500 text-xs p-2">{t('character.noMatch')}</span>}
+                          {burst1Chars.length === 0 && <span className="text-quiet text-xs p-2">{t('character.noMatch')}</span>}
                         </div>
                       </div>
                       {/* Burst 2 */}
                       <div className="flex flex-col md:flex-row">
-                        <div className="md:w-24 bg-slate-800/80 p-3 flex items-center justify-center shrink-0 border-b md:border-b-0 md:border-r border-white/5">
-                          <span className="font-bold text-slate-300 text-xs">BURST 2</span>
+                        <div className="md:w-24 bg-surface-raised/80 p-3 flex items-center justify-center shrink-0 border-b md:border-b-0 md:border-r border-tint/5">
+                          <span className="font-bold text-muted text-xs">BURST 2</span>
                         </div>
                         <div className="p-3 flex flex-wrap gap-2 flex-1">
                           {burst2Chars.map((ch: any) => (
-                            <div key={ch.id} className="flex flex-col items-center space-y-1 p-1 rounded-lg hover:bg-slate-700/50 transition-colors">
-                              <div className="w-10 h-10 rounded-lg bg-slate-800 ring-1 ring-white/10 overflow-hidden flex items-center justify-center">
+                            <div key={ch.id} className="flex flex-col items-center space-y-1 p-1 rounded-lg hover:bg-surface-hover/50 transition-colors">
+                              <div className="w-10 h-10 rounded-lg bg-surface-raised ring-1 ring-tint/10 overflow-hidden flex items-center justify-center">
                                 {getCharIconUrl(ch) ? (
                                   <img src={getCharIconUrl(ch)} loading="lazy" decoding="async" alt={ch.name} className="w-full h-full object-cover" />
                                 ) : (
-                                  <span className="text-[9px] text-slate-500 font-bold">{ch.name?.slice(0, 3)}</span>
+                                  <span className="text-[9px] text-quiet font-bold">{ch.name?.slice(0, 3)}</span>
                                 )}
                               </div>
-                              <span className="text-[9px] text-slate-300 w-12 truncate text-center" title={ch.name}>{ch.name}</span>
-                              <span className="text-[9px] text-emerald-400 font-bold bg-emerald-400/10 px-1 rounded-full">
+                              <span className="text-[9px] text-muted w-12 truncate text-center" title={ch.name}>{ch.name}</span>
+                              <span className="text-[9px] text-success font-bold bg-emerald-400/10 px-1 rounded-full">
                                 {t('stats.countTimes', { count: ch.synergyCount })} ({usageCount > 0 ? Math.round((ch.synergyCount / usageCount) * 100) : 0}%)
                               </span>
                             </div>
                           ))}
-                          {burst2Chars.length === 0 && <span className="text-slate-500 text-xs p-2">{t('character.noMatch')}</span>}
+                          {burst2Chars.length === 0 && <span className="text-quiet text-xs p-2">{t('character.noMatch')}</span>}
                         </div>
                       </div>
                       {/* Burst 3 */}
                       <div className="flex flex-col md:flex-row">
-                        <div className="md:w-24 bg-slate-800/80 p-3 flex items-center justify-center shrink-0 border-r border-white/5">
-                          <span className="font-bold text-slate-300 text-xs">BURST 3</span>
+                        <div className="md:w-24 bg-surface-raised/80 p-3 flex items-center justify-center shrink-0 border-r border-tint/5">
+                          <span className="font-bold text-muted text-xs">BURST 3</span>
                         </div>
                         <div className="p-3 flex flex-wrap gap-2 flex-1">
                           {burst3Chars.map((ch: any) => (
-                            <div key={ch.id} className="flex flex-col items-center space-y-1 p-1 rounded-lg hover:bg-slate-700/50 transition-colors">
-                              <div className="w-10 h-10 rounded-lg bg-slate-800 ring-1 ring-white/10 overflow-hidden flex items-center justify-center">
+                            <div key={ch.id} className="flex flex-col items-center space-y-1 p-1 rounded-lg hover:bg-surface-hover/50 transition-colors">
+                              <div className="w-10 h-10 rounded-lg bg-surface-raised ring-1 ring-tint/10 overflow-hidden flex items-center justify-center">
                                 {getCharIconUrl(ch) ? (
                                   <img src={getCharIconUrl(ch)} loading="lazy" decoding="async" alt={ch.name} className="w-full h-full object-cover" />
                                 ) : (
-                                  <span className="text-[9px] text-slate-500 font-bold">{ch.name?.slice(0, 3)}</span>
+                                  <span className="text-[9px] text-quiet font-bold">{ch.name?.slice(0, 3)}</span>
                                 )}
                               </div>
-                              <span className="text-[9px] text-slate-300 w-12 truncate text-center" title={ch.name}>{ch.name}</span>
-                              <span className="text-[9px] text-emerald-400 font-bold bg-emerald-400/10 px-1 rounded-full">
+                              <span className="text-[9px] text-muted w-12 truncate text-center" title={ch.name}>{ch.name}</span>
+                              <span className="text-[9px] text-success font-bold bg-emerald-400/10 px-1 rounded-full">
                                 {t('stats.countTimes', { count: ch.synergyCount })} ({usageCount > 0 ? Math.round((ch.synergyCount / usageCount) * 100) : 0}%)
                               </span>
                             </div>
                           ))}
-                          {burst3Chars.length === 0 && <span className="text-slate-500 text-xs p-2">{t('character.noMatch')}</span>}
+                          {burst3Chars.length === 0 && <span className="text-quiet text-xs p-2">{t('character.noMatch')}</span>}
                         </div>
                       </div>
                     </div>
                   </div>
                   
                   <div className="space-y-4">
-                    <h3 className="font-bold text-white flex items-center space-x-2">
-                      <Users size={18} className="text-slate-400" />
+                    <h3 className="font-bold text-heading flex items-center space-x-2">
+                      <Users size={18} className="text-subtle" />
                       <span>{t('character.relatedTeams')}</span>
                     </h3>
 
@@ -995,40 +998,31 @@ function DashboardContent() {
                         const sb = resultScores[b.best_result] ?? 999;
                         return sa !== sb ? sa - sb : b.win_rate - a.win_rate; // 成績が同じなら勝率順
                       }).map((team: any, idx: number) => {
-                        const teamResultColors: Record<string, string> = {
-                          "優勝":   "bg-amber-400/20 text-amber-300 ring-amber-400/50",
-                          "準優勝": "bg-slate-300/20 text-slate-200 ring-slate-300/50",
-                          "ベスト4":  "bg-orange-500/20 text-orange-400 ring-orange-500/50",
-                          "ベスト8":  "bg-blue-500/20 text-blue-400 ring-blue-500/50",
-                          "ベスト16": "bg-purple-500/20 text-purple-400 ring-purple-500/50",
-                          "ベスト32": "bg-slate-700/60 text-slate-300 ring-slate-600/50",
-                          "ベスト64": "bg-slate-800/60 text-slate-300 ring-slate-700/50",
-                        };
-                        const teamResultClass = teamResultColors[team.best_result] ?? "bg-slate-800/60 text-slate-300 ring-slate-700/50";
+                        const teamResultClass = tournamentResultClass(team.best_result);
                         return (
-                          <div key={idx} onClick={() => handleTeamClick(team.canonical_id, team)} className="flex flex-col bg-slate-800/50 hover:bg-slate-700/60 cursor-pointer transition-colors p-4 rounded-xl ring-1 ring-white/5 space-y-3">
+                          <div key={idx} onClick={() => handleTeamClick(team.canonical_id, team)} className="flex flex-col bg-surface-raised/50 hover:bg-surface-hover/60 cursor-pointer transition-colors p-4 rounded-xl ring-1 ring-tint/5 space-y-3">
                             {/* 編成アイコン行 */}
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                               <div><TeamDisplay charIds={team.character_ids} allCharacters={allCharacters} /><TeamRegistrationUsage team={team}/></div>
                               <div className="flex items-center space-x-2 shrink-0 ml-4">
                                 <TeamBestResults team={team}/>
-                                <span className="text-slate-400 font-bold bg-slate-900 px-2 py-0.5 rounded-lg ring-1 ring-white/10 text-xs">
+                                <span className="text-subtle font-bold bg-surface px-2 py-0.5 rounded-lg ring-1 ring-tint/10 text-xs">
                                   {t('stats.teamPick', { count: team.count })}
                                 </span>
                               </div>
                             </div>
                             {/* 勝率・勝敗行 */}
                             {team.total_matches > 0 && (
-                              <div className="flex items-center space-x-4 pt-2 border-t border-white/5">
+                              <div className="flex items-center space-x-4 pt-2 border-t border-tint/5">
                                 <div className="flex items-center space-x-2">
-                                  <span className="text-[10px] text-slate-500 font-bold uppercase">{t('stats.winRate')}</span>
-                                  <span className={`text-lg font-black ${team.win_rate >= 50 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                  <span className="text-[10px] text-quiet font-bold uppercase">{t('stats.winRate')}</span>
+                                  <span className={`text-lg font-black ${team.win_rate >= 50 ? 'text-success' : 'text-warning'}`}>
                                     {team.win_rate}%
                                   </span>
                                 </div>
-                                <div className="h-4 w-px bg-white/10"></div>
+                                <div className="h-4 w-px bg-tint/10"></div>
                                 <div className="flex items-center space-x-2 text-xs font-bold">
-                                  <span className="text-emerald-400">{t('stats.winsLosses', { wins: team.win_count, losses: team.total_matches - team.win_count })}</span>
+                                  <span className="text-success">{t('stats.winsLosses', { wins: team.win_count, losses: team.total_matches - team.win_count })}</span>
                                 </div>
                               </div>
                             )}
@@ -1036,7 +1030,7 @@ function DashboardContent() {
                         );
                       })}
                       {relatedTeams.length === 0 && (
-                        <p className="text-slate-500 text-sm text-center py-4">{t('common.noData')}</p>
+                        <p className="text-quiet text-sm text-center py-4">{t('common.noData')}</p>
                       )}
                     </div>
                   </div>
@@ -1056,10 +1050,10 @@ export default function Dashboard() {
   return (
     <Suspense
       fallback={
-        <main className="min-h-screen bg-[#0a0f1e] flex items-center justify-center">
+        <main className="min-h-screen bg-background flex items-center justify-center">
           <div className="text-center space-y-4">
             <div className="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto" />
-            <p className="text-slate-400 font-bold">{t('common.loading')}</p>
+            <p className="text-subtle font-bold">{t('common.loading')}</p>
           </div>
         </main>
       }

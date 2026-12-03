@@ -11,15 +11,15 @@ export const TOURNAMENT_RESULT_LABELS: Record<string, string> = {
 };
 
 export const TOURNAMENT_RESULT_COLORS: Record<string, string> = {
-  "決勝進出": "bg-blue-400/20 text-blue-200 ring-blue-400/50",
-  "ベスト8進出": "bg-blue-500/20 text-blue-300 ring-blue-500/50",
-  "優勝": "bg-amber-400/20 text-amber-300 ring-amber-400/50",
-  "準優勝": "bg-slate-300/20 text-slate-200 ring-slate-300/50",
-  "ベスト4": "bg-orange-500/20 text-orange-400 ring-orange-500/50",
-  "ベスト8": "bg-blue-500/20 text-blue-300 ring-blue-500/50",
-  "ベスト16": "bg-purple-500/20 text-purple-300 ring-purple-500/50",
-  "ベスト32": "bg-slate-700/60 text-slate-300 ring-slate-600/50",
-  "ベスト64": "bg-slate-800/60 text-slate-300 ring-slate-700/50",
+  "決勝進出": "bg-blue-400/20 text-info-emphasis ring-blue-400/50",
+  "ベスト8進出": "bg-blue-500/20 text-info-bright ring-blue-500/50",
+  "優勝": "bg-amber-400/20 text-warning-bright ring-amber-400/50",
+  "準優勝": "bg-muted/20 text-content-soft ring-muted/50",
+  "ベスト4": "bg-orange-500/20 text-orange ring-orange-500/50",
+  "ベスト8": "bg-blue-500/20 text-info-bright ring-blue-500/50",
+  "ベスト16": "bg-purple-500/20 text-analysis-bright ring-purple-500/50",
+  "ベスト32": "bg-surface-hover/60 text-muted ring-line-strong/50",
+  "ベスト64": "bg-surface-raised/60 text-muted ring-line/50",
 };
 
 export function tournamentResultLabel(result?: string | null) {
@@ -30,8 +30,8 @@ export function tournamentResultLabel(result?: string | null) {
 export function tournamentResultClass(result?: string | null) {
   const label = tournamentResultLabel(result);
   return label
-    ? TOURNAMENT_RESULT_COLORS[label] ?? "bg-slate-800/60 text-slate-300 ring-slate-700/50"
-    : "bg-slate-800/60 text-slate-300 ring-slate-700/50";
+    ? TOURNAMENT_RESULT_COLORS[label] ?? "bg-surface-raised/60 text-muted ring-line/50"
+    : "bg-surface-raised/60 text-muted ring-line/50";
 }
 
 const TRANSLATION_KEYS: Record<string, string> = {

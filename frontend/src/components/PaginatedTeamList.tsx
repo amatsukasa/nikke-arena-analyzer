@@ -176,8 +176,8 @@ export default function PaginatedTeamList({
 
   if (teams.length === 0 && !loading) {
     return (
-      <div className="text-center py-12 bg-slate-800/30 rounded-2xl ring-1 ring-white/5">
-        <p className="text-slate-400 text-lg">{error || t('common.noData')}</p>
+      <div className="text-center py-12 bg-surface-raised/30 rounded-2xl ring-1 ring-tint/5">
+        <p className="text-subtle text-lg">{error || t('common.noData')}</p>
       </div>
     );
   }
@@ -189,19 +189,19 @@ export default function PaginatedTeamList({
           const ids = team.character_ids || team.characters?.map((c:any)=>c.id) || [];
           const normalized = [...ids].map(Number).sort((a,b)=>a-b);
           const selected = selectedTeam && [team.canonical_id, normalized.join("-"), normalized.join(",")].includes(selectedTeam);
-          return <button type="button" key={team.canonical_id} onClick={()=>onTeamClick(team.canonical_id,team)} className={`flex w-full flex-wrap items-center gap-x-4 gap-y-4 rounded-xl p-4 text-left transition-colors ${selected ? "bg-slate-700/80 ring-1 ring-emerald-500" : "bg-slate-800/50 ring-1 ring-white/5 hover:bg-slate-700/60"}`}>
+          return <button type="button" key={team.canonical_id} onClick={()=>onTeamClick(team.canonical_id,team)} className={`flex w-full flex-wrap items-center gap-x-4 gap-y-4 rounded-xl p-4 text-left transition-colors ${selected ? "bg-surface-hover/80 ring-1 ring-emerald-500" : "bg-surface-raised/50 ring-1 ring-tint/5 hover:bg-surface-hover/60"}`}>
             <div className="min-w-0 max-w-full flex-1 basis-60 space-y-2">
               <TeamDisplay charIds={ids} allCharacters={allCharacters}/>
               <TeamRegistrationUsage team={team}/>
             </div>
             <div className="grid w-full min-w-0 grid-cols-[8rem_minmax(0,1fr)] items-center gap-x-2 sm:w-auto sm:grid-cols-[10rem_8rem]">
-            <div className={`rounded-xl px-4 py-3 text-center ${team.win_rate >= 50 ? "bg-emerald-400/10 text-emerald-300" : "bg-amber-400/10 text-amber-300"}`}>
-              <div className="mb-1 text-xs font-semibold text-slate-400">{t("stats.winRate")}</div>
+            <div className={`rounded-xl px-4 py-3 text-center ${team.win_rate >= 50 ? "bg-emerald-400/10 text-success-bright" : "bg-amber-400/10 text-warning-bright"}`}>
+              <div className="mb-1 text-xs font-semibold text-subtle">{t("stats.winRate")}</div>
               <div className={team.total_matches > 0 ? "text-3xl font-black md:tabular-nums" : "text-sm font-bold"}>{team.total_matches > 0 && team.win_rate != null ? `${team.win_rate}%` : t("stats.noMatchRecords")}</div>
             </div>
             <div className="min-w-0 space-y-2 text-center">
               <CompositionBestResult team={team}/>
-              <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-slate-300">
+              <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-muted">
                 <TeamUsageCounts team={team}/>
                 <span>{t("stats.matches")}: {team.total_matches} · {t("stats.winsLosses", {
                   wins: team.win_count, losses: team.total_matches - team.win_count,
@@ -218,7 +218,7 @@ export default function PaginatedTeamList({
         <button
           onClick={handleLoadMore}
           disabled={loading}
-          className="w-full py-4 bg-slate-800/80 hover:bg-slate-700 text-slate-300 font-bold rounded-xl ring-1 ring-white/10 transition-colors disabled:opacity-50"
+          className="w-full py-4 bg-surface-raised/80 hover:bg-surface-hover text-muted font-bold rounded-xl ring-1 ring-tint/10 transition-colors disabled:opacity-50"
         >
           {loading ? t('common.loading') : t('common.showMore')}
         </button>

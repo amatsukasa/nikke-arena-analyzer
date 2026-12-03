@@ -29,7 +29,7 @@ export default function BulkPlayerPage() {
   }, [id, valid]);
 
   return <main className="mx-auto max-w-3xl p-6">
-    <a href={back} className="text-blue-300 underline">大会画面に戻る</a>
+    <a href={back} className="text-info-bright underline">大会画面に戻る</a>
     {!valid || error ? <p role="alert">{error || "対象の大会とタブを指定してください。"}</p>
       : champion === null ? <p role="status">大会情報を取得中…</p>
       : <BulkPlayerReview tournamentId={Number(id)} group={group} champion={champion}

@@ -67,48 +67,48 @@ export default function SecretRegisterPage() {
 
   return (
     <div className="auth-wrapper flex items-center justify-center min-h-[80vh] px-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-xl p-8 shadow-2xl">
+      <div className="w-full max-w-md bg-surface border border-line-soft rounded-xl p-8 shadow-2xl">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-bold text-slate-100 flex items-center justify-center gap-2">
+          <h1 className="text-2xl font-bold text-content flex items-center justify-center gap-2">
             📝 新規スタッフ登録
           </h1>
-          <p className="text-slate-400 text-sm mt-2">
+          <p className="text-subtle text-sm mt-2">
             関係者専用（招待コードが必要です）
           </p>
         </div>
 
         {error && (
-          <div className="bg-red-950/50 border border-red-800 text-red-300 px-4 py-3 rounded-lg text-sm mb-6">
+          <div className="bg-danger-surface/50 border border-danger text-danger-bright px-4 py-3 rounded-lg text-sm mb-6">
             {error}
           </div>
         )}
         {success && (
-          <div className="bg-emerald-950/50 border border-emerald-800 text-emerald-300 px-4 py-3 rounded-lg text-sm mb-6">
+          <div className="bg-success-surface/50 border border-success text-success-bright px-4 py-3 rounded-lg text-sm mb-6">
             {success}
           </div>
         )}
 
         {isReviewing && (
-          <div className="mb-6 rounded-lg border border-indigo-800 bg-indigo-950/40 p-4 text-sm">
-            <h2 className="mb-3 font-bold text-indigo-300">入力内容の確認</h2>
+          <div className="mb-6 rounded-lg border border-navigation bg-navigation-surface/40 p-4 text-sm">
+            <h2 className="mb-3 font-bold text-navigation-bright">入力内容の確認</h2>
             <dl className="grid grid-cols-[7rem_1fr] gap-2">
-              <dt className="text-slate-500">メール</dt><dd className="break-all">{email}</dd>
-              <dt className="text-slate-500">指揮官名</dt><dd>{providerName}</dd>
-              <dt className="text-slate-500">開始日</dt><dd>{gameStartDate}</dd>
-              <dt className="text-slate-500">サーバー</dt><dd>{playServer}</dd>
+              <dt className="text-quiet">メール</dt><dd className="break-all">{email}</dd>
+              <dt className="text-quiet">指揮官名</dt><dd>{providerName}</dd>
+              <dt className="text-quiet">開始日</dt><dd>{gameStartDate}</dd>
+              <dt className="text-quiet">サーバー</dt><dd>{playServer}</dd>
             </dl>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label className="block text-slate-300 text-sm font-medium mb-2" htmlFor="email">
+            <label className="block text-muted text-sm font-medium mb-2" htmlFor="email">
               メールアドレス
             </label>
             <input
               id="email"
               type="email"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-950 transition"
+              className="w-full bg-field border border-control-line rounded-lg px-4 py-3 text-field-ink placeholder-field-placeholder focus:outline-none focus:border-focus focus:ring-2 focus:ring-focus transition"
               placeholder="name@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -117,13 +117,13 @@ export default function SecretRegisterPage() {
           </div>
 
           <div>
-            <label className="block text-slate-300 text-sm font-medium mb-2" htmlFor="password">
+            <label className="block text-muted text-sm font-medium mb-2" htmlFor="password">
               パスワード
             </label>
             <input
               id="password"
               type="password"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-950 transition"
+              className="w-full bg-field border border-control-line rounded-lg px-4 py-3 text-field-ink placeholder-field-placeholder focus:outline-none focus:border-focus focus:ring-2 focus:ring-focus transition"
               placeholder="任意のパスワード（8文字以上推奨）"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -132,13 +132,13 @@ export default function SecretRegisterPage() {
           </div>
 
           <div>
-            <label className="block text-slate-300 text-sm font-medium mb-2" htmlFor="providerName">
+            <label className="block text-muted text-sm font-medium mb-2" htmlFor="providerName">
               提供者名 (表示名)
             </label>
             <input
               id="providerName"
               type="text"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-950 transition"
+              className="w-full bg-field border border-control-line rounded-lg px-4 py-3 text-field-ink placeholder-field-placeholder focus:outline-none focus:border-focus focus:ring-2 focus:ring-focus transition"
               placeholder="例: 指揮官A (データ提供者の表記ゆれを防ぐための固定名)"
               value={providerName}
               onChange={(e) => setProviderName(e.target.value)}
@@ -147,13 +147,13 @@ export default function SecretRegisterPage() {
           </div>
 
           <div>
-            <label className="block text-slate-300 text-sm font-medium mb-2" htmlFor="gameStartDate">
+            <label className="block text-muted text-sm font-medium mb-2" htmlFor="gameStartDate">
               指揮官のゲーム開始日
             </label>
             <input
               id="gameStartDate"
               type="date"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-950 transition"
+              className="w-full bg-field border border-control-line rounded-lg px-4 py-3 text-field-ink placeholder-field-placeholder focus:outline-none focus:border-focus focus:ring-2 focus:ring-focus transition"
               value={gameStartDate}
               onChange={(e) => setGameStartDate(e.target.value)}
               required
@@ -161,12 +161,12 @@ export default function SecretRegisterPage() {
           </div>
 
           <div>
-            <label className="block text-slate-300 text-sm font-medium mb-2" htmlFor="playServer">
+            <label className="block text-muted text-sm font-medium mb-2" htmlFor="playServer">
               プレイしているサーバー
             </label>
             <select
               id="playServer"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-slate-100 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-950 transition"
+              className="w-full bg-field border border-control-line rounded-lg px-4 py-3 text-field-ink focus:outline-none focus:border-focus focus:ring-2 focus:ring-focus transition"
               value={playServer}
               onChange={(e) => setPlayServer(e.target.value)}
               required
@@ -181,13 +181,13 @@ export default function SecretRegisterPage() {
           </div>
 
           <div>
-            <label className="block text-slate-300 text-sm font-medium mb-2" htmlFor="inviteCode">
+            <label className="block text-muted text-sm font-medium mb-2" htmlFor="inviteCode">
               招待コード
             </label>
             <input
               id="inviteCode"
               type="text"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-950 transition"
+              className="w-full bg-field border border-control-line rounded-lg px-4 py-3 text-field-ink placeholder-field-placeholder focus:outline-none focus:border-focus focus:ring-2 focus:ring-focus transition"
               placeholder="管理者から共有された招待コードを入力"
               value={inviteCode}
               onChange={(e) => setInviteCode(e.target.value)}
@@ -197,7 +197,7 @@ export default function SecretRegisterPage() {
 
           <button
             type="submit"
-            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-3 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full bg-indigo-600 hover:bg-indigo-700 text-on-action font-medium py-3 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={loading}
           >
             {loading ? '送信中...' : isReviewing ? '登録依頼を送信' : '入力内容を確認'}
@@ -206,17 +206,17 @@ export default function SecretRegisterPage() {
             <button
               type="button"
               onClick={() => setIsReviewing(false)}
-              className="w-full rounded-lg border border-slate-700 py-3 font-medium text-slate-300 hover:bg-slate-800"
+              className="w-full rounded-lg border border-line py-3 font-medium text-muted hover:bg-surface-raised"
             >
               入力内容を修正
             </button>
           )}
         </form>
 
-        <div className="text-center mt-6 text-sm text-slate-400">
+        <div className="text-center mt-6 text-sm text-subtle">
           <p>
             既にアカウントをお持ちですか？{' '}
-            <Link href="/secret-login" className="text-indigo-400 hover:underline">
+            <Link href="/secret-login" className="text-navigation hover:underline">
               ログイン画面はこちら
             </Link>
           </p>

@@ -1,76 +1,85 @@
 @import "tailwindcss";
+@import "./theme.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 @layer base {
-  :root {
-    color-scheme: dark;
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-
   body {
     @apply bg-background text-foreground;
     font-family: Arial, Helvetica, sans-serif;
+  }
+
+  input:where([type="checkbox"], [type="radio"]) {
+    accent-color: var(--ui-focus);
   }
 }
 
 @utility control-focus {
   &:focus-visible {
-    @apply outline-2 outline-offset-2 outline-cyan-300;
+    @apply outline-2 outline-offset-2 outline-focus;
   }
 }
 
 @layer components {
   .dashboard-tab {
-    @apply text-slate-300;
+    @apply text-muted;
   }
 
   .dashboard-tab[aria-pressed="false"]:hover {
-    @apply bg-white/5 text-slate-100;
+    @apply bg-tint/5 text-content;
   }
 
   .dashboard-tab[aria-pressed="true"] {
-    @apply text-white inset-ring-2 inset-ring-slate-100/85;
+    @apply text-on-action inset-ring-2 inset-ring-white/85;
   }
 
+  .theme-secondary,
   .bulk-deck-button {
-    @apply rounded-lg border border-slate-500 bg-slate-900 px-3 py-2 text-sm text-slate-100 enabled:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply rounded-lg border border-control-line bg-surface px-3 py-2 text-sm text-content enabled:hover:bg-surface-raised disabled:cursor-not-allowed;
+  }
+
+  .theme-secondary:disabled,
+  .bulk-deck-button:disabled {
+    opacity: var(--ui-disabled-opacity);
   }
 
   .bulk-deck-button[aria-pressed="true"] {
-    @apply border-cyan-300 bg-sky-950 text-sky-100 enabled:hover:bg-sky-900;
+    @apply border-selection-line bg-selection text-selection-ink enabled:hover:bg-link-raised;
+  }
+
+  .theme-field {
+    @apply control-focus rounded-lg border border-control-line bg-field text-field-ink placeholder:text-field-placeholder;
   }
 
   .drawer-sub-link {
-    @apply block rounded-xl px-4 py-3 text-sm font-semibold text-slate-300 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 motion-reduce:transition-none;
+    @apply block rounded-xl px-4 py-3 text-sm font-semibold text-muted transition-colors hover:bg-tint/5 hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none;
   }
 
   .markdown-content {
-    @apply text-[1rem] leading-8 text-slate-300;
+    @apply text-[1rem] leading-8 text-muted;
   }
 
   .markdown-content h1 {
-    @apply mt-10 mb-5 text-3xl font-black tracking-tight text-slate-50 sm:text-4xl;
+    @apply mt-10 mb-5 text-3xl font-black tracking-tight text-content sm:text-4xl;
   }
 
   .markdown-content h2 {
-    @apply mt-10 mb-4 border-b border-white/10 pb-3 text-2xl font-bold text-slate-100;
+    @apply mt-10 mb-4 border-b border-tint/10 pb-3 text-2xl font-bold text-content;
   }
 
   .markdown-content h3 {
-    @apply mt-8 mb-3 text-xl font-bold text-slate-100;
+    @apply mt-8 mb-3 text-xl font-bold text-content;
   }
 
   .markdown-content h4,
   .markdown-content h5,
   .markdown-content h6 {
-    @apply mt-6 mb-2 text-lg font-bold text-slate-100;
+    @apply mt-6 mb-2 text-lg font-bold text-content;
   }
 
   .markdown-content p {
@@ -78,39 +87,39 @@
   }
 
   .markdown-content ul {
-    @apply my-4 list-disc space-y-1 pl-7 marker:text-blue-400;
+    @apply my-4 list-disc space-y-1 pl-7 marker:text-info;
   }
 
   .markdown-content ol {
-    @apply my-4 list-decimal space-y-1 pl-7 marker:font-bold marker:text-blue-400;
+    @apply my-4 list-decimal space-y-1 pl-7 marker:font-bold marker:text-info;
   }
 
   .markdown-content a {
-    @apply font-semibold text-blue-300 underline decoration-blue-400/50 underline-offset-4 transition-colors hover:text-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 motion-reduce:transition-none;
+    @apply font-semibold text-info-bright underline decoration-blue-400/50 underline-offset-4 transition-colors hover:text-info-emphasis focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none;
   }
 
   .markdown-content blockquote {
-    @apply my-6 border-l-4 border-blue-400/60 bg-blue-500/5 px-5 py-2 text-slate-300;
+    @apply my-6 border-l-4 border-blue-400/60 bg-blue-500/5 px-5 py-2 text-muted;
   }
 
   .markdown-content hr {
-    @apply my-10 border-white/10;
+    @apply my-10 border-tint/10;
   }
 
   .markdown-content code {
-    @apply rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[0.9em] text-amber-200;
+    @apply rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.9em] text-warning-emphasis;
   }
 
   .markdown-content pre {
-    @apply my-6 overflow-x-auto rounded-xl border border-white/10 bg-slate-950 p-4;
+    @apply my-6 overflow-x-auto rounded-xl border border-tint/10 bg-surface-inset p-4;
   }
 
   .markdown-content pre code {
-    @apply bg-transparent p-0 text-sm leading-6 text-slate-200;
+    @apply bg-transparent p-0 text-sm leading-6 text-content-soft;
   }
 
   .markdown-content img {
-    @apply my-6 h-auto max-w-full rounded-xl border border-white/10 shadow-xl;
+    @apply my-6 h-auto max-w-full rounded-xl border border-tint/10 shadow-xl;
   }
 
   .markdown-content > :first-child {

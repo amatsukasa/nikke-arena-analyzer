@@ -204,8 +204,8 @@ export default function CharacterTemplatesAdmin({
       <main
         className={
           embedded
-            ? "rounded-xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
-            : "min-h-screen bg-slate-950 p-6 text-slate-100"
+            ? "rounded-xl border border-line-soft bg-surface p-6 text-content shadow-2xl"
+            : "min-h-screen bg-surface-inset p-6 text-content"
         }
       >
         読み込み中…
@@ -215,8 +215,8 @@ export default function CharacterTemplatesAdmin({
     <main
       className={
         embedded
-          ? "rounded-xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
-          : "min-h-screen bg-slate-950 p-4 text-slate-100 sm:p-8"
+          ? "rounded-xl border border-line-soft bg-surface p-6 text-content shadow-2xl"
+          : "min-h-screen bg-surface-inset p-4 text-content sm:p-8"
       }
     >
       <div className={embedded ? "space-y-5" : "mx-auto max-w-6xl space-y-5"}>
@@ -225,13 +225,13 @@ export default function CharacterTemplatesAdmin({
             <h1 className={embedded ? "text-lg font-bold" : "text-2xl font-bold"}>
               Characterテンプレート管理
             </h1>
-            <p className="mt-1 text-sm text-slate-400">
+            <p className="mt-1 text-sm text-subtle">
               無効化は復元可能です。完全削除は無効化済み画像だけが対象です。
             </p>
           </div>
           {!embedded && (
             <button
-              className="rounded border border-slate-600 px-4 py-2"
+              className="rounded border border-line-strong px-4 py-2"
               onClick={() => router.push("/admin")}
             >
               管理画面へ戻る
@@ -241,7 +241,7 @@ export default function CharacterTemplatesAdmin({
         {error && (
           <div
             role="alert"
-            className="rounded border border-red-700 bg-red-950/50 p-3 text-red-200"
+            className="rounded border border-danger bg-danger-surface/50 p-3 text-danger-emphasis"
           >
             {error}
           </div>
@@ -257,7 +257,7 @@ export default function CharacterTemplatesAdmin({
             <button
               key={id}
               onClick={() => { setPage(1); setTab(id); }}
-              className={`whitespace-nowrap rounded px-4 py-2 ${tab === id ? "bg-indigo-600" : "bg-slate-800"}`}
+              className={`whitespace-nowrap rounded px-4 py-2 ${tab === id ? "bg-indigo-600" : "bg-surface-raised"}`}
             >
               {label}
             </button>
@@ -266,12 +266,12 @@ export default function CharacterTemplatesAdmin({
         {tab === "pending" ? (
           <section className="grid gap-4">
             {reviews.length === 0 && (
-              <p className="text-slate-400">要確認はありません。</p>
+              <p className="text-subtle">要確認はありません。</p>
             )}
             {visibleReviews.map((review) => (
               <article
                 key={review.id}
-                className="rounded-xl border border-amber-700/50 bg-slate-900 p-4"
+                className="rounded-xl border border-warning/50 bg-surface p-4"
               >
                 <div className="grid gap-4 sm:grid-cols-[1fr_auto_1fr]">
                   <TemplateThumb
@@ -288,7 +288,7 @@ export default function CharacterTemplatesAdmin({
                     label={`修正 ${reviewCharacterLabel(review.corrected_character_id)}`}
                   />
                 </div>
-                <p className="mt-3 text-sm text-slate-400">
+                <p className="mt-3 text-sm text-subtle">
                   一致度:{" "}
                   {review.similarity == null
                     ? "不明"
@@ -364,9 +364,9 @@ export default function CharacterTemplatesAdmin({
         ) : (
           <section className="space-y-4">
             {characterFilter && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-indigo-500/40 bg-indigo-950/30 p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-indigo-500/40 bg-navigation-surface/30 p-3 text-sm">
                 <span>絞り込み中: {characterFilter.name}（ID {characterFilter.id}）</span>
-                <button type="button" onClick={clearSearch} className="rounded bg-slate-700 px-3 py-1">
+                <button type="button" onClick={clearSearch} className="rounded bg-surface-hover px-3 py-1">
                   絞り込み解除
                 </button>
               </div>
@@ -382,15 +382,15 @@ export default function CharacterTemplatesAdmin({
                   if (event.key === "Enter" && !event.nativeEvent.isComposing && !isComposing.current) applySearch();
                 }}
                 placeholder="名前またはIDで検索"
-                className="min-w-64 flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2"
+                className="min-w-64 flex-1 rounded border border-control-line bg-surface px-3 py-2"
               />
               <button type="button" onClick={applySearch} className="rounded bg-indigo-600 px-4 py-2">検索</button>
-              <button type="button" onClick={clearSearch} className="rounded bg-slate-700 px-4 py-2">クリア</button>
+              <button type="button" onClick={clearSearch} className="rounded bg-surface-hover px-4 py-2">クリア</button>
             </div>
             {loading ? (
-              <p className="text-slate-400">読み込み中…</p>
+              <p className="text-subtle">読み込み中…</p>
             ) : templateEntries.length === 0 && (
-              <p className="text-slate-400">
+              <p className="text-subtle">
                 該当するテンプレートはありません。
               </p>
             )}
@@ -401,16 +401,16 @@ export default function CharacterTemplatesAdmin({
             {visibleTemplates.map(({ group, template }) => (
               <article
                 key={template.filename}
-                className="rounded-xl border border-slate-800 bg-slate-900 p-4"
+                className="rounded-xl border border-line-soft bg-surface p-4"
               >
                 <h2 className="font-bold">
                   {group.character_name}{" "}
-                  <span className="text-sm text-slate-400">
+                  <span className="text-sm text-subtle">
                     ID {group.character_id} / 有効 {group.active.length} / 無効{" "}
                     {group.quarantined.length} / 要確認 {group.pending_count}
                   </span>
                 </h2>
-                <div className="mt-3 min-w-0 rounded border border-slate-700 p-2">
+                <div className="mt-3 min-w-0 rounded border border-line p-2">
                         <TemplateThumb
                           url={`/api/admin/character-templates/assets/${tab === "active" ? "active" : "quarantine"}/${template.filename}`}
                           label={`${group.character_name} ${template.filename}`}
@@ -421,7 +421,7 @@ export default function CharacterTemplatesAdmin({
                         >
                           {template.filename}
                         </p>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-subtle">
                           世代 {template.generation} /{" "}
                           {(template.size_bytes / 1024).toFixed(1)}KB
                           {template.representative ? " / 代表" : ""}
@@ -512,16 +512,16 @@ export default function CharacterTemplatesAdmin({
         />
         {reassigning && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/70 p-4 backdrop-blur-sm"
             role="dialog"
             aria-modal="true"
             aria-labelledby="template-reassign-title"
           >
-            <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+            <div className="w-full max-w-lg rounded-xl border border-line bg-surface p-6 shadow-2xl">
               <h2 id="template-reassign-title" className="text-lg font-bold">
                 正しいCharacterへ移す
               </h2>
-              <p className="mt-2 text-sm text-slate-300">
+              <p className="mt-2 text-sm text-muted">
                 現在: {reassigning.characterName}（ID {reassigning.characterId}）
               </p>
               <label className="mt-5 block text-sm font-semibold" htmlFor="template-reassign-character">
@@ -545,7 +545,7 @@ export default function CharacterTemplatesAdmin({
                     setReassigning(null);
                     setTargetCharacterId(null);
                   }}
-                  className="rounded border border-slate-600 px-4 py-2 text-slate-200 disabled:opacity-50"
+                  className="rounded border border-line-strong px-4 py-2 text-content-soft disabled:opacity-50"
                 >
                   キャンセル
                 </button>
@@ -570,7 +570,7 @@ export default function CharacterTemplatesAdmin({
                       setTargetCharacterId(null);
                     }
                   }}
-                  className="rounded bg-indigo-600 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded bg-indigo-600 px-4 py-2 font-semibold text-on-action disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   選択したCharacterへ移す
                 </button>
@@ -604,10 +604,10 @@ function TemplateThumb({
           loading="lazy"
           decoding="async"
           onError={() => setFailed(true)}
-          className="aspect-square w-full rounded bg-slate-800 object-cover"
+          className="aspect-square w-full rounded bg-surface-raised object-cover"
         />
       ) : (
-        <div className="aspect-square rounded bg-slate-800 p-3 text-sm text-slate-400">
+        <div className="aspect-square rounded bg-surface-raised p-3 text-sm text-subtle">
           画像なし
         </div>
       )}
@@ -640,18 +640,18 @@ function Pagination({
         type="button"
         disabled={page <= 1}
         onClick={() => onPage(page - 1)}
-        className="rounded border border-slate-600 px-4 py-2 disabled:opacity-40"
+        className="rounded border border-line-strong px-4 py-2 disabled:opacity-40"
       >
         前へ
       </button>
-      <span className="text-sm text-slate-300">
+      <span className="text-sm text-muted">
         {first}～{last} / {totalItems}件（{page} / {totalPages}ページ）
       </span>
       <button
         type="button"
         disabled={page >= totalPages}
         onClick={() => onPage(page + 1)}
-        className="rounded border border-slate-600 px-4 py-2 disabled:opacity-40"
+        className="rounded border border-line-strong px-4 py-2 disabled:opacity-40"
       >
         次へ
       </button>

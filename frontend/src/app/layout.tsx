@@ -4,9 +4,11 @@ import { Inter } from 'next/font/google'
 import './globals.css'
 import { AuthProvider } from '../context/AuthContext'
 import Navbar from '../components/Navbar'
+import { ThemeSync } from '../components/ThemeSettings'
 import { I18nProvider } from '../i18n/I18nProvider'
 import { defaultLocale, isLocale, locales, localizePath } from '../i18n/config'
 import { getMessages } from '../i18n/messages'
+import { themeInitializationScript } from '../lib/theme'
 
 const inter = Inter({ subsets: ['latin'] })
 const defaultMetadata = {
@@ -46,8 +48,9 @@ export default async function RootLayout({
   const showAds = process.env.NIKKE_LOCAL_BULK_TEST !== "1" && !/\/tournament\/[1-9]\d*\/bulk-(?:players|decks)\/?$/.test(pathname);
 
   return (
-    <html lang={locale}>
+    <html lang={locale} data-theme="dark" suppressHydrationWarning>
       <head>
+        <script id="nikke-theme-init" dangerouslySetInnerHTML={{ __html: themeInitializationScript }} />
         {showAds && <script
           async
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9340334743814122"
@@ -56,6 +59,7 @@ export default async function RootLayout({
       </head>
 
       <body className={`${inter.className} min-h-screen antialiased`}>
+        <ThemeSync />
         <I18nProvider locale={locale} messages={messages}>
           <AuthProvider>
             <Navbar />

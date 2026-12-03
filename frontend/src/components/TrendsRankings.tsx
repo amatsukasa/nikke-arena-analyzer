@@ -27,7 +27,7 @@ export default function TrendsRankings({formal,tournamentIds,privateTournamentId
   return ()=>controller.abort();
  },[idsKey,privateTournamentId,formal,stage,finish]);
  return <div className="space-y-10">
-  <div className="rounded-xl bg-slate-800/60 p-4 ring-1 ring-blue-400/30">
+  <div className="rounded-xl bg-surface-raised/60 p-4 ring-1 ring-blue-400/30">
    {formal?<select aria-label={t("teamMeaning.registrationPhase")} className={WIN_RATE_FILTER_CLASS} value={stage} onChange={event=>setStage(event.target.value)}>{["league","championship","final"].map(value=><option key={value} value={value}>{t("teamMeaning.filterValue",{label:t("teamMeaning.registrationPhase"),value:t(`arenaPhases.${value}`)})}</option>)}</select>
    :<select aria-label={t("teamMeaning.commanderResults")} className={WIN_RATE_FILTER_CLASS} value={finish} onChange={event=>setFinish(event.target.value)}>{["all","best16","best8","best4","runner_up","champion"].map(value=><option key={value} value={value}>{t("teamMeaning.filterValue",{label:t("teamMeaning.commanderResults"),value:value==="all"?t("common.all"):t(`trends.result.${value}`)})}</option>)}</select>}
   </div>

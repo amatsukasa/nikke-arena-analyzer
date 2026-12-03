@@ -17,8 +17,8 @@ export default function AnalysisCharacterCrop({ imageUrl, alt, fallback, classNa
   }, [imageUrl]);
 
   return (
-    <div className={`${className} relative shrink-0 overflow-hidden bg-slate-800/50 ring-1 ring-white/5`}>
-      <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">{fallback}</div>
+    <div className={`${className} relative shrink-0 overflow-hidden bg-surface-raised/50 ring-1 ring-tint/5`}>
+      <div className="absolute inset-0 flex items-center justify-center text-xs text-quiet">{fallback}</div>
       {imageUrl && !failed && (
         <img
           key={imageUrl}

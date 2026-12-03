@@ -17,10 +17,10 @@ const blank: ArticleDraft = {
   body: { type: "doc", content: [{ type: "paragraph" }] },
 };
 
-const field = "mt-1 block min-h-11 w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-slate-100";
-const button = "inline-flex min-h-11 items-center justify-center rounded-lg border border-white/15 px-4 py-2 text-sm font-semibold hover:bg-white/10 disabled:opacity-50";
-const primary = `${button} bg-sky-700 text-white hover:bg-sky-600`;
-const adminPage = "min-h-[calc(100dvh-4rem)] bg-slate-950 px-4 py-8 text-slate-100";
+const field = "mt-1 block min-h-11 w-full rounded-lg border border-tint/15 bg-surface-inset px-3 py-2 text-content";
+const button = "inline-flex min-h-11 items-center justify-center rounded-lg border border-tint/15 px-4 py-2 text-sm font-semibold hover:bg-tint/10 disabled:opacity-50";
+const primary = `${button} bg-sky-700 text-on-action hover:bg-sky-600`;
+const adminPage = "min-h-[calc(100dvh-4rem)] bg-surface-inset px-4 py-8 text-content";
 const endpoint = "/api/admin/articles";
 type Championship = { id: number; name: string };
 type Character = { id: number; name: string };
@@ -95,7 +95,7 @@ function ArticleForm({ initial, onBack }: { initial: AdminArticle | null; onBack
           if (!dirty || window.confirm(t("articles.discardChanges"))) onBack();
         }}>{t("articles.backToList")}</button>
         {saved?.published_at && (
-          <LocalizedLink href={articleHref(saved.id)} target="_blank" rel="noopener noreferrer" className="text-sm text-sky-300 underline">
+          <LocalizedLink href={articleHref(saved.id)} target="_blank" rel="noopener noreferrer" className="text-sm text-link-bright underline">
             {t("articles.permalink")}
           </LocalizedLink>
         )}
@@ -125,7 +125,7 @@ function ArticleForm({ initial, onBack }: { initial: AdminArticle | null; onBack
                     {championship.name} (#{championship.id})
                   </option>)}
                 </select>
-                {titlesError && <span role="alert" className="text-rose-300">{t("articles.loadError")}</span>}
+                {titlesError && <span role="alert" className="text-loss-bright">{t("articles.loadError")}</span>}
               </label>
             )}
           </div>
@@ -147,9 +147,9 @@ function ArticleForm({ initial, onBack }: { initial: AdminArticle | null; onBack
           <ArticleEditor initialBody={draft.body} disabled={pending} onChange={body => change({ body })} onUploadState={setUploading} />
         </div>
         {preview && (
-          <section aria-label={t("articles.preview")} className="space-y-4 rounded-xl border border-white/15 bg-slate-900 p-4">
+          <section aria-label={t("articles.preview")} className="space-y-4 rounded-xl border border-tint/15 bg-surface p-4">
             <h2 className="break-words text-2xl font-bold">{draft.title || t("articles.untitled")}</h2>
-            {draft.reference_scope && <p className="text-sm text-slate-300"><ReferenceScopeText scope={draft.reference_scope} /></p>}
+            {draft.reference_scope && <p className="text-sm text-muted"><ReferenceScopeText scope={draft.reference_scope} /></p>}
             <ArticleBody body={draft.body} />
           </section>
         )}
@@ -161,8 +161,8 @@ function ArticleForm({ initial, onBack }: { initial: AdminArticle | null; onBack
           </button>
         </div>
       </fieldset>
-      {notice && <p role="status" className="text-emerald-300">{notice}</p>}
-      {error && <p role="alert" className="text-rose-300">{error}</p>}
+      {notice && <p role="status" className="text-success-bright">{notice}</p>}
+      {error && <p role="alert" className="text-loss-bright">{error}</p>}
     </section>
   );
 }
@@ -176,7 +176,7 @@ function RelatedCharacters({ selected, search, setSearch, setSelected }: {
   const query = search.trim().toLocaleLowerCase();
   const visible = characters.filter(character => character.name.toLocaleLowerCase().includes(query));
   return (
-    <fieldset className="min-w-0 space-y-2 rounded-xl border border-white/15 p-3">
+    <fieldset className="min-w-0 space-y-2 rounded-xl border border-tint/15 p-3">
       <legend className="px-1 text-sm font-medium">{t("articles.characters")}</legend>
       <input type="search" className={field} aria-label={t("articles.searchCharacters")} placeholder={t("articles.searchCharacters")}
         value={search} onChange={event => setSearch(event.target.value)} />
@@ -187,7 +187,7 @@ function RelatedCharacters({ selected, search, setSearch, setSelected }: {
             onClick={() => setSelected(selected.filter(id => id !== character.id))}>{character.name} ×</button>
         ))}
       </div>
-      {error && <p role="alert" className="text-rose-300">{t("articles.loadError")}</p>}
+      {error && <p role="alert" className="text-loss-bright">{t("articles.loadError")}</p>}
       <div className="grid max-h-44 grid-cols-1 gap-x-2 overflow-y-auto sm:grid-cols-2">
         {visible.map(character => (
           <label key={character.id} className="flex min-h-11 min-w-0 items-center gap-2 break-words px-1 text-sm">
@@ -255,9 +255,9 @@ export default function ArticleAdminPage() {
   return (
     <main className={adminPage}>
       <div className="mx-auto max-w-4xl space-y-5">
-        <LocalizedLink href="/admin" className="text-sm text-sky-300 underline">{t("articles.backToAdmin")}</LocalizedLink>
+        <LocalizedLink href="/admin" className="text-sm text-link-bright underline">{t("articles.backToAdmin")}</LocalizedLink>
         <h1 className="text-3xl font-bold">{t("articles.admin")}</h1>
-        {error && <p role="alert" className="text-rose-300">{t(error)}</p>}
+        {error && <p role="alert" className="text-loss-bright">{t(error)}</p>}
         {form !== undefined ? (
           <ArticleForm key={form?.id ?? "new"} initial={form} onBack={() => {
             setForm(undefined);
@@ -267,14 +267,14 @@ export default function ArticleAdminPage() {
         ) : articles ? (
           <section className="space-y-4">
             <button type="button" className={primary} onClick={() => setForm(null)} disabled={opening}>{t("articles.new")}</button>
-            {!articles.length && <p className="text-slate-400">{t("articles.noDrafts")}</p>}
-            <ul className="divide-y divide-white/10">
+            {!articles.length && <p className="text-subtle">{t("articles.noDrafts")}</p>}
+            <ul className="divide-y divide-tint/10">
               {articles.map(article => (
                 <li key={article.id} className="min-w-0 py-2">
                   <button type="button" disabled={opening} onClick={() => void open(article.id)}
-                    className="w-full min-w-0 rounded-lg px-2 py-3 text-left hover:bg-white/5 disabled:opacity-50">
-                    <span className="block break-words font-semibold text-sky-300">{article.title || t("articles.untitled")}</span>
-                    <span className="text-sm text-slate-400">{t(`articles.${article.kind}`)} · {
+                    className="w-full min-w-0 rounded-lg px-2 py-3 text-left hover:bg-tint/5 disabled:opacity-50">
+                    <span className="block break-words font-semibold text-link-bright">{article.title || t("articles.untitled")}</span>
+                    <span className="text-sm text-subtle">{t(`articles.${article.kind}`)} · {
                       t(!article.published_at ? "articles.draft" : article.has_unpublished_changes ? "articles.updatedDraft" : "articles.published")
                     }</span>
                   </button>

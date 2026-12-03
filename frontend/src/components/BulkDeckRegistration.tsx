@@ -17,7 +17,7 @@ const ROUNDS = [1, 2, 3, 4, 5] as const;
 const ACCEPT = "image/png,image/jpeg,image/webp";
 const DRAG_TYPE = "application/x-nikke-deck-frame";
 const control = "bulk-deck-button control-focus";
-const swapControl = "control-focus relative block w-full rounded-md p-2 text-left text-xs text-slate-100 aria-pressed:inset-ring-2 aria-pressed:inset-ring-cyan-300";
+const swapControl = "control-focus relative block w-full rounded-md p-2 text-left text-xs text-content aria-pressed:inset-ring-2 aria-pressed:inset-ring-selection-line";
 const blank = (length: number) => Array<number | null>(length).fill(null);
 const caption = (n: number) => "ROUND " + String(n).padStart(2, "0");
 
@@ -42,7 +42,7 @@ function Preview({ blob, label, enlarged }: { blob: Blob | null; label: string; 
   }, [blob]);
   return url ? <img src={url} alt={label} draggable={false}
     className={enlarged ? "mx-auto max-h-[75dvh] max-w-full object-contain" : "block w-full max-h-36 object-contain"}
-    loading={enlarged ? "eager" : "lazy"} /> : <span className="py-5 text-xs text-slate-400">プレビューなし</span>;
+    loading={enlarged ? "eager" : "lazy"} /> : <span className="py-5 text-xs text-subtle">プレビューなし</span>;
 }
 
 function Inspect({ item, characters, close }: { item: Item; characters: string[] | null; close: () => void }) {
@@ -50,7 +50,7 @@ function Inspect({ item, characters, close }: { item: Item; characters: string[]
   const [original, setOriginal] = useState(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} onCancel={event => { event.preventDefault(); close(); }}
-    className="fixed inset-0 m-auto w-[min(96vw,70rem)] max-h-[95dvh] rounded-xl bg-slate-900 p-4 text-white backdrop:bg-black/80">
+    className="fixed inset-0 m-auto w-[min(96vw,70rem)] max-h-[95dvh] rounded-xl bg-surface p-4 text-heading backdrop:bg-scrim/80">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <p>画像 {item.frame.index + 1}</p>
       <button type="button" className={control} onClick={() => setOriginal(!original)}>
@@ -60,7 +60,7 @@ function Inspect({ item, characters, close }: { item: Item; characters: string[]
     </div>
     <div className={characters ? "grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem]" : ""}>
       <Preview blob={original ? item.file : item.frame.preview} label={original ? "元スクリーンショット" : "確認用モーダル"} enlarged />
-      {characters && <section className="space-y-2 rounded-lg border border-slate-700 p-3 text-sm">
+      {characters && <section className="space-y-2 rounded-lg border border-line p-3 text-sm">
         <h3 className="font-semibold">編成の確認結果</h3>
         <ol className="list-inside list-decimal space-y-1">{characters.map((name, index) => <li key={index}>{name}</li>)}</ol>
       </section>}
@@ -293,10 +293,10 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
   function itemControls(item: Item) {
     const id = item.frame.index;
     return <div className="flex flex-wrap items-center gap-2 p-2 text-xs">
-      <button type="button" className="control-focus rounded text-sky-300 underline" onClick={() => setInspection(id)}>拡大・元画像</button>
-      {!locked && <label className="cursor-pointer rounded text-sky-300 underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cyan-300">差し替え<input type="file" className="sr-only" accept={ACCEPT}
+      <button type="button" className="control-focus rounded text-link-bright underline" onClick={() => setInspection(id)}>拡大・元画像</button>
+      {!locked && <label className="cursor-pointer rounded text-link-bright underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus">差し替え<input type="file" className="sr-only" accept={ACCEPT}
         onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void replace(id, file); event.currentTarget.value = ""; }} /></label>}
-      <label>ROUND <select aria-label={"画像 " + (id + 1) + " のROUND"} className="control-focus rounded border border-slate-500 bg-slate-950 px-1 text-slate-100 disabled:opacity-50" disabled={locked}
+      <label>ROUND <select aria-label={"画像 " + (id + 1) + " のROUND"} className="control-focus rounded border border-control-line bg-field px-1 text-field-ink disabled:opacity-50" disabled={locked}
         value={overrides[id] ?? item.frame.round ?? ""} onChange={event => {
           const value = Number(event.target.value) as Round;
           setOverrides(current => {
@@ -307,55 +307,55 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
         {!item.frame.round && <option value="">未判定</option>}
         {ROUNDS.map(round => <option key={round} value={round}>{round}</option>)}
       </select></label>
-      <span className="text-slate-400">自動判定 {item.frame.round ? caption(item.frame.round) : "未判定"}</span>
+      <span className="text-subtle">自動判定 {item.frame.round ? caption(item.frame.round) : "未判定"}</span>
     </div>;
   }
 
-  if (saved) return <section role="status" className="space-y-3 rounded-xl border border-emerald-600 bg-emerald-950 p-4 text-emerald-100">
+  if (saved) return <section role="status" className="space-y-3 rounded-xl border border-emerald-600 bg-success-surface p-4 text-success-emphasis">
     <p className="font-bold">{playerCount}人分の{bulkDeckPhaseLabel(phase, champion)}編成{imageCount}件を保存しました。</p>
     <a href={back} className="control-focus inline-block rounded underline">大会・タブへ戻る</a>
   </section>;
 
-  return <div className="min-w-0 space-y-5 text-slate-100">
-    {!locked && <section className="rounded-xl border border-slate-700 bg-slate-950 p-4">
+  return <div className="min-w-0 space-y-5 text-content">
+    {!locked && <section className="rounded-xl border border-line bg-surface-inset p-4">
       <p>編成画像{imageCount}枚を読み込み、プレイヤーごとに5枚を確認します。登録先の枠はご自身で確認してください。</p>
-      <p className="mt-1 text-sm text-slate-400">画像の振り分けはブラウザ内で行います。</p>
-      <label className="mt-4 block cursor-pointer rounded-xl border-2 border-dashed border-slate-500 p-4"
+      <p className="mt-1 text-sm text-subtle">画像の振り分けはブラウザ内で行います。</p>
+      <label className="mt-4 block cursor-pointer rounded-xl border-2 border-dashed border-control-line p-4"
         onDragOver={event => event.preventDefault()}
         onDrop={event => { event.preventDefault(); if (event.dataTransfer.files.length) void choose(Array.from(event.dataTransfer.files)); }}>
         編成画像を{imageCount}枚選択、またはドロップ
-        <input className="control-focus mt-2 block max-w-full rounded-lg text-slate-200 file:rounded-lg file:border file:border-slate-500 file:bg-slate-800 file:px-3 file:py-1.5 file:text-slate-100 disabled:opacity-50" type="file" multiple accept={ACCEPT} disabled={loading || locked}
+        <input className="control-focus mt-2 block max-w-full rounded-lg text-content-soft file:rounded-lg file:border file:border-control-line file:bg-surface-raised file:px-3 file:py-1.5 file:text-field-ink disabled:opacity-50" type="file" multiple accept={ACCEPT} disabled={loading || locked}
           onChange={event => { if (event.currentTarget.files?.length) void choose(Array.from(event.currentTarget.files)); event.currentTarget.value = ""; }} />
       </label>
       {loading && <p role="status" className="mt-3">画像を処理しています · {progress}/{imageCount}</p>}
-      {message && <p role="status" className="mt-3 rounded-lg border border-amber-500/60 bg-amber-950/50 p-3 text-amber-200">{message}</p>}
+      {message && <p role="status" className="mt-3 rounded-lg border border-amber-500/60 bg-warning-surface/50 p-3 text-warning-emphasis">{message}</p>}
     </section>}
 
     {items.length > 0 && <fieldset disabled={loading} className="w-full min-w-0 space-y-4">
-      <div className="rounded-xl border border-slate-700 p-4">
+      <div className="rounded-xl border border-line p-4">
         <p className="font-semibold">割当済み {validation.filled}/{imageCount} · 未割当 {unassigned.length}</p>
         <ul className="mt-2 flex flex-wrap gap-2 text-sm">
-          {ROUNDS.map((round, i) => <li key={round} className={validation.counts[i] === playerCount ? "text-slate-300" : "text-amber-200"}>
+          {ROUNDS.map((round, i) => <li key={round} className={validation.counts[i] === playerCount ? "text-muted" : "text-warning-emphasis"}>
             {caption(round)} · {validation.counts[i]}/{playerCount}
           </li>)}
         </ul>
-        {!!validation.duplicates.length && <p role="alert" className="mt-2 text-amber-200">同じファイルが重複 · 画像 {validation.duplicates.map(id => id + 1).join("、")}</p>}
-        {!!validation.failures.length && <div role="alert" className="mt-2 text-amber-200">
+        {!!validation.duplicates.length && <p role="alert" className="mt-2 text-warning-emphasis">同じファイルが重複 · 画像 {validation.duplicates.map(id => id + 1).join("、")}</p>}
+        {!!validation.failures.length && <div role="alert" className="mt-2 text-warning-emphasis">
           <p>解析できない画像があります。対応する編成画像に差し替えてください。</p>
           <ul>{validation.failures.map(frame => <li key={frame.index}>画像 {frame.index + 1} · {frame.issues.join("、")}</li>)}</ul>
         </div>}
-        {!!validation.roundProblems.length && <p role="alert" className="mt-2 text-amber-200">列とROUNDが一致しない画像、またはROUND未判定の画像があります。</p>}
-        {!!validation.warnings.length && <details className="mt-2 text-sm text-amber-200">
+        {!!validation.roundProblems.length && <p role="alert" className="mt-2 text-warning-emphasis">列とROUNDが一致しない画像、またはROUND未判定の画像があります。</p>}
+        {!!validation.warnings.length && <details className="mt-2 text-sm text-warning-emphasis">
           <summary className="control-focus rounded">要確認 {validation.warnings.length}件</summary><ul>{validation.warnings.map(note => <li key={note}>{note}</li>)}</ul>
         </details>}
       </div>
 
-      {locked ? <div ref={progressPanel} className="scroll-mt-4 space-y-2 rounded-xl border border-slate-700 p-4">
+      {locked ? <div ref={progressPanel} className="scroll-mt-4 space-y-2 rounded-xl border border-line p-4">
         <p role="status" aria-live="polite" className="font-semibold">解析 {successes + failures}/{imageCount} · 成功 {successes} · 失敗 {failures} · 未処理 {Math.max(0, pending - (analysis.current && !analysis.results[analysis.current.cell] ? 1 : 0))}</p>
         {analysis.current && <p>{targetNumberLabel(analysis.current.targetNumber)} · {caption(analysis.current.round)} を解析中</p>}
-        {analysis.waiting && <p className="text-sm text-amber-200">サーバーが混み合っています。少し待って次の画像に進みます。</p>}
-        {analysis.cancelled && <p className="text-sm text-amber-200">送信を停止しました。成功済みの結果を保持しました。処理中だった画像はサーバーで完了まで動く場合があります。</p>}
-        {analysis.paused && <div role="alert" className="space-y-1 text-sm text-amber-200">
+        {analysis.waiting && <p className="text-sm text-warning-emphasis">サーバーが混み合っています。少し待って次の画像に進みます。</p>}
+        {analysis.cancelled && <p className="text-sm text-warning-emphasis">送信を停止しました。成功済みの結果を保持しました。処理中だった画像はサーバーで完了まで動く場合があります。</p>}
+        {analysis.paused && <div role="alert" className="space-y-1 text-sm text-warning-emphasis">
           <p>解析を一時停止しました。{analysis.paused}</p>
           <p>別タブでログインや大会の状態を確認し、問題を解消してから再開してください。認識結果はこの画面に保持されています。</p>
         </div>}
@@ -374,30 +374,30 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
           </>}
         </div>
       </div> : <div className="flex flex-wrap items-center gap-2">
-        <p className="basis-full text-sm text-slate-300">▲▼で編成5枚を隣の枠と入れ替えられます。</p>
+        <p className="basis-full text-sm text-muted">▲▼で編成5枚を隣の枠と入れ替えられます。</p>
         <p role="status" className="sr-only">{rowMoveNotice}</p>
-        <p role="status" className="text-sm text-slate-400">{selection ? "移動先を選んでください。" : <>
+        <p role="status" className="text-sm text-subtle">{selection ? "移動先を選んでください。" : <>
           画像を選んでから移動先をタップすると交換できます。<span className="hidden lg:inline"> ドラッグでも交換できます。</span>
         </>}</p>
         {selection && <button type="button" className={control} onClick={() => setSelection(null)}>選択解除</button>}
       </div>}
 
-      {!locked && <div className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-slate-700">
+      {!locked && <div className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-line">
         <table role="table" aria-label="指揮官別の編成画像" className="block w-full table-fixed text-left lg:table">
-          <thead role="rowgroup" className="sr-only bg-slate-900 text-xs lg:not-sr-only lg:table-header-group">
+          <thead role="rowgroup" className="sr-only bg-surface text-xs lg:not-sr-only lg:table-header-group">
             <tr role="row"><th role="columnheader" scope="col" className="w-32 p-3">登録先</th>{ROUNDS.map(round =>
               <th key={round} role="columnheader" scope="col" className="p-3">{caption(round)}</th>)}</tr>
           </thead>
           <tbody role="rowgroup" className="block space-y-4 lg:table-row-group lg:space-y-0">
             {targets.map((target, row) => <tr key={target.id} role="row"
-              className="grid grid-cols-2 gap-2 rounded-xl border border-slate-700 p-2 align-top lg:table-row lg:rounded-none lg:border-0 lg:border-t lg:p-0">
+              className="grid grid-cols-2 gap-2 rounded-xl border border-line p-2 align-top lg:table-row lg:rounded-none lg:border-0 lg:border-t lg:p-0">
             <th role="rowheader" scope="row" className="col-span-2 block min-w-0 p-2 lg:table-cell lg:p-3"
               ref={header => { rowHeaders.current[row] = header; }}>
               <div className="flex items-start justify-between gap-2 lg:flex-col">
                 <div className="min-w-0">
                   {target.icon_url && <img src={target.icon_url} alt="" className="mb-2 h-10 w-10 rounded-full object-cover" />}
                   <span className="text-sm">{targetLabel(row)}</span>
-                  {target.private_name && <span dir="auto" className="block break-all text-xs font-normal text-slate-300">{target.private_name}</span>}
+                  {target.private_name && <span dir="auto" className="block break-all text-xs font-normal text-muted">{target.private_name}</span>}
                 </div>
                 <div className="flex shrink-0 gap-1">
                   {([-1, 1] as const).map(direction => {
@@ -416,14 +416,14 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
               const cell = row * 5 + col, index = grid[cell], item = index == null ? null : items[index];
               const active = selection && "cell" in selection && selection.cell === cell;
               const alert = validation.roundProblems.includes(cell) || (index != null && validation.duplicates.includes(index));
-              return <td key={round} role="cell" className={"block min-w-0 rounded-lg border border-slate-500 align-top lg:table-cell lg:rounded-none lg:border-0 lg:border-l " + (active ? "bg-blue-950" : alert ? "bg-amber-950/45" : "")}
+              return <td key={round} role="cell" className={"block min-w-0 rounded-lg border border-control-line align-top lg:table-cell lg:rounded-none lg:border-0 lg:border-l " + (active ? "bg-info-surface" : alert ? "bg-warning-surface/45" : "")}
                 onDragEnter={allowDrop} onDragOver={allowDrop} onDrop={event => dropFrame(event, cell)}>
                 <button type="button" aria-label={targetLabel(row) + " " + caption(round)} aria-pressed={Boolean(active)}
                   className={swapControl + " min-h-12"} draggable={Boolean(item) && !loading && !locked}
                   onClick={() => { if (locked && item) setInspection(item.frame.index); else selectCell(cell); }}
                   onDragStart={event => drag(event, { cell })}>
-                  <span className="mb-1 block font-semibold text-slate-300 lg:hidden">{caption(round)}</span>
-                  {active && <Check aria-hidden="true" size={18} className="absolute top-1 right-1 rounded bg-blue-950 p-0.5 text-cyan-300" />}
+                  <span className="mb-1 block font-semibold text-muted lg:hidden">{caption(round)}</span>
+                  {active && <Check aria-hidden="true" size={18} className="absolute top-1 right-1 rounded bg-info-surface p-0.5 text-highlight-bright" />}
                   {item ? <><Preview blob={item.frame.preview} label={"編成画像 " + (item.frame.index + 1)} />
                     <span className="block pt-1">画像 {item.frame.index + 1}{alert ? " · 要確認" : ""}</span></> : "未割当"}
                 </button>
@@ -440,11 +440,11 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
           {unassigned.map(item => {
             const id = item.frame.index;
             const active = selection && "unassigned" in selection && selection.unassigned === id;
-            return <section key={id} className={"rounded-xl border border-slate-500 " + (active ? "bg-blue-950" : "")}>
+            return <section key={id} className={"rounded-xl border border-control-line " + (active ? "bg-info-surface" : "")}>
               <button type="button" className={swapControl} aria-pressed={Boolean(active)}
                 draggable={!loading} onClick={() => setSelection({ unassigned: id })}
                 onDragStart={event => drag(event, { unassigned: id })}>
-                {active && <Check aria-hidden="true" size={18} className="absolute top-1 right-1 rounded bg-blue-950 p-0.5 text-cyan-300" />}
+                {active && <Check aria-hidden="true" size={18} className="absolute top-1 right-1 rounded bg-info-surface p-0.5 text-highlight-bright" />}
                 <Preview blob={item.frame.preview} label={"未割当の編成画像 " + (id + 1)} />
                 画像 {id + 1} · {scanNotes[id] ?? "割当先を選択してください"}
               </button>
@@ -454,14 +454,14 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
         </div>
       </section>}
 
-      {!locked && <section className="space-y-3 rounded-xl border border-slate-700 p-4">
-        <label className="block text-sm"><input className="control-focus accent-cyan-300" type="checkbox" checked={confirmed} disabled={!validation.ready}
+      {!locked && <section className="space-y-3 rounded-xl border border-line p-4">
+        <label className="block text-sm"><input className="control-focus accent-focus" type="checkbox" checked={confirmed} disabled={!validation.ready}
           onChange={event => setConfirmed(event.target.checked)} /> トーナメント位置と{playerCount}人分の編成の対応を確認しました</label>
-        {!!validation.warnings.length && <label className="block text-sm"><input className="control-focus accent-cyan-300" type="checkbox" checked={anomalyConfirmed} disabled={!validation.ready}
+        {!!validation.warnings.length && <label className="block text-sm"><input className="control-focus accent-focus" type="checkbox" checked={anomalyConfirmed} disabled={!validation.ready}
           onChange={event => setAnomalyConfirmed(event.target.checked)} /> 要確認の画像も元画像で確認しました</label>}
-        <button type="button" className="control-focus rounded-lg border border-blue-400 bg-blue-700 px-4 py-2 text-sm font-bold text-white enabled:hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50" disabled={!validation.ready || !confirmed || (!!validation.warnings.length && !anomalyConfirmed)}
+        <button type="button" className="control-focus rounded-lg border border-blue-400 bg-action px-4 py-2 text-sm font-bold text-on-action enabled:hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={!validation.ready || !confirmed || (!!validation.warnings.length && !anomalyConfirmed)}
           onClick={startAnalysis}>AIで解析する</button>
-        <p className="text-sm text-slate-400">押すと、画像を1枚ずつ送信してキャラクターを認識します。</p>
+        <p className="text-sm text-subtle">押すと、画像を1枚ずつ送信してキャラクターを認識します。</p>
       </section>}
     </fieldset>}
     {locked && <BulkDeckResults tournamentId={tournamentId} group={group} champion={champion} targets={targets} phase={phase} revision={revision}
@@ -483,5 +483,5 @@ export default function BulkDeckRegistrationLink({ tournamentId, group, phase = 
   query.set("group", String(group));
   return <a href={localizePath("/tournament/" + tournamentId + "/bulk-decks", locale) + "?" + query}
     onClick={onClick}
-    className="inline-block rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white">{bulkDeckPhaseLabel(phase, champion)}編成一括登録</a>;
+    className="inline-block rounded-lg bg-surface-raised px-4 py-2 text-sm font-bold text-heading">{bulkDeckPhaseLabel(phase, champion)}編成一括登録</a>;
 }

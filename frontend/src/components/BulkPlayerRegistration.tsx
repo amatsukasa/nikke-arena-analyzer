@@ -23,7 +23,7 @@ type Slot = {
 type Analysis = { width: number; height: number; slots: Slot[] };
 type Review = { target: number; name: string | null; useIcon: boolean; customIcon?: string };
 const MAX_BYTES = 10 * 1024 * 1024;
-const controls = "rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 disabled:opacity-50";
+const controls = "rounded-lg border border-line-strong bg-surface px-3 py-2 disabled:opacity-50";
 const png = (data: string) => "data:image/png;base64," + data;
 async function body<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}));
@@ -234,18 +234,18 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
   }
 
   return <dialog ref={dialog} onCancel={event => { event.preventDefault(); dismiss(); }}
-    className="fixed inset-0 m-auto max-h-[92dvh] w-[min(96vw,72rem)] max-w-none overflow-auto rounded-2xl border border-slate-700 bg-slate-950 p-5 text-slate-100 backdrop:bg-black/75"
+    className="fixed inset-0 m-auto max-h-[92dvh] w-[min(96vw,72rem)] max-w-none overflow-auto rounded-2xl border border-line bg-surface-inset p-5 text-content backdrop:bg-scrim/75"
     aria-labelledby="bulk-player-title">
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <h2 id="bulk-player-title" className="text-xl font-bold">指揮官一括登録 · {champion ? "チャンピオン対抗戦" : "タブ " + String(group).padStart(2, "0")}</h2>
       <button type="button" className={controls} disabled={busy === "save"} onClick={dismiss}>閉じる</button>
     </header>
-    {error && <p role="alert" className="my-3 rounded-lg bg-red-950 p-3">{error}</p>}
-    {saved && <p role="status" className="rounded-lg bg-emerald-950 p-3">指揮官8人を保存しました。</p>}
+    {error && <p role="alert" className="my-3 rounded-lg bg-danger-surface p-3">{error}</p>}
+    {saved && <p role="status" className="rounded-lg bg-success-surface p-3">指揮官8人を保存しました。</p>}
     {!saved && <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files); }}
-          className="block cursor-pointer rounded-xl border-2 border-dashed border-slate-500 p-4 focus-within:ring-2 focus-within:ring-cyan-300">
+          className="block cursor-pointer rounded-xl border-2 border-dashed border-control-line p-4 focus-within:ring-2 focus-within:ring-focus">
           {file ? "別のトーナメント画像を選択・ドロップ" : "トーナメント画像を選択・ドロップ"}
           <input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp"
             onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} />
@@ -254,13 +254,13 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
           {busy === "analysis" ? "8枠を読み取り中…" : analysis ? "画像を読み取り直す" : "画像を読み取る"}
         </button>
       </div>
-      <p className="text-sm text-slate-400">非公開ネームは任意入力です。</p>
-      {file && <p role="status" className="break-all text-sm text-cyan-200">
+      <p className="text-sm text-subtle">非公開ネームは任意入力です。</p>
+      {file && <p role="status" className="break-all text-sm text-highlight-emphasis">
         {busy === "analysis" ? "読み取り中" : analysis ? "読み取り済み" : "選択済み"} · {file.name}
       </p>}
-      {preview && <details key={preview} open className="rounded-xl border border-slate-700 p-3">
+      {preview && <details key={preview} open className="rounded-xl border border-line p-3">
         <summary className="cursor-pointer font-bold">{analysis ? "ゲーム画面のタブ・初戦位置を照合" : "選択した画像のプレビュー"}</summary>
-        {analysis && <p className="my-2 text-sm text-amber-200">画像のタブ番号は自動確定されません。ゲーム画面と大会のトーナメント表を見比べてください。</p>}
+        {analysis && <p className="my-2 text-sm text-warning-emphasis">画像のタブ番号は自動確定されません。ゲーム画面と大会のトーナメント表を見比べてください。</p>}
         <div className="relative mx-auto mt-2 w-fit max-w-full">
           <img src={preview} alt="選択したトーナメント画像" className="block max-h-[60dvh] max-w-full" />
           {analysis?.slots.map((slot, i) => <span key={slot.position} className="pointer-events-none absolute grid place-items-center border-2 border-cyan-300 bg-black/40 text-xs font-bold"
@@ -271,7 +271,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
           </span>)}
         </div>
       </details>}
-      {analysis && <div className="space-y-2 rounded-xl border border-slate-700 p-3 text-sm">
+      {analysis && <div className="space-y-2 rounded-xl border border-line p-3 text-sm">
         <p role="status" className="font-semibold">保存するアイコン {selectedIconCount} / {reviews.length} 件</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={controls} onClick={() => setBulkIconSelection(true)}
@@ -282,7 +282,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
             すべてオフ
           </button>
         </div>
-        <p className="text-slate-400">既存アイコンの変更や輪郭を検出できなかったアイコンの登録は、各枠で選択できます。</p>
+        <p className="text-subtle">既存アイコンの変更や輪郭を検出できなかったアイコンの登録は、各枠で選択できます。</p>
       </div>}
       {analysis && <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {analysis.slots.map((slot, index) => {
@@ -290,7 +290,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
           const target = targets.find(item => item.position === row.target)!;
           const oldName = target.player?.private_name ?? "";
           const icon = row.customIcon ?? slot.icon;
-          return <section key={slot.position} className="min-w-0 rounded-xl border border-slate-700 p-3">
+          return <section key={slot.position} className="min-w-0 rounded-xl border border-line p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-bold">{slot.side === "left" ? "左" : "右"}側・上から{slot.row}番目</h3>
               <label className="text-sm">{numberLabel} <select className={controls} value={row.target}
@@ -298,7 +298,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
                 {targets.map(item => <option value={item.position} key={item.position}>{item.number}</option>)}
               </select></label>
             </div>
-            <p className="mb-2 text-sm text-slate-400">
+            <p className="mb-2 text-sm text-subtle">
               {target.player ? "既存 ID " + target.player.id + (champion ? " · 元シード " + (target.player.seed_number ?? "不明") : "") : "新規作成" + (champion ? " · 元シード不明" : "")}
             </p>
             <div className="flex flex-wrap items-center gap-3">
@@ -313,27 +313,27 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
             </div>
             {correcting === index && <BulkIconCorrection optionalFile={correctionFile} icon={icon} disabled={Boolean(busy)}
               onSet={value => { update(index, { customIcon: value }); setCorrecting(null); }} />}
-            {!slot.icon_detected && !row.customIcon && <p className="mt-2 text-sm text-amber-200">要確認 · アイコンの輪郭を特定できませんでした。</p>}
+            {!slot.icon_detected && !row.customIcon && <p className="mt-2 text-sm text-warning-emphasis">要確認 · アイコンの輪郭を特定できませんでした。</p>}
             {analysis.namePreviews[index] ? <figure className="mt-3 space-y-1 text-sm">
-              <figcaption className="text-slate-300">画像上の指揮官名</figcaption>
+              <figcaption className="text-muted">画像上の指揮官名</figcaption>
               <img src={analysis.namePreviews[index]} alt="トーナメント画像の指揮官名" className="block w-full max-w-xs rounded" />
-            </figure> : <p className="mt-3 text-sm text-slate-400">名前部分を表示できませんでした。元画像をご確認ください。</p>}
+            </figure> : <p className="mt-3 text-sm text-subtle">名前部分を表示できませんでした。元画像をご確認ください。</p>}
             <label className="mt-2 grid gap-1 text-sm">非公開ネーム（任意）
               <input className={controls} dir="auto" value={row.name ?? oldName}
                 onChange={event => { if (Array.from(event.target.value).length <= 50) update(index, { name: event.target.value }); }} />
             </label>
             {target.player && row.name !== null && row.name.trim() !== oldName &&
-              <p className="mt-1 break-all text-sm text-amber-200">変更前の非公開ネーム · {oldName || "空欄"}</p>}
+              <p className="mt-1 break-all text-sm text-warning-emphasis">変更前の非公開ネーム · {oldName || "空欄"}</p>}
           </section>;
         })}
       </div>}
       {analysis && <footer className="space-y-3">
-        {!completeMapping && <p role="alert" className="text-amber-200">枠が重複しています。8つの枠に1人ずつ割り当ててください。</p>}
+        {!completeMapping && <p role="alert" className="text-warning-emphasis">枠が重複しています。8つの枠に1人ずつ割り当ててください。</p>}
         <label className="block"><input type="checkbox" checked={verify} onChange={event => setVerify(event.target.checked)} />
           {" "}画像のタブ・8枠の割り当て・名前とアイコンの変更内容を確認しました
         </label>
         <button type="button" onClick={() => void save()} disabled={!completeMapping || !verify || Boolean(busy)}
-          className="rounded-lg bg-blue-700 px-5 py-2 font-bold disabled:opacity-40">{busy === "save" ? "確定中…" : "8人分を確定保存"}</button>
+          className="rounded-lg bg-action px-5 py-2 font-bold disabled:opacity-40">{busy === "save" ? "確定中…" : "8人分を確定保存"}</button>
       </footer>}
     </fieldset>}
   </dialog>;
@@ -343,7 +343,7 @@ export default function BulkPlayerRegistration({ tournamentId, group }: { tourna
   const { locale } = useI18n();
   const pathname = localizePath("/tournament/" + tournamentId + "/bulk-players", locale);
   return <a href={pathname + "?group=" + group}
-    className="inline-block rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white">
+    className="inline-block rounded-lg bg-action px-4 py-2 text-sm font-bold text-on-action">
     指揮官一括登録
   </a>;
 }

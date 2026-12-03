@@ -68,13 +68,13 @@ function CrossTournamentCharacterDetailContent() {
   if (tournamentIds.length === 0) {
     return (
       <main className="p-6 md:p-12 max-w-4xl mx-auto text-center space-y-6 py-24">
-        <p className="text-slate-400 text-lg font-bold">{t('character.noTournamentSelected')}</p>
-        <p className="text-slate-500 text-sm">{t('character.invalidTournamentSelection')}</p>
+        <p className="text-subtle text-lg font-bold">{t('character.noTournamentSelected')}</p>
+        <p className="text-quiet text-sm">{t('character.invalidTournamentSelection')}</p>
         <div>
           <button
             type="button"
             onClick={() => router.push(href("/"))}
-            className="inline-flex items-center space-x-2 px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl transition-colors shadow-lg cursor-pointer"
+            className="inline-flex items-center space-x-2 px-6 py-3 bg-blue-600 hover:bg-action text-on-action font-bold rounded-xl transition-colors shadow-lg cursor-pointer"
           >
             <ChevronLeft size={18} />
             <span>{t('character.backHome')}</span>
