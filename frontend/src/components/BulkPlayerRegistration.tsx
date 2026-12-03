@@ -245,7 +245,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
     {!saved && <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files); }}
-          className="block cursor-pointer rounded-xl border-2 border-dashed border-control-line p-4 focus-within:ring-2 focus-within:ring-cyan-300">
+          className="block cursor-pointer rounded-xl border-2 border-dashed border-control-line p-4 focus-within:ring-2 focus-within:ring-focus">
           {file ? "別のトーナメント画像を選択・ドロップ" : "トーナメント画像を選択・ドロップ"}
           <input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp"
             onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} />

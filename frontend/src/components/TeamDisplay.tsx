@@ -64,8 +64,8 @@ export default function TeamDisplay({
       {displayChars.map((c: any, i: number) => {
         if (c.id === 9999) {
           return (
-            <div key={i} className="flex flex-col items-center space-y-1 opacity-50">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-surface-raised/50 ring-1 ring-tint/5 overflow-hidden flex items-center justify-center">
+            <div key={i} className="flex flex-col items-center space-y-1">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-surface-raised/50 ring-1 ring-tint/5 overflow-hidden flex items-center justify-center opacity-50" aria-hidden="true">
                 <div className="text-quiet text-xs">-</div>
               </div>
               <span className="text-[8px] sm:text-[9px] text-quiet w-9 sm:w-10 truncate text-center" title={t('character.emptySlot')}>{t('character.emptySlot')}</span>

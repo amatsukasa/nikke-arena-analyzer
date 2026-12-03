@@ -22,6 +22,7 @@ import { getCharIconUrl } from "@/utils/charIcon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { localizedTournamentResult } from "@/lib/tournamentResult";
 import { isPlayServer } from "@/lib/seasonSummary";
+import { readBrowserStorage, writeBrowserStorage } from "@/lib/browserStorage";
 
 const SERVER_LABELS: Record<string, string> = {
   KR: "server.kr",
@@ -147,7 +148,7 @@ function DashboardContent() {
   const seeds = Array.from({length: 64}, (_, i) => i + 1);
 
   useEffect(() => {
-    const savedSeed = localStorage.getItem(`nikke_dashboard_seed_cross`);
+    const savedSeed = readBrowserStorage('nikke_dashboard_seed_cross');
     if (savedSeed) {
       setSelectedSeed(parseInt(savedSeed));
     }
@@ -157,7 +158,7 @@ function DashboardContent() {
   // 2. シードが変更されたら localStorage に保存
   useEffect(() => {
     if (!isFirstLoad) {
-      localStorage.setItem(`nikke_dashboard_seed_cross`, selectedSeed.toString());
+      writeBrowserStorage('nikke_dashboard_seed_cross', selectedSeed.toString());
     }
   }, [selectedSeed, isFirstLoad]);
 
@@ -181,10 +182,10 @@ function DashboardContent() {
         if (data.length > 0) {
           const availableServers = new Set(data.map(t => t.play_server).filter(Boolean));
           
-          const savedServer = localStorage.getItem('nikke_filter_server');
-          const savedSeason = localStorage.getItem('nikke_filter_season');
-          const savedIsAll = localStorage.getItem('nikke_filter_is_all');
-          const savedSpecificIdsStr = localStorage.getItem('nikke_filter_specific_ids');
+          const savedServer = readBrowserStorage('nikke_filter_server');
+          const savedSeason = readBrowserStorage('nikke_filter_season');
+          const savedIsAll = readBrowserStorage('nikke_filter_is_all');
+          const savedSpecificIdsStr = readBrowserStorage('nikke_filter_specific_ids');
 
           const fallbackServer = availableServers.has("JP") ? "JP" : Array.from(availableServers)[0] as string | undefined;
           const requestedTitle = summaryChampionship || (useSummaryDetails ? linkedDetailsTitle : 0);
@@ -279,10 +280,10 @@ function DashboardContent() {
   // フィルタ状態を localStorage に保存
   useEffect(() => {
     if (isFirstLoad || allTournaments.length === 0) return;
-    localStorage.setItem('nikke_filter_server', filterServer);
-    localStorage.setItem('nikke_filter_season', filterSeason);
-    localStorage.setItem('nikke_filter_is_all', isAllTournamentsSelected.toString());
-    localStorage.setItem('nikke_filter_specific_ids', JSON.stringify(selectedSpecificTournamentIds));
+    writeBrowserStorage('nikke_filter_server', filterServer);
+    writeBrowserStorage('nikke_filter_season', filterSeason);
+    writeBrowserStorage('nikke_filter_is_all', isAllTournamentsSelected.toString());
+    writeBrowserStorage('nikke_filter_specific_ids', JSON.stringify(selectedSpecificTournamentIds));
   }, [filterServer, filterSeason, isAllTournamentsSelected, selectedSpecificTournamentIds, allTournaments, isFirstLoad]);
 
   useEffect(() => {
@@ -378,7 +379,7 @@ function DashboardContent() {
           <div className="w-24 h-24 rounded-3xl bg-surface border border-tint/10 flex items-center justify-center mb-8 shadow-2xl">
             <span className="text-4xl">📊</span>
           </div>
-          <h1 className="text-3xl font-black mb-4 tracking-tight bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent">
+          <h1 className="text-3xl font-black mb-4 tracking-tight bg-gradient-to-r from-heading via-content-soft to-subtle bg-clip-text text-transparent">
             {t('empty.welcome')}
           </h1>
           <p className="text-subtle text-base max-w-md mb-8 leading-relaxed">
@@ -402,8 +403,8 @@ function DashboardContent() {
         {displayChars.map((c: any, i: number) => {
           if (c.id === 9999) {
             return (
-              <div key={i} className="flex flex-col items-center space-y-1 opacity-50">
-                <div className="w-10 h-10 rounded-lg bg-surface-raised/50 ring-1 ring-tint/5 overflow-hidden flex items-center justify-center">
+              <div key={i} className="flex flex-col items-center space-y-1">
+                <div className="w-10 h-10 rounded-lg bg-surface-raised/50 ring-1 ring-tint/5 overflow-hidden flex items-center justify-center opacity-50" aria-hidden="true">
                   <div className="text-quiet text-xs">-</div>
                 </div>
                 <span className="text-[9px] text-quiet w-10 truncate text-center" title={t('character.emptySlot')}>{t('character.emptySlot')}</span>
@@ -785,7 +786,7 @@ function DashboardContent() {
                     <div className="bg-emerald-500/10 p-6 rounded-2xl ring-1 ring-emerald-500/20 flex flex-col items-center justify-center">
                       <p className="text-success text-sm font-bold mb-1">{t('stats.nonMirrorWinRate')}</p>
                       <p className="text-3xl font-black text-success">{winRate == null ? t("stats.noMatchRecords") : `${winRate}%`}</p>
-                      <p className="text-xs text-success/60 mt-1">{t('stats.winsLosses', { wins: charWins, losses: charLosses })}</p>
+                      <p className="text-xs text-success mt-1">{t('stats.winsLosses', { wins: charWins, losses: charLosses })}</p>
                     </div>
                   </div>
 

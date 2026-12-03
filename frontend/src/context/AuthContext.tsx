@@ -2,6 +2,7 @@
 
 import React, { createContext, useState, useEffect, useContext } from 'react';
 import { useRouter } from 'next/navigation';
+import { readBrowserStorage } from '@/lib/browserStorage';
 
 interface User {
   id: number;
@@ -47,8 +48,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const router = useRouter();
 
   useEffect(() => {
-    const storedToken = localStorage.getItem('token');
-    const storedUser = localStorage.getItem('user');
+    const storedToken = readBrowserStorage('token');
+    const storedUser = readBrowserStorage('user');
 
     if (storedToken && storedUser) {
       const decoded = parseJwt(storedToken);

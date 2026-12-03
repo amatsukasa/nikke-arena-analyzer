@@ -86,7 +86,7 @@ export default function TeamMatchupHistory({
       className={`shrink-0 rounded-md tracking-wider ring-1 ${
         emphasized
           ? "px-1 py-2 text-center text-sm font-black xl:min-w-16 xl:px-3 xl:text-lg"
-          : "px-1 py-1 text-[10px] font-bold opacity-70 xl:px-2 xl:text-xs"
+          : "px-1 py-1 text-[10px] font-bold xl:px-2 xl:text-xs"
       } ${
         result === "WIN"
           ? "bg-emerald-500/20 text-success-bright ring-emerald-500/40"

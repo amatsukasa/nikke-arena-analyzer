@@ -427,7 +427,7 @@ export default function BulkDeckResults({
             <footer className="mt-auto flex flex-col items-start gap-1 text-xs">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <button type="button" className="control-focus rounded text-link-bright underline" onClick={() => inspect(card)}>元画像・プレビュー</button>
-                <label className={busyNow ? "text-link-bright opacity-50" : "cursor-pointer rounded text-link-bright underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cyan-300"}>画像を差し替えて再解析
+                <label className={busyNow ? "text-link-bright opacity-50" : "cursor-pointer rounded text-link-bright underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"}>画像を差し替えて再解析
                   <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busyNow}
                     onChange={event => { const file = event.currentTarget.files?.[0]; if (file) replace(entry.cell, file); event.currentTarget.value = ""; }} />
                 </label>

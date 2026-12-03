@@ -294,7 +294,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
     const id = item.frame.index;
     return <div className="flex flex-wrap items-center gap-2 p-2 text-xs">
       <button type="button" className="control-focus rounded text-link-bright underline" onClick={() => setInspection(id)}>拡大・元画像</button>
-      {!locked && <label className="cursor-pointer rounded text-link-bright underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cyan-300">差し替え<input type="file" className="sr-only" accept={ACCEPT}
+      {!locked && <label className="cursor-pointer rounded text-link-bright underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus">差し替え<input type="file" className="sr-only" accept={ACCEPT}
         onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void replace(id, file); event.currentTarget.value = ""; }} /></label>}
       <label>ROUND <select aria-label={"画像 " + (id + 1) + " のROUND"} className="control-focus rounded border border-control-line bg-field px-1 text-field-ink disabled:opacity-50" disabled={locked}
         value={overrides[id] ?? item.frame.round ?? ""} onChange={event => {

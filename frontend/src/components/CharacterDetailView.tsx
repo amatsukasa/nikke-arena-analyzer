@@ -150,7 +150,7 @@ export default function CharacterDetailView({
           <p className="text-quiet text-xs font-bold uppercase tracking-wider">
             {title}
           </p>
-          <h1 className="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-emerald-400">
+          <h1 className="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-info to-success">
             {c.name}
           </h1>
         </div>

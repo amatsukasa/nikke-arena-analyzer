@@ -24,6 +24,7 @@ import { useResetSynergyOnAnalysisChange } from "../../../../components/SynergyC
 import { getCharIconUrl } from "@/utils/charIcon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { localizedTournamentResult } from "@/lib/tournamentResult";
+import { readBrowserStorage, writeBrowserStorage } from "@/lib/browserStorage";
 
 type DashboardTab = "review" | "summary" | "my_dashboard" | "overview" | "winrate" | "team_winrate" | "matchups" | "search" | "best8";
 const TOURNAMENT_TABS = new Set<DashboardTab>([
@@ -126,7 +127,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
 
   // 1. 初回読み込み時に localStorage からシードを復元
   useEffect(() => {
-    const savedSeed = localStorage.getItem(`nikke_dashboard_seed_${id}`);
+    const savedSeed = readBrowserStorage(`nikke_dashboard_seed_${id}`);
     if (savedSeed) {
       setSelectedSeed(parseInt(savedSeed));
     }
@@ -136,7 +137,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
   // 2. シードが変更されたら localStorage に保存
   useEffect(() => {
     if (!isFirstLoad) {
-      localStorage.setItem(`nikke_dashboard_seed_${id}`, selectedSeed.toString());
+      writeBrowserStorage(`nikke_dashboard_seed_${id}`, selectedSeed.toString());
     }
   }, [selectedSeed, id, isFirstLoad]);
 
@@ -202,7 +203,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
       setLoading(true);
       setDataError("");
       try {
-        const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        const token = readBrowserStorage("token");
         const authHeaders: any = token ? { "Authorization": `Bearer ${token}` } : {};
         const timestamp = Date.now();
         
@@ -286,7 +287,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
     const fetchCharacterWinrates = async () => {
       setAnalysisLoading(true);
       try {
-        const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        const token = readBrowserStorage("token");
         const authHeaders: any = token ? { "Authorization": `Bearer ${token}` } : {};
         const url = `/api/tournaments/${tournamentId}/dashboard/character-winrates?t=${Date.now()}`;
         const res = await phaseFetch(url, { cache: "no-store", headers: authHeaders });
@@ -320,7 +321,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
     const fetchMyDashboard = async () => {
       setAnalysisLoading(true);
       try {
-        const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        const token = readBrowserStorage("token");
         const authHeaders: any = token ? { "Authorization": `Bearer ${token}` } : {};
         const timestamp = Date.now();
         const urls = [
@@ -355,7 +356,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
 
     const fetchBest8 = async () => {
       try {
-        const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        const token = readBrowserStorage("token");
         const authHeaders: any = token ? { "Authorization": `Bearer ${token}` } : {};
         const url = `/api/tournaments/${tournamentId}/dashboard/best8-decks?t=${Date.now()}`;
         const res = await phaseFetch(url, { cache: 'no-store', headers: authHeaders });
@@ -474,8 +475,8 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
         {displayChars.map((c: any, i: number) => {
           if (c.id === 9999) {
             return (
-              <div key={i} className="flex flex-col items-center space-y-1 opacity-50">
-                <div className="w-10 h-10 rounded-lg bg-surface-raised/50 ring-1 ring-tint/5 overflow-hidden flex items-center justify-center">
+              <div key={i} className="flex flex-col items-center space-y-1">
+                <div className="w-10 h-10 rounded-lg bg-surface-raised/50 ring-1 ring-tint/5 overflow-hidden flex items-center justify-center opacity-50" aria-hidden="true">
                   <div className="text-quiet text-xs">-</div>
                 </div>
                 <span className="text-[9px] text-quiet w-10 truncate text-center" title={t('character.emptySlot')}>{t('character.emptySlot')}</span>
@@ -605,7 +606,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
           </div>
         </Link>
         <div className="flex-1">
-          <h1 className="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-emerald-400">
+          <h1 className="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-info to-success">
             {t('dashboard.analysis')}
           </h1>
           <p className="text-subtle text-sm mt-1">{t('dashboard.analysisSubtitle', { tournament: tournament?.name || '' })}</p>
@@ -1308,7 +1309,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
                       <tr key={teamNum} className="hover:bg-tint/[0.02] transition-colors">
                         <td className="p-4 font-bold text-quiet text-center bg-surface-raised/30">
                           <div className="flex flex-col items-center">
-                            <span className="text-[10px] opacity-50 uppercase tracking-tighter">Team</span>
+                            <span className="text-[10px] uppercase tracking-tighter">Team</span>
                             <span className="text-lg font-black">{teamNum}</span>
                           </div>
                         </td>
@@ -1501,7 +1502,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
                     <div className="bg-emerald-500/10 p-6 rounded-2xl ring-1 ring-emerald-500/20 flex flex-col items-center justify-center">
                       <p className="text-success text-sm font-bold mb-1">{t('stats.nonMirrorWinRate')}</p>
                       <p className="text-3xl font-black text-success">{formatWinRate(winRate)}</p>
-                      <p className="text-xs text-success/60 mt-1">{t('stats.winsLosses', { wins: charWins, losses: charLosses })}</p>
+                      <p className="text-xs text-success mt-1">{t('stats.winsLosses', { wins: charWins, losses: charLosses })}</p>
                     </div>
                   </div>
 
