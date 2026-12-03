@@ -46,7 +46,7 @@ export default async function RootLayout({
   const showAds = process.env.NIKKE_LOCAL_BULK_TEST !== "1" && !/\/tournament\/[1-9]\d*\/bulk-(?:players|decks)\/?$/.test(pathname);
 
   return (
-    <html lang={locale}>
+    <html lang={locale} data-theme="dark">
       <head>
         {showAds && <script
           async

@@ -1,50 +1,57 @@
 @import "tailwindcss";
+@import "./theme.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 @layer base {
-  :root {
-    color-scheme: dark;
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-
   body {
     @apply bg-background text-foreground;
     font-family: Arial, Helvetica, sans-serif;
+  }
+
+  input:where([type="checkbox"], [type="radio"]) {
+    accent-color: var(--ui-focus);
   }
 }
 
 @utility control-focus {
   &:focus-visible {
-    @apply outline-2 outline-offset-2 outline-cyan-300;
+    @apply outline-2 outline-offset-2 outline-focus;
   }
 }
 
 @layer components {
   .dashboard-tab {
-    @apply text-slate-300;
+    @apply text-muted;
   }
 
   .dashboard-tab[aria-pressed="false"]:hover {
-    @apply bg-white/5 text-slate-100;
+    @apply bg-tint/5 text-content;
   }
 
   .dashboard-tab[aria-pressed="true"] {
-    @apply text-white inset-ring-2 inset-ring-slate-100/85;
+    @apply text-on-action inset-ring-2 inset-ring-white/85;
   }
 
   .bulk-deck-button {
-    @apply rounded-lg border border-slate-500 bg-slate-900 px-3 py-2 text-sm text-slate-100 enabled:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply rounded-lg border border-control-line bg-surface px-3 py-2 text-sm text-content enabled:hover:bg-surface-raised disabled:cursor-not-allowed;
+  }
+
+  .bulk-deck-button:disabled {
+    opacity: var(--ui-disabled-opacity);
   }
 
   .bulk-deck-button[aria-pressed="true"] {
-    @apply border-cyan-300 bg-sky-950 text-sky-100 enabled:hover:bg-sky-900;
+    @apply border-selection-line bg-selection text-selection-ink enabled:hover:bg-link-raised;
+  }
+
+  .theme-field {
+    @apply control-focus rounded-lg border border-control-line bg-field text-field-ink placeholder:text-field-placeholder;
   }
 
   .drawer-sub-link {
