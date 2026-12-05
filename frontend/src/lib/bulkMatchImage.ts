@@ -211,6 +211,20 @@ export async function trainingGlyphs(file: File, confirmedDigits: string) {
 }
 
 export async function scanMatchFile(file: File, index: number, templates: readonly DigitTemplate[] = [], templateVersion?: string): Promise<ScannedMatch> {
+  return scanMatch(file,index,templates,templateVersion,false);
+}
+
+export async function scanMatchAssignment(file: File, index: number, templates: readonly DigitTemplate[] = [], templateVersion?: string): Promise<ScannedMatch> {
+  return scanMatch(file,index,templates,templateVersion,true);
+}
+
+function matchScreen(bitmap:ImageBitmap,bounds:CardGeometry,canvas:HTMLCanvasElement) {
+  const {modal,width}=bounds;
+  if (modal.height/modal.width > 1.13 || modal.x < width*.025 || modal.x+modal.width > width*.975) return null;
+  return screenType(cropRegions(bitmap,bounds,canvas,true));
+}
+
+async function scanMatch(file:File,index:number,templates:readonly DigitTemplate[],templateVersion:string|undefined,deferRounds:boolean):Promise<ScannedMatch> {
   if (!validFile(file)) return { index, digest: "", format: "invalid" };
   let digest = "", bitmap: ImageBitmap | undefined;
   const canvas=document.createElement("canvas");
@@ -222,16 +236,13 @@ export async function scanMatchFile(file: File, index: number, templates: readon
     const bounds=geometry(bitmap,canvas);
     if (!bounds || bounds.modal.height/bounds.modal.width < .83) return {index,digest,format:"other"};
     const crop=cropRegions(bitmap,bounds,canvas,false);
-    const screen=screenType(cropRegions(bitmap,bounds,canvas,true));
-    // Require a complete modal. Explicitly missing rows can be reviewed later.
-    if (!screen || bounds.modal.height/bounds.modal.width > 1.13
-      || bounds.modal.x < bounds.width*.025 || bounds.modal.x+bounds.modal.width > bounds.width*.975) {
-      return {index,digest,format:"partial"};
-    }
-    const rounds=roundRows(crop);
+    const screen=matchScreen(bitmap,bounds,canvas);
+    if (!screen) return {index,digest,format:"partial"};
+    const rounds:RoundEvidence|null=deferRounds ? {overall:null,rows:[null,null,null,null,null]} : roundRows(crop);
     if (!rounds) return {index,digest,format:"partial"};
     const winner=extractMatchProfile(bitmap,bounds,templates,templateVersion);
-    return { index,digest,format:"result",screen,winner,left:sideCard(crop,"left"),right:sideCard(crop,"right"),rounds };
+    return {index,digest,format:"result",screen,winner,left:sideCard(crop,"left"),right:sideCard(crop,"right"),rounds,
+      ...(deferRounds ? {roundsDeferred:true} : {})};
   } catch {
     return { index,digest,format:"invalid" };
   } finally {
@@ -240,14 +251,28 @@ export async function scanMatchFile(file: File, index: number, templates: readon
   }
 }
 
-export type MatchPreviewRegion = "image" | "winner" | "participants" | "rounds";
-const previewRects: Record<Exclude<MatchPreviewRegion,"image">,{area:Rect;header:boolean;size:[number,number]}> = {
+export async function readMatchRounds(file:File):Promise<RoundEvidence|null> {
+  if (!validFile(file)) return null;
+  let bitmap:ImageBitmap|undefined;
+  const canvas=document.createElement("canvas");
+  try {
+    bitmap=await createImageBitmap(file);
+    if (!validBitmap(bitmap)) return null;
+    const bounds=geometry(bitmap,canvas);
+    if (!bounds || bounds.modal.height/bounds.modal.width < .83 || !matchScreen(bitmap,bounds,canvas)) return null;
+    return roundRows(cropRegions(bitmap,bounds,canvas,false));
+  } catch { return null; }
+  finally {bitmap?.close();canvas.width=canvas.height=0;}
+}
+
+export type MatchPreviewRegion = "image" | "modal" | "winner" | "participants" | "rounds";
+const previewRects: Record<Exclude<MatchPreviewRegion,"image"|"modal">,{area:Rect;header:boolean;size:[number,number]}> = {
   winner:{area:[25,149,1013,208],header:true,size:[700,144]},
   participants:{area:[48,300,954,176],header:false,size:[700,129]},
   rounds:{area:[49,493,961,448],header:false,size:[650,303]},
 };
 
-export async function createMatchPreview(file:File, region:MatchPreviewRegion) {
+export async function createMatchPreview(file:File, region:MatchPreviewRegion, thumbnail=false) {
   if (!validFile(file)) return null;
   let bitmap:ImageBitmap|undefined;
   const canvas=document.createElement("canvas");
@@ -257,6 +282,15 @@ export async function createMatchPreview(file:File, region:MatchPreviewRegion) {
     if (region==="image") {
       const width=Math.min(bitmap.width,840),height=Math.round(bitmap.height*width/bitmap.width);
       canvas2d(canvas,width,height).drawImage(bitmap,0,0,width,height);
+    } else if (region==="modal") {
+      const bounds=geometry(bitmap,canvas);
+      if (!bounds) return null;
+      const {modal,headerTop}=bounds;
+      const sx=bitmap.width/bounds.width,sy=bitmap.height/bounds.height;
+      const span=modal.height+modal.y-headerTop;
+      const width=Math.min(Math.round(modal.width*sx),thumbnail ? 384 : 840);
+      const height=Math.round(width*span*sy/(modal.width*sx));
+      canvas2d(canvas,width,height).drawImage(bitmap,modal.x*sx,headerTop*sy,modal.width*sx,span*sy,0,0,width,height);
     } else {
       const bounds=geometry(bitmap,canvas), crop=previewRects[region];
       if (!bounds) return null;

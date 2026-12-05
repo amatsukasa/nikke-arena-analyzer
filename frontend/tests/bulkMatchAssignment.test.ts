@@ -4,7 +4,7 @@ import { bracketFingerprint, phaseBracket, scopedNodes, teamSignature } from "..
 import { identifySide, proposeMatch, reviewBatch } from "../src/lib/bulkMatchAssignment.ts";
 import { powerGlyphs } from "../src/lib/bulkMatchPower.ts";
 import { DIGIT_BANK_VERSION } from "../src/lib/bulkMatchDigitBank.ts";
-import { assignReviewCard, editReviewDraft, newReviewDraft, reviewEligibility, reviewPayload } from "../src/lib/bulkMatchReview.ts";
+import { applyRoundAnalysis, assignReviewCard, editReviewDraft, newReviewDraft, reviewEligibility, reviewPayload } from "../src/lib/bulkMatchReview.ts";
 import {
   MATCH_PROFILE_ALGORITHM, REFERENCE_FORMAT, confirmedDeckProfiles, type BracketNode, type BracketSnapshot, type CardFeatures,
   type MatchReference, type ScannedMatch,
@@ -41,6 +41,25 @@ function reference(playerId: number, card: CardFeatures): MatchReference {
       evidence:{tournamentId:15,group:7,stage:16,node:node.key,upstream:"current",deckVersion}},features:card};
 }
 const refs=[reference(1,one),reference(2,two)];
+
+test("card assignment uses participant evidence before any win badges are available", () => {
+  const scan:ScannedMatch={...image,roundsDeferred:true,rounds:{overall:null,rows:[null,null,null,null,null]}};
+  const proposal=proposeMatch(scan,snapshot,filter,refs);
+  assert.equal(proposal.status,"candidate");
+  assert.equal(proposal.roundEvidence,null);
+  assert.deepEqual(proposal.imagePlayers,[2,1]);
+  const assignment=editReviewDraft(newReviewDraft(proposal),{orderChecked:true});
+  const inspect=(draft:typeof assignment)=>reviewEligibility([draft],snapshot,filter,false).rows[0];
+  assert.deepEqual(inspect(assignment).assignmentBlocking,[]);
+  assert.deepEqual(inspect(assignment).blocking,["rounds"]);
+  assert.equal(reviewPayload({...assignment,confirmed:true},node,snapshot.tournamentId),null);
+  assert.deepEqual(inspect(applyRoundAnalysis(assignment,null)).blocking,["round-unreadable"]);
+  const analyzed=applyRoundAnalysis(assignment,image.rounds);
+  assert.equal(inspect(analyzed).ready,false);
+  assert.equal(inspect({...analyzed,confirmed:true}).ready,true);
+  const contradicted=applyRoundAnalysis(assignment,{overall:"left",rows:["left","left","left","right","right"]});
+  assert.equal(inspect(contradicted).winnerConflict,true);
+});
 
 test("unbound power can suggest a match while its visual counterpart is independently checked", () => {
   const unbound=refs.map(ref=>({...ref,source:{...ref.source,kind:"bulk-deck" as const,evidence:null}}));

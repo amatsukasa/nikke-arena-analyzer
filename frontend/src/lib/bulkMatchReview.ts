@@ -1,6 +1,6 @@
 import { majorityOfRows, type MatchProposal } from "./bulkMatchAssignment.ts";
 import { expectedNodeCount, scopedNodes, type MatchFilter } from "./bulkMatchBracket.ts";
-import type { BracketNode, BracketSnapshot, ImageSide, RoundWins } from "./bulkMatchTypes";
+import type { BracketNode, BracketSnapshot, ImageSide, RoundEvidence, RoundWins } from "./bulkMatchTypes";
 
 export type ReviewDraft = {
   proposal: MatchProposal;
@@ -10,16 +10,19 @@ export type ReviewDraft = {
   rounds: RoundWins;
   orderChecked: boolean;
   confirmed: boolean;
+  roundAnalysis: "pending" | "failed" | "ready";
 };
 export type BlockingReason = "replace-image" | "stale" | "unassigned" | "published" | "bracket-incomplete" |
-  "registration-locked" | "registered" | "duplicate-image" | "duplicate-card" | "order" | "rounds";
+  "registration-locked" | "registered" | "duplicate-image" | "duplicate-card" | "order" | "rounds" | "round-unreadable";
+
+const emptyRounds=():RoundWins=>[null,null,null,null,null];
 
 export function newReviewDraft(proposal: MatchProposal): ReviewDraft {
   // Even a likely suggestion remains a draft until a human confirms the card.
   const nodeKey=proposal.status==="candidate" || proposal.status==="likely" ? proposal.nodeKey : null;
   return {proposal,nodeKey,imageLeftId:nodeKey ? proposal.imagePlayers?.[0] ?? null : null,
-    overall:proposal.roundEvidence?.overall ?? null, rounds:proposal.roundEvidence?.rows ?? [null,null,null,null,null],
-    orderChecked:false,confirmed:false};
+    overall:proposal.roundEvidence?.overall ?? null, rounds:proposal.roundEvidence?.rows ?? emptyRounds(),
+    orderChecked:false,confirmed:false,roundAnalysis:proposal.roundEvidence ? "ready" : "pending"};
 }
 
 export function editReviewDraft(draft:ReviewDraft, patch:Partial<Omit<ReviewDraft,"proposal"|"confirmed">>) {
@@ -32,7 +35,12 @@ export function assignReviewCard(draft:ReviewDraft, nodeKey:string|null) {
 }
 
 export function canCorrectImage(draft:ReviewDraft) {
-  return !!draft.proposal.roundEvidence && !draft.proposal.issues.includes("wrong-screen");
+  return !!(draft.proposal.roundEvidence || draft.proposal.assignmentOnly) && !draft.proposal.issues.includes("wrong-screen");
+}
+
+export function applyRoundAnalysis(draft:ReviewDraft, evidence:RoundEvidence|null) {
+  return editReviewDraft(draft,{roundAnalysis:evidence ? "ready" : "failed",
+    overall:evidence?.overall ?? null,rounds:evidence?.rows ?? emptyRounds()});
 }
 
 export function reviewEligibility(drafts:ReviewDraft[], snapshot:BracketSnapshot, filter:MatchFilter, stale:boolean) {
@@ -58,9 +66,16 @@ export function reviewEligibility(drafts:ReviewDraft[], snapshot:BracketSnapshot
     if ((byFile.get(draft.proposal.digest)??0)>1) blocking.push("duplicate-image");
     if (draft.nodeKey && (byNode.get(draft.nodeKey)??0)>1) blocking.push("duplicate-card");
     if (!node || !draft.orderChecked || !draft.imageLeftId || !node.players.includes(draft.imageLeftId)) blocking.push("order");
+    const assignmentBlocking=[...blocking];
     const majority=majorityOfRows(draft.rounds);
-    if (!majority || majority!==draft.overall) blocking.push("rounds");
-    return {draft,node,blocking,ready:!!node && draft.confirmed && blocking.length===0};
+    if (draft.roundAnalysis==="failed") blocking.push("round-unreadable");
+    else if (draft.roundAnalysis!=="ready" || !majority || majority!==draft.overall) blocking.push("rounds");
+    const observedWinner=draft.overall==="left" ? draft.imageLeftId
+      : draft.overall==="right" ? node?.players.find(id=>id!==draft.imageLeftId) : null;
+    const proposedWinner=draft.proposal.nodeKey===draft.nodeKey && ["candidate","likely"].includes(draft.proposal.status)
+      ? draft.proposal.candidates[0]?.playerId : null;
+    const winnerConflict=!!observedWinner && !!proposedWinner && observedWinner!==proposedWinner;
+    return {draft,node,assignmentBlocking,blocking,winnerConflict,ready:!!node && draft.confirmed && blocking.length===0};
   });
   const assigned=new Set(drafts.map(draft=>draft.nodeKey));
   return { rows,missing:nodes.filter(node=>node.status!=="complete" && !assigned.has(node.key)) };
@@ -70,7 +85,7 @@ export function reviewEligibility(drafts:ReviewDraft[], snapshot:BracketSnapshot
 export function reviewPayload(draft:ReviewDraft,node:BracketNode,tournamentId:number) {
   const [attackerId,defenderId]=node.players;
   if (node.status!=="ready" || !attackerId || !defenderId || attackerId===defenderId
-    || !draft.confirmed || !draft.orderChecked || draft.nodeKey!==node.key || !draft.imageLeftId
+    || !draft.confirmed || draft.roundAnalysis!=="ready" || !draft.orderChecked || draft.nodeKey!==node.key || !draft.imageLeftId
     || !node.players.includes(draft.imageLeftId) || !draft.overall || majorityOfRows(draft.rounds)!==draft.overall) return null;
   const imageRightId=draft.imageLeftId===attackerId ? defenderId : attackerId;
   const winnerId=(side:ImageSide) => side==="left" ? draft.imageLeftId : imageRightId;

@@ -1,112 +1,119 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Check, ImageIcon, UserRound } from "lucide-react";
+import MatchRoundRow from "@/components/MatchRoundRow";
 import { useI18n } from "@/i18n/I18nProvider";
-import { assignReviewCard, canCorrectImage, editReviewDraft, type ReviewDraft, type reviewEligibility } from "@/lib/bulkMatchReview";
 import { majorityOfRows } from "@/lib/bulkMatchAssignment";
-import { createMatchPreview, MATCH_IMAGE_TYPES, type MatchPreviewRegion } from "@/lib/bulkMatchImage";
-import type { BracketNode, BracketSnapshot, ImageSide } from "@/lib/bulkMatchTypes";
+import { editReviewDraft, type ReviewDraft, type reviewEligibility } from "@/lib/bulkMatchReview";
+import { createMatchPreview, type MatchPreviewRegion } from "@/lib/bulkMatchImage";
+import type { BracketSnapshot } from "@/lib/bulkMatchTypes";
 
-export type ImageEntry={index:number;file:File;draft:ReviewDraft};
-type Row=ReturnType<typeof reviewEligibility>["rows"][number];
+export type ImageEntry={index:number;file:File;draft:ReviewDraft;thumbnail:Blob|null};
+export type ReviewRow=ReturnType<typeof reviewEligibility>["rows"][number];
+export type Roster=Map<number,BracketSnapshot["roster"][number]>;
 const button="bulk-deck-button control-focus";
-const field="theme-field min-w-0 rounded-lg p-2";
 
-export default function ReviewCard({entry,row,nodes,nodeLabel,playerName,roster,disabled,onUpdate,onPreview,onReplace,onRemove}: {
-  entry:ImageEntry;row:Row;nodes:BracketNode[];nodeLabel:(key:string)=>string;playerName:(id:number|null)=>string;
-  roster:Map<number,BracketSnapshot["roster"][number]>;disabled:boolean;
-  onUpdate:(update:(draft:ReviewDraft)=>ReviewDraft)=>void;onPreview:()=>void;onReplace:(file:File)=>void;onRemove:()=>void;
+export function PlayerPair({players,roster,labels}: {
+  players:readonly [number|null,number|null];roster:Roster;labels:readonly [string,string];
 }) {
   const {t}=useI18n();
-  const draft=entry.draft, proposal=draft.proposal, left=draft.imageLeftId;
-  const right=left && row.node?.players.includes(left) ? row.node.players.find(id=>id!==left) ?? null : null;
-  const hardBlock=row.blocking.some(reason=>reason!=="order" && reason!=="rounds" && reason!=="unassigned");
-  const bucket=hardBlock ? "D" : proposal.status==="candidate" ? "A" : proposal.status==="likely" ? "B" : "C";
-  const side=(value:ImageSide|null)=>value ? `${t("bulkMatch."+value)} · ${playerName(value==="left" ? left : right)}` : t("bulkMatch.unknown");
-  const changes=(patch:Parameters<typeof editReviewDraft>[1])=>onUpdate(current=>editReviewDraft(current,patch));
-  const canEdit=!disabled && canCorrectImage(draft);
-  const majority=majorityOfRows(draft.rounds);
-  const score=[draft.rounds.filter(side=>side==="left").length,draft.rounds.filter(side=>side==="right").length];
-  const badgeTone=bucket==="A" ? "text-info-bright" : bucket==="D" || bucket==="B" ? "text-warning-emphasis" : "text-muted";
-  const reasons=[...new Set([...row.blocking,...proposal.issues])];
-  const players=[left,right] as const;
-
-  return <article className="space-y-3 rounded-xl border border-line bg-surface-raised p-3 md:p-4">
-    <div className="flex flex-wrap items-start justify-between gap-2">
-      <div className="min-w-0">
-        <h3 data-open-review={!row.ready ? entry.index : undefined} tabIndex={-1} className="break-all font-semibold">{entry.index}. {entry.file.name}</h3>
-        <p className={`text-sm font-semibold ${badgeTone}`}>{t("bulkMatch.bucket"+bucket)}{row.ready ? ` · ${t("bulkMatch.confirmed")}` : ""}</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button className={button} type="button" onClick={onPreview}>{t("bulkMatch.preview")}</button>
-        <label className={`${button} cursor-pointer`}>{t("bulkMatch.replace")}
-          <input type="file" className="sr-only" aria-label={t("bulkMatch.replace")} disabled={disabled} accept={MATCH_IMAGE_TYPES}
-            onChange={event=>{const file=event.target.files?.[0];event.target.value="";if(file) onReplace(file);}} />
-        </label>
-        <button className={button} type="button" onClick={onRemove} disabled={disabled}>{t("bulkMatch.remove")}</button>
-      </div>
-    </div>
-    <fieldset className="grid min-w-0 gap-3 md:grid-cols-2" disabled={!canEdit}>
-      <label className="grid min-w-0 gap-1 text-sm">{t("bulkMatch.card")}
-        <select aria-label={t("bulkMatch.card")} className={field} value={draft.nodeKey ?? ""} onChange={event=>onUpdate(current=>assignReviewCard(current,event.target.value||null))}>
-          <option value="">{t("bulkMatch.unknown")}</option>
-          {nodes.map(node=><option key={node.key} value={node.key}>{nodeLabel(node.key)}{node.status==="complete" ? ` · ${t("bulkMatch.issue.registered")}` : ""}</option>)}
-        </select>
-      </label>
-      <div className="flex min-w-0 flex-wrap items-end gap-2">
-        <label className="grid min-w-0 flex-1 gap-1 text-sm">{t("bulkMatch.left")}
-          <select aria-label={t("bulkMatch.left")} disabled={!row.node} className={field} value={left ?? ""}
-            onChange={event=>changes({imageLeftId:Number(event.target.value)||null,orderChecked:false})}>
-            <option value="">{t("bulkMatch.unknown")}</option>
-            {row.node?.players.filter((id):id is number=>!!id).map(id=><option key={id} value={id}>{playerName(id)}</option>)}
-          </select>
-        </label>
-        <button type="button" className={button} disabled={!right} onClick={()=>changes({imageLeftId:right,orderChecked:false})}>{t("bulkMatch.swap")}</button>
-      </div>
-    </fieldset>
-    <div className="grid gap-x-4 gap-y-2 text-sm md:grid-cols-2">
-      {players.map((id,index)=>{
-        const icon=id ? roster.get(id)?.iconUrl : null;
-        return <p key={index} className="flex min-w-0 items-center gap-2">
-          {icon && /^\/(?![\/\\])/.test(icon) && <img src={icon} width={24} height={24} alt="" className="h-6 w-6 rounded-full object-cover" />}
-          <span className="break-words">{side(index ? "right" : "left")}</span>
-        </p>;
-      })}
-      {row.node && <p className="text-muted md:col-span-2">{t("bulkMatch.fixedSides", { attack:playerName(row.node.players[0]), defense:playerName(row.node.players[1]) })}</p>}
-      <label className="flex items-start gap-2 md:col-span-2"><input type="checkbox" className="mt-1" disabled={!canEdit || !left || !right}
-        checked={draft.orderChecked} onChange={event=>changes({orderChecked:event.target.checked})}/>{t("bulkMatch.checkOrder")}</label>
-    </div>
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-      {draft.rounds.map((value,index)=><label key={index} className="grid min-w-0 gap-1 text-sm">ROUND {String(index+1).padStart(2,"0")}
-        <select aria-label={`ROUND ${String(index+1).padStart(2,"0")}`} className={field} disabled={!canEdit} value={value ?? ""} onChange={event=>{
-          const rounds=[...draft.rounds] as ReviewDraft["rounds"];
-          rounds[index]=(event.target.value || null) as ImageSide|null;
-          changes({rounds});
-        }}><option value="">{t("bulkMatch.unknown")}</option><option value="left">{side("left")}</option><option value="right">{side("right")}</option></select>
-      </label>)}
-    </div>
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <p>{t("bulkMatch.overall")} · {side(draft.overall)} · {score[0]}–{score[1]}</p>
-      <button type="button" className={button} disabled={!canEdit || !majority || majority===draft.overall}
-        onClick={()=>changes({overall:majority})}>{t("bulkMatch.recompute")}</button>
-    </div>
-    {reasons.length>0 && <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
-      {reasons.map(reason=><li key={reason}>{t("bulkMatch.issue."+reason)}</li>)}
-    </ul>}
-    <button className={button} type="button" aria-pressed={draft.confirmed} disabled={disabled || !!row.blocking.length}
-      onClick={()=>onUpdate(current=>({...current,confirmed:!current.confirmed}))}>
-      {t(draft.confirmed ? "bulkMatch.undoConfirm" : "bulkMatch.confirm")}
-    </button>
-  </article>;
+  return <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2">
+    {players.map((id,index)=>{
+      const player=id===null ? undefined : roster.get(id);
+      const icon=player?.iconUrl;
+      const name=player?.label ?? (id===null ? t("bulkMatch.unknown") : String(id));
+      return <div key={index} className={`flex min-w-0 items-center gap-1.5 rounded-lg bg-surface-inset p-2 ${index===1 ? "col-start-3 row-start-1 flex-row-reverse text-right" : ""}`}>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-surface-raised text-muted sm:h-10 sm:w-10">
+          {icon && /^\/(?![\/\\])/.test(icon) ? <img src={icon} width={40} height={40} alt="" className="h-full w-full object-cover" />
+            : <UserRound size={17} aria-hidden="true" />}
+        </span>
+        <span className="min-w-0"><span className="block text-[11px] leading-tight text-muted">{labels[index]}</span>
+          <b title={name} className="block break-words text-xs leading-tight sm:text-sm">{name}</b></span>
+      </div>;
+    })}
+    <b aria-hidden="true" className="col-start-2 row-start-1 text-[10px] tracking-wide text-muted">VS</b>
+  </div>;
 }
 
-const regions:MatchPreviewRegion[]=["image","winner","participants","rounds"];
+export function ModalThumbnail({entry,onPreview,className=""}:{entry:ImageEntry;onPreview:()=>void;className?:string}) {
+  const {t}=useI18n();
+  const [source,setSource]=useState<{blob:Blob;url:string}|null>(null);
+  const blob=entry.thumbnail;
+  useEffect(()=>{
+    if(!blob) return;
+    const url=URL.createObjectURL(blob);
+    setSource({blob,url});
+    return ()=>URL.revokeObjectURL(url);
+  },[blob]);
+  return <button type="button" onClick={onPreview} aria-label={`${t("bulkMatch.preview.modal")} – ${entry.file.name}`}
+    className={`control-focus group relative grid w-full min-w-0 place-items-center overflow-hidden rounded-lg border border-line bg-surface-inset ${className}`}>
+    {source && source.blob===blob ? <img loading="lazy" src={source.url} alt={t("bulkMatch.preview.modal")}
+      className="max-h-72 w-full object-contain transition-opacity group-hover:opacity-90" />
+      : <span className="flex min-h-20 items-center gap-2 px-2 text-xs text-muted"><ImageIcon size={16}/>{t("bulkMatch.preview")}</span>}
+  </button>;
+}
+
+export default function ReviewCard({entry,row,title,roster,disabled,onUpdate,onPreview}: {
+  entry:ImageEntry;row:ReviewRow;title:string;roster:Roster;disabled:boolean;
+  onUpdate:(update:(draft:ReviewDraft)=>ReviewDraft)=>void;onPreview:()=>void;
+}) {
+  const {t}=useI18n();
+  const {draft}=entry;
+  const left=draft.imageLeftId;
+  const right=row.node?.players.find(id=>id!==left) ?? null;
+  const player=(id:number|null)=>id ? roster.get(id)?.label ?? String(id) : t("bulkMatch.unknown");
+  const majority=majorityOfRows(draft.rounds);
+  const editable=!disabled && row.assignmentBlocking.length===0 && draft.roundAnalysis==="ready";
+  const score=draft.rounds.filter(side=>side==="left").length;
+  const otherScore=draft.rounds.filter(side=>side==="right").length;
+  return <article className="space-y-4 rounded-xl border border-line bg-surface-raised p-3 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 data-open-review={!row.ready ? entry.index : undefined} tabIndex={-1} className="font-bold">{title}</h3>
+      {row.ready && <span className="inline-flex items-center gap-1 rounded-full bg-success-surface px-3 py-1 text-xs font-semibold text-success-bright">
+        <Check size={14}/>{t("bulkMatch.confirmed")}</span>}
+    </div>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <div className="space-y-2">
+        <ModalThumbnail entry={entry} onPreview={onPreview}/>
+        <p title={entry.file.name} className="truncate text-xs text-muted">{entry.file.name}</p>
+      </div>
+      <div className="space-y-2">
+        <PlayerPair players={[left,right]} roster={roster} labels={[t("bulkMatch.left"),t("bulkMatch.right")]}/>
+        {draft.rounds.map((winner,index)=><MatchRoundRow key={index} round={{roundNumber:index+1,winner}}
+          label={t("bulkMatch.roundWinner",{round:index+1})} leftWin={t("bulkMatch.leftWins")}
+          rightWin={t("bulkMatch.rightWins")} unknown={t("bulkMatch.unknown")}
+          onChange={editable ? value=>onUpdate(current=>{
+            const rounds=[...current.rounds] as ReviewDraft["rounds"];
+            rounds[index]=value;
+            return editReviewDraft(current,{rounds});
+          }) : undefined}/>) }
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-inset p-3 text-sm">
+          <p><span className="text-muted">{t("bulkMatch.overall")}</span> <b>{draft.overall ? player(draft.overall==="left" ? left : right) : t("bulkMatch.unknown")}</b>
+            <span className="ml-2 font-mono">{score}–{otherScore}</span></p>
+          {editable && majority && majority!==draft.overall && <button className={button} type="button"
+            onClick={()=>onUpdate(current=>editReviewDraft(current,{overall:majority}))}>{t("bulkMatch.recompute")}</button>}
+        </div>
+        {row.blocking.length>0 && <ul className="space-y-1 text-sm text-warning-emphasis">
+          {row.blocking.map(reason=><li key={reason}>{t("bulkMatch.issue."+reason)}</li>)}
+        </ul>}
+        {row.winnerConflict && <p className="rounded-lg bg-warning-surface p-2 text-sm text-warning-emphasis">{t("bulkMatch.winnerConflict")}</p>}
+        <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" checked={draft.confirmed} disabled={disabled || !!row.blocking.length}
+            onChange={event=>{const confirmed=event.target.checked;onUpdate(current=>({...current,confirmed}));}} />
+          {t("bulkMatch.confirmRounds")}
+        </label>
+      </div>
+    </div>
+  </article>;
+}
 
 export function ImagePreview({file,onClose}:{file:File;onClose:()=>void}) {
   const {t}=useI18n();
   const dialog=useRef<HTMLDialogElement>(null);
-  const [region,setRegion]=useState<MatchPreviewRegion>("image");
+  const [region,setRegion]=useState<MatchPreviewRegion>("modal");
   const [loaded,setLoaded]=useState<{region:MatchPreviewRegion;url:string|null}|null>(null);
+  const regions:MatchPreviewRegion[]=["modal","image","winner","participants","rounds"];
   useEffect(()=>{dialog.current?.showModal();},[]);
   useEffect(()=>{
     let active=true, url:string|undefined;

@@ -18,6 +18,7 @@ export type MatchProposal = {
   gap: number | null;
   imagePlayers: [number,number] | null;
   roundEvidence: RoundEvidence | null;
+  assignmentOnly?: true;
   issues: MatchIssue[];
 };
 
@@ -101,8 +102,11 @@ export function proposeMatch(
   const output: MatchProposal = {index:scan.index,digest:scan.digest,status:"review",nodeKey:null,
     candidates:[],gap:null,imagePlayers:null,roundEvidence:null,issues:[]};
   if (scan.format!=="result") { output.issues.push(scan.format); return output; }
-  output.roundEvidence=scan.rounds;
-  if (!scan.rounds.overall || majorityOfRows(scan.rounds.rows)!==scan.rounds.overall) output.issues.push("round-conflict");
+  if (scan.roundsDeferred) output.assignmentOnly=true;
+  else {
+    output.roundEvidence=scan.rounds;
+    if (!scan.rounds.overall || majorityOfRows(scan.rounds.rows)!==scan.rounds.overall) output.issues.push("round-conflict");
+  }
   if ((filter.stage>=16 ? "promotion" : "championship")!==scan.screen) {
     output.issues.push("wrong-screen");
     return output;
@@ -133,19 +137,27 @@ export function proposeMatch(
   if (node.status==="locked") output.issues.push("registration-locked");
   const opponent=node.players.find(id=>id!==top.playerId);
   let directWinner=false, bothSides=false, missingOpponentReference=false;
-  if (opponent && scan.rounds.overall) {
-    const left=scan.rounds.overall==="left" ? top.playerId : opponent;
-    const right=left===top.playerId ? opponent : top.playerId;
-    const own=identifySide(scan.left,left,right,localRefs), other=identifySide(scan.right,right,left,localRefs);
-    const winning=scan.rounds.overall==="left" ? scan.left : scan.right;
-    const losing=scan.rounds.overall==="left" ? scan.right : scan.left;
-    const direct=sideScores(winning,scan.winner), opposite=sideScores(losing,scan.winner);
-    directWinner=direct.name!==null && direct.name>=.72 && direct.union!==null && direct.union>=.65
-      && opposite.name!==null && direct.score-opposite.score>=.16;
-    bothSides=own && other;
+  if (opponent) {
+    const orientations:ImageSide[]=scan.roundsDeferred ? ["left","right"] : scan.rounds.overall ? [scan.rounds.overall] : [];
+    // During assignment compare the upper card with the lower participants,
+    // without using WIN/LOSE badges to decide which player is on each side.
+    const matches=orientations.map((winnerSide)=>{
+      const left=winnerSide==="left" ? top.playerId : opponent;
+      const right=left===top.playerId ? opponent : top.playerId;
+      const own=identifySide(scan.left,left,right,localRefs), other=identifySide(scan.right,right,left,localRefs);
+      const winning=winnerSide==="left" ? scan.left : scan.right;
+      const losing=winnerSide==="left" ? scan.right : scan.left;
+      const direct=sideScores(winning,scan.winner), opposite=sideScores(losing,scan.winner);
+      const directWinner=direct.name!==null && direct.name>=.72 && direct.union!==null && direct.union>=.65
+        && opposite.name!==null && direct.score-opposite.score>=.16;
+      return {left,right,directWinner,bothSides:own && other,loserMatches:winnerSide==="left" ? other : own};
+    });
     missingOpponentReference=!localRefs.some(ref=>ref.playerId===opponent && ref.features.sideName && ref.features.sideUnion);
-    const loserMatches=scan.rounds.overall==="left" ? other : own;
-    if (bothSides || (directWinner && loserMatches)) {
+    const confirmedOrder=matches.filter(match=>match.bothSides || (match.directWinner && match.loserMatches));
+    directWinner=matches.filter(match=>match.directWinner).length===1;
+    bothSides=confirmedOrder.length===1 && confirmedOrder[0].bothSides;
+    if (confirmedOrder.length===1) {
+      const {left,right}=confirmedOrder[0];
       output.imagePlayers=[left,right];
       output.nodeKey=node.key;
     } else {

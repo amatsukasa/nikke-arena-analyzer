@@ -106,6 +106,7 @@ export type ScannedMatch = {
   left: ParticipantCard;
   right: ParticipantCard;
   rounds: RoundEvidence;
+  roundsDeferred?: true;
 } | {
   index: number;
   digest: string;
