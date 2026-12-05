@@ -19,33 +19,46 @@ export function matchNumber(node:BracketNode) {
 type BoardImage={entry:ImageEntry;row:ReviewRow;tentativeKey?:string};
 type DisplayProps={
   roster:Roster;choices:BracketNode[];nodeLabel:(key:string)=>string;disabled:boolean;
-  onAssign:(index:number,key:string|null)=>void;
-  onPreview:(entry:ImageEntry)=>void;onReplace:(index:number,file:File)=>void;onRemove:(index:number)=>void;
+  onAssign:(index:number,key:string)=>void;
+  onPreview:(entry:ImageEntry)=>void;onReplace:(index:number,file:File)=>void;
 };
 
-function AssignedImage({item,choices,nodeLabel,disabled,onAssign,onPreview,onReplace,onRemove,swapKeys}: DisplayProps & {
+function AssignedImage({item,choices,nodeLabel,disabled,onAssign,onPreview,onReplace,swapKeys}: DisplayProps & {
   item:BoardImage;swapKeys:Set<string>;
 }) {
   const {t}=useI18n();
+  const [destination,setDestination]=useState("");
+  const replacement=useRef<HTMLInputElement>(null);
   const {entry,row}=item;
   const {draft}=entry;
   const tentativeKey=item.tentativeKey;
   const canEdit=!disabled && canCorrectImage(draft);
   const issues=row.assignmentBlocking.filter(reason=>reason!=="unassigned");
   const hardBlock=issues.length>0;
-  const automatic=draft.nodeKey===draft.proposal.nodeKey && draft.nodeKey;
-  const label=item.tentativeKey ? t("bulkMatch.needsReview") : hardBlock ? t("bulkMatch.bucketD") : automatic && draft.proposal.status==="candidate" ? t("bulkMatch.bucketA")
-    : automatic && draft.proposal.status==="likely" ? t("bulkMatch.bucketB") : draft.nodeKey ? t("bulkMatch.manualMatch") : t("bulkMatch.bucketC");
-  const needsMatch=!tentativeKey && !row.node && canCorrectImage(draft);
-  const matchSelect=<label className="grid min-w-0 gap-1 text-xs text-muted">{t("bulkMatch.card")}
-    <select className={field} value={draft.nodeKey ?? tentativeKey ?? ""} disabled={!canEdit}
-      onChange={event=>onAssign(entry.index,event.target.value||null)}>
-      <option value="">{t("bulkMatch.unknown")}</option>
-      {choices.map(node=><option key={node.key} value={node.key}>
-        {swapKeys.has(node.key) ? t("bulkMatch.swapMatch",{match:nodeLabel(node.key)}) : nodeLabel(node.key)}
-      </option>)}
-    </select>
-  </label>;
+  const label=t(tentativeKey ? "bulkMatch.needsReview" : hardBlock ? "bulkMatch.cannotSave"
+    : !draft.nodeKey ? "bulkMatch.matchUnknown" : draft.manuallyAssigned ? "bulkMatch.manualMatch" : "bulkMatch.likelyMatch");
+  const currentKey=row.node?.key ?? tentativeKey;
+  const destinations=choices.filter(node=>node.key!==currentKey);
+  const selected=destinations.find(node=>node.key===destination);
+  const matchControls=canCorrectImage(draft) && destinations.length>0 && <div className="grid min-w-0 gap-2">
+    <label className="grid min-w-0 gap-1 text-xs text-muted">{t(currentKey ? "bulkMatch.destinationMatch" : "bulkMatch.card")}
+      <select className={field} value={selected?.key ?? ""} disabled={!canEdit}
+        onChange={event=>setDestination(event.target.value)}>
+        <option value="">{t("bulkMatch.selectMatch")}</option>
+        {destinations.map(node=><option key={node.key} value={node.key}>
+          {swapKeys.has(node.key) ? t("bulkMatch.swapMatch",{match:nodeLabel(node.key)}) : nodeLabel(node.key)}
+        </option>)}
+      </select>
+    </label>
+    <button type="button" className={button+" justify-self-start"} disabled={!canEdit || !selected}
+      onClick={()=>{
+        if(!selected) return;
+        setDestination("");
+        onAssign(entry.index,selected.key);
+      }}>
+      {t(!currentKey ? "bulkMatch.acceptRemaining" : swapKeys.has(destination) ? "bulkMatch.swapImages" : "bulkMatch.applyAssignment")}
+    </button>
+  </div>;
   return <div className="space-y-2" data-assignment-image={entry.index} tabIndex={-1}>
     <ModalThumbnail entry={entry} onPreview={()=>onPreview(entry)}/>
     <div className="flex flex-wrap items-center gap-2">
@@ -60,19 +73,24 @@ function AssignedImage({item,choices,nodeLabel,disabled,onAssign,onPreview,onRep
         {t("bulkMatch.acceptRemaining")}
       </button>
     </div>}
-    {needsMatch && matchSelect}
-    <details className="rounded-lg border border-line p-2">
+    {currentKey && matchControls ? <details className="rounded-lg border border-line p-2"
+      onToggle={event=>{if(!event.currentTarget.open) setDestination("");}}>
       <summary className="cursor-pointer text-sm font-semibold"><PencilLine size={14} className="mr-1 inline"/>
-        {t(!needsMatch && canCorrectImage(draft) ? "bulkMatch.editAssignment" : "bulkMatch.editImage")}</summary>
-      {!needsMatch && canCorrectImage(draft) && <div className="mt-2">{matchSelect}</div>}
-      <div className="mt-2 flex flex-wrap gap-2">
-        <label className={`${button} cursor-pointer`}>{t("bulkMatch.replace")}
-          <input type="file" className="sr-only" aria-label={t("bulkMatch.replace")} disabled={disabled} accept={MATCH_IMAGE_TYPES}
-            onChange={event=>{const file=event.target.files?.[0];event.target.value="";if(file) onReplace(entry.index,file);}} />
-        </label>
-        <button className={button} type="button" disabled={disabled} onClick={()=>onRemove(entry.index)}>{t("bulkMatch.remove")}</button>
-      </div>
-    </details>
+        {t("bulkMatch.editAssignment")}</summary>
+      <div className="mt-2">{matchControls}</div>
+    </details> : matchControls}
+    <button className={button} type="button" disabled={disabled} onClick={()=>replacement.current?.click()}>
+      {t("bulkMatch.replace")}
+    </button>
+    <input ref={replacement} type="file" hidden disabled={disabled} accept={MATCH_IMAGE_TYPES}
+      aria-label={t("bulkMatch.replace")} onChange={event=>{
+        const file=event.target.files?.[0];
+        event.target.value="";
+        if(file) {
+          setDestination("");
+          onReplace(entry.index,file);
+        }
+      }} />
   </div>;
 }
 
@@ -82,7 +100,7 @@ export default function AssignmentBoard({nodes,items,remaining,showSlots,...prop
   const {t}=useI18n();
   const board=useRef<HTMLDivElement>(null);
   const [moved,setMoved]=useState<number|null>(null);
-  const display={...props,onAssign:(index:number,key:string|null)=>{
+  const display={...props,onAssign:(index:number,key:string)=>{
     props.onAssign(index,key);
     setMoved(index);
   }};

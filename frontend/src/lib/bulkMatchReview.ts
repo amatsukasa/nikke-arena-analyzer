@@ -5,6 +5,7 @@ import type { BracketNode, BracketSnapshot, ImageSide, RoundEvidence, RoundWins 
 export type ReviewDraft = {
   proposal: MatchProposal;
   nodeKey: string | null;
+  manuallyAssigned: boolean;
   overall: ImageSide | null;
   rounds: RoundWins;
   confirmed: boolean;
@@ -17,7 +18,7 @@ const emptyRounds=():RoundWins=>[null,null,null,null,null];
 
 export function newReviewDraft(proposal: MatchProposal): ReviewDraft {
   const nodeKey=proposal.status==="candidate" || proposal.status==="likely" ? proposal.nodeKey : null;
-  return {proposal,nodeKey,
+  return {proposal,nodeKey,manuallyAssigned:false,
     overall:proposal.roundEvidence?.overall ?? null, rounds:proposal.roundEvidence?.rows ?? emptyRounds(),
     confirmed:false,roundAnalysis:proposal.roundEvidence ? "ready" : "pending"};
 }
@@ -27,7 +28,7 @@ export function editReviewDraft(draft:ReviewDraft, patch:Partial<Omit<ReviewDraf
 }
 
 export function assignReviewCard(draft:ReviewDraft, nodeKey:string|null) {
-  return editReviewDraft(draft,{nodeKey});
+  return editReviewDraft(draft,{nodeKey,manuallyAssigned:nodeKey!==null});
 }
 
 function imageOrderConflict(draft:ReviewDraft,node:BracketNode) {

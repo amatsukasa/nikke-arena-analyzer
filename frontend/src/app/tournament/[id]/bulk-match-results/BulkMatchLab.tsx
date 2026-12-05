@@ -392,8 +392,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
             return previous.map((entry,i)=>entry.draft===next[i] ? entry : {...entry,draft:next[i]});
           });
         }}
-        onPreview={setPreview} onReplace={(index,file)=>void scan([file],index)}
-        onRemove={index=>{setPayload(null);setImages(previous=>previous.filter(item=>item.index!==index));}} />
+        onPreview={setPreview} onReplace={(index,file)=>void scan([file],index)} />
     </section>}
     {checks && step==="rounds" && <section ref={listRef} aria-label={t("bulkMatch.roundStep")} className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
