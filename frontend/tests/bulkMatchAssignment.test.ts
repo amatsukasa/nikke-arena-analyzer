@@ -3,6 +3,8 @@ import test from "node:test";
 import { bracketFingerprint, phaseBracket, scopedNodes, teamSignature } from "../src/lib/bulkMatchBracket.ts";
 import { identifySide, proposeMatch, reviewBatch } from "../src/lib/bulkMatchAssignment.ts";
 import { powerGlyphs } from "../src/lib/bulkMatchPower.ts";
+import { DIGIT_BANK_VERSION } from "../src/lib/bulkMatchDigitBank.ts";
+import { assignReviewCard, editReviewDraft, newReviewDraft, reviewEligibility, reviewPayload } from "../src/lib/bulkMatchReview.ts";
 import {
   MATCH_PROFILE_ALGORITHM, REFERENCE_FORMAT, confirmedDeckProfiles, type BracketNode, type BracketSnapshot, type CardFeatures,
   type MatchReference, type ScannedMatch,
@@ -16,7 +18,7 @@ function vector(length: number, seed: number) {
 }
 
 function features(seed: number, digits: string): CardFeatures {
-  return {power:{digits,quality:"ok",count:7,score:.99,margin:.08},
+  return {power:{digits,templateVersion:DIGIT_BANK_VERSION,quality:"ok",count:7,score:.99,margin:.08},
     union:vector(88*24,seed),season:vector(112*28,seed),name:vector(88*24,seed+20),
     sideName:vector(72*24,seed),sideUnion:vector(72*24,seed+40)};
 }
@@ -39,6 +41,57 @@ function reference(playerId: number, card: CardFeatures): MatchReference {
       evidence:{tournamentId:15,group:7,stage:16,node:node.key,upstream:"current",deckVersion}},features:card};
 }
 const refs=[reference(1,one),reference(2,two)];
+
+test("unbound power can suggest a match while its visual counterpart is independently checked", () => {
+  const unbound=refs.map(ref=>({...ref,source:{...ref.source,kind:"bulk-deck" as const,evidence:null}}));
+  const result=proposeMatch(image,snapshot,filter,unbound);
+  assert.equal(result.status,"likely");
+  assert.deepEqual(result.imagePlayers,[2,1]);
+  assert.deepEqual(result.candidates.map(candidate=>candidate.power),["unavailable","unavailable"]);
+  assert.equal(newReviewDraft(result).confirmed,false);
+  const old={...image,winner:{...one,power:{...one.power,templateVersion:undefined}}};
+  assert.notEqual(proposeMatch(old,snapshot,filter,refs).status,"candidate");
+});
+
+test("manual review preserves image-side wins when DB ordering differs or a side is swapped", () => {
+  const initial=newReviewDraft(proposeMatch(image,snapshot,filter,[]));
+  const assigned=assignReviewCard(initial,node.key);
+  const checked=editReviewDraft(assigned,{imageLeftId:2,orderChecked:true});
+  const draft={...checked,confirmed:true};
+  assert.equal(reviewEligibility([draft],snapshot,filter,false).rows[0].ready,true);
+  const preview=reviewPayload(draft,node,snapshot.tournamentId);
+  assert.deepEqual([preview?.attackerId,preview?.defenderId,preview?.winnerId],[1,2,1]);
+  assert.deepEqual(preview?.rounds.map(row=>row.winnerId),[1,1,2,1,2]);
+  const swapped=editReviewDraft(draft,{imageLeftId:1,orderChecked:false});
+  assert.deepEqual(swapped.rounds,draft.rounds);
+  assert.equal(swapped.confirmed,false);
+  assert.equal(reviewPayload(swapped,node,snapshot.tournamentId),null);
+});
+
+test("publishing, stale brackets, registered results and duplicate inputs block confirmed drafts", () => {
+  const auto=newReviewDraft(proposeMatch(image,snapshot,filter,refs));
+  const draft={...auto,orderChecked:true,confirmed:true};
+  const testEligibility=(terms:Parameters<typeof reviewEligibility>)=>reviewEligibility(...terms).rows[0];
+  const blocked=[
+    testEligibility([[draft],{...snapshot,published:true},filter,false]),
+    testEligibility([[draft],snapshot,filter,true]),
+    testEligibility([[draft],{...snapshot,nodes:[{...node,resultVersion:20}]},filter,false]),
+    testEligibility([[draft,draft],snapshot,filter,false]),
+  ];
+  assert.deepEqual(blocked.map(row=>row.blocking),[["published"],["stale"],["registered"],["duplicate-image","duplicate-card"]]);
+  assert.ok(blocked.every(row=>!row.ready));
+});
+
+test("unknown round badges can be corrected, while the wrong screen requires replacement", () => {
+  const scan:ScannedMatch={...image,rounds:{...image.rounds,rows:[null,"right","left","right","left"]}};
+  const initial=newReviewDraft(proposeMatch(scan,snapshot,filter,[]));
+  const row=(draft:typeof initial)=>reviewEligibility([draft],snapshot,filter,false).rows[0];
+  assert.ok(row(initial).blocking.includes("rounds"));
+  const fixed=editReviewDraft(assignReviewCard(initial,node.key),{imageLeftId:2,orderChecked:true,rounds:image.rounds.rows});
+  assert.equal(row({...fixed,confirmed:true}).ready,true);
+  const wrong=newReviewDraft(proposeMatch({...scan,screen:"championship"},snapshot,filter,refs));
+  assert.ok(row(wrong).blocking.includes("replace-image"));
+});
 
 test("unique scoped power plus both sides gives a proposal in image order", () => {
   const result=proposeMatch(image,snapshot,filter,refs);

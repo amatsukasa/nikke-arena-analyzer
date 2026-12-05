@@ -1,18 +1,18 @@
 import { expectedNodeCount, scopedNodes, type MatchFilter } from "./bulkMatchBracket.ts";
 import type {
-  BracketNode, BracketSnapshot, CardFeatures, ImageSide, MatchReference, ParticipantCard, RoundEvidence, ScannedMatch,
+  BracketNode, BracketSnapshot, CardFeatures, ImageSide, MatchReference, ParticipantCard, RoundEvidence, RoundWins, ScannedMatch,
 } from "./bulkMatchTypes";
 
 export type MatchIssue = "invalid" | "partial" | "other" | "wrong-screen" | "no-cards" | "bracket-incomplete" |
   "opponent-unknown" | "registration-locked" | "published" | "no-reference" | "missing-comparable-reference" |
   "power-unreadable" | "power-conflict" | "power-collision" | "ambiguous" | "no-match" |
-  "side-conflict" | "registered" | "duplicate-image" | "duplicate-card" | "stale" | "storage";
+  "side-conflict" | "round-conflict" | "registered" | "duplicate-image" | "duplicate-card" | "stale" | "storage";
 export type Candidate = { playerId: number; score: number; stable: number; union: number | null;
   season: number | null; power: "exact" | "different" | "unavailable" };
 export type MatchProposal = {
   index: number;
   digest: string;
-  status: "candidate" | "review" | "manual";
+  status: "candidate" | "likely" | "review" | "manual";
   nodeKey: string | null;
   candidates: Candidate[];
   gap: number | null;
@@ -46,16 +46,18 @@ function compatibleProof(reference: MatchReference, node: BracketNode, tournamen
     && (reference.source.kind!=="saved-result" || reference.source.resultRevision===node.resultVersion);
 }
 
-function powerDigits(card: CardFeatures) {
+function powerDigits(card: CardFeatures, version = card.power.templateVersion) {
   const {power}=card;
-  return power.quality==="ok" && power.count===7 && power.score>=.94 && power.margin>=.025
+  return !!version && power.templateVersion===version && power.quality==="ok" && power.count===7 && power.score>=.94 && power.margin>=.025
     && /^\d{7}$/.test(power.digits ?? "") ? power.digits : null;
 }
 
 function candidate(playerId: number, winner: CardFeatures, refs: MatchReference[], nodes: BracketNode[], tournamentId: number) {
   const eligible=refs.filter(ref => ref.playerId===playerId);
-  const relevant=eligible.filter(ref => nodes.some(node => compatibleProof(ref,node,tournamentId)) && powerDigits(ref.features));
-  const values=new Set(relevant.map(ref=>powerDigits(ref.features)));
+  const version=winner.power.templateVersion;
+  const relevant=version ? eligible.filter(ref => nodes.some(node => compatibleProof(ref,node,tournamentId))
+    && powerDigits(ref.features,version)) : [];
+  const values=new Set(relevant.map(ref=>powerDigits(ref.features,version)));
   const reading=powerDigits(winner);
   const power: Candidate["power"] = reading && values.size===1 ? (values.has(reading) ? "exact" : "different") : "unavailable";
   // When power is comparable, corroborate using records from the same evidence scope.
@@ -71,10 +73,15 @@ function candidate(playerId: number, winner: CardFeatures, refs: MatchReference[
   return ranked[0] ?? {playerId,score:0,stable:0,union:null,season:null,power:"unavailable" as const};
 }
 
-function sideScores(card: ParticipantCard, features: CardFeatures) {
+export function sideScores(card: ParticipantCard, features: ParticipantCard) {
   const name=vectorSimilarity(features.sideName,card.sideName,72,24);
   const union=vectorSimilarity(features.sideUnion,card.sideUnion,72,24);
   return {name,union,score:.6*(name ?? 0)+.4*(union ?? 0)};
+}
+
+export function majorityOfRows(rows:RoundWins):ImageSide|null {
+  if (rows.length!==5 || rows.some(side=>side!=="left" && side!=="right")) return null;
+  return rows.filter(side=>side==="left").length>=3 ? "left" : "right";
 }
 
 export function identifySide(card: ParticipantCard, expected: number, opponent: number, refs: MatchReference[]) {
@@ -95,6 +102,7 @@ export function proposeMatch(
     candidates:[],gap:null,imagePlayers:null,roundEvidence:null,issues:[]};
   if (scan.format!=="result") { output.issues.push(scan.format); return output; }
   output.roundEvidence=scan.rounds;
+  if (!scan.rounds.overall || majorityOfRows(scan.rounds.rows)!==scan.rounds.overall) output.issues.push("round-conflict");
   if ((filter.stage>=16 ? "promotion" : "championship")!==scan.screen) {
     output.issues.push("wrong-screen");
     return output;
@@ -124,11 +132,20 @@ export function proposeMatch(
   if (node.status==="complete") output.issues.push("registered");
   if (node.status==="locked") output.issues.push("registration-locked");
   const opponent=node.players.find(id=>id!==top.playerId);
-  if (opponent) {
+  let directWinner=false, bothSides=false, missingOpponentReference=false;
+  if (opponent && scan.rounds.overall) {
     const left=scan.rounds.overall==="left" ? top.playerId : opponent;
     const right=left===top.playerId ? opponent : top.playerId;
     const own=identifySide(scan.left,left,right,localRefs), other=identifySide(scan.right,right,left,localRefs);
-    if (own && other) {
+    const winning=scan.rounds.overall==="left" ? scan.left : scan.right;
+    const losing=scan.rounds.overall==="left" ? scan.right : scan.left;
+    const direct=sideScores(winning,scan.winner), opposite=sideScores(losing,scan.winner);
+    directWinner=direct.name!==null && direct.name>=.72 && direct.union!==null && direct.union>=.65
+      && opposite.name!==null && direct.score-opposite.score>=.16;
+    bothSides=own && other;
+    missingOpponentReference=!localRefs.some(ref=>ref.playerId===opponent && ref.features.sideName && ref.features.sideUnion);
+    const loserMatches=scan.rounds.overall==="left" ? other : own;
+    if (bothSides || (directWinner && loserMatches)) {
       output.imagePlayers=[left,right];
       output.nodeKey=node.key;
     } else {
@@ -143,7 +160,21 @@ export function proposeMatch(
   const stableGap=second ? stableScore(top)-Math.max(...output.candidates.slice(1).map(stableScore)) : null;
   if (top.union===null || top.union<.88 || top.season===null || top.season<.90
       || stableGap===null || stableGap<.10) output.issues.push("ambiguous");
-  if (top.power==="exact" && output.nodeKey && output.issues.length===0) output.status="candidate";
+  if (top.power==="exact" && bothSides && output.nodeKey && output.issues.length===0) output.status="candidate";
+  else {
+    const visualRunner=output.candidates.slice(1).filter(item=>item.union!==null && item.season!==null);
+    const visualGap=visualRunner.length ? top.stable-Math.max(...visualRunner.map(item=>item.stable)) : null;
+    const usableTopReference=localRefs.some(ref=>ref.playerId===top.playerId &&
+      (ref.source.evidence ? compatibleProof(ref,node,snapshot.tournamentId)
+        : ref.source.registrationPhase===node.registrationPhase && (node.group===null || ref.source.group===node.group)));
+    const enoughVisualEvidence=usableTopReference && top.union>=.88 && top.season>=.88 && visualGap!==null && visualGap>=.10;
+    const contradictory=output.issues.some(issue=>["power-conflict","power-collision"].includes(issue));
+    if (node.status==="ready" && !snapshot.published && !output.issues.includes("bracket-incomplete")
+      && !contradictory && enoughVisualEvidence && (output.nodeKey || (missingOpponentReference && directWinner))) {
+      output.nodeKey=node.key;
+      output.status="likely";
+    }
+  }
   return output;
 }
 

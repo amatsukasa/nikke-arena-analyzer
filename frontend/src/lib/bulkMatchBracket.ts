@@ -2,7 +2,7 @@ import type { BracketNode, BracketSnapshot, MatchStage } from "./bulkMatchTypes"
 
 export const MATCH_STAGES: MatchStage[] = [64,32,16,8,4,2];
 export type MatchFilter = { stage: MatchStage; group: number | null };
-type ApiPlayer = { id: number | null; name: string; seed?: number; has_deck?: boolean };
+type ApiPlayer = { id: number | null; name: string; seed?: number; has_deck?: boolean; icon_url?: string | null };
 type ApiTree = { players: ApiPlayer[]; qf_winners: (number | null)[]; sf_winners: (number | null)[]; winner: number | null };
 type ApiGroup = ApiTree & { group_id: number };
 type ApiNode = {
@@ -60,7 +60,8 @@ export function phaseBracket(tournamentId: number, published: boolean, payload: 
 }
 
 function rosterOf(players: ApiPlayer[]) {
-  return Array.from(new Map(players.flatMap(({id,name}) => positiveId(id) ? [[id,{id,label:name}] as const] : [])).values());
+  return Array.from(new Map(players.flatMap(({id,name,icon_url}) =>
+    positiveId(id) ? [[id,{id,label:name,iconUrl:icon_url ?? null}] as const] : [])).values());
 }
 
 export function legacyFullBracket(tournamentId: number, published: boolean,

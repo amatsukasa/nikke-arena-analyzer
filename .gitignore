@@ -80,3 +80,5 @@ extract_node.js
 replace_hallucinated.py
 update_team_list.py
 *.zip
+# Locally provisioned digit shapes. Game-derived recognition data stays out of Git.
+/frontend/public/bulk-match-assets/

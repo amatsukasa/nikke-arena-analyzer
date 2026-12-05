@@ -1,0 +1,81 @@
+import { majorityOfRows, type MatchProposal } from "./bulkMatchAssignment.ts";
+import { expectedNodeCount, scopedNodes, type MatchFilter } from "./bulkMatchBracket.ts";
+import type { BracketNode, BracketSnapshot, ImageSide, RoundWins } from "./bulkMatchTypes";
+
+export type ReviewDraft = {
+  proposal: MatchProposal;
+  nodeKey: string | null;
+  imageLeftId: number | null;
+  overall: ImageSide | null;
+  rounds: RoundWins;
+  orderChecked: boolean;
+  confirmed: boolean;
+};
+export type BlockingReason = "replace-image" | "stale" | "unassigned" | "published" | "bracket-incomplete" |
+  "registration-locked" | "registered" | "duplicate-image" | "duplicate-card" | "order" | "rounds";
+
+export function newReviewDraft(proposal: MatchProposal): ReviewDraft {
+  // Even a likely suggestion remains a draft until a human confirms the card.
+  const nodeKey=proposal.status==="candidate" || proposal.status==="likely" ? proposal.nodeKey : null;
+  return {proposal,nodeKey,imageLeftId:nodeKey ? proposal.imagePlayers?.[0] ?? null : null,
+    overall:proposal.roundEvidence?.overall ?? null, rounds:proposal.roundEvidence?.rows ?? [null,null,null,null,null],
+    orderChecked:false,confirmed:false};
+}
+
+export function editReviewDraft(draft:ReviewDraft, patch:Partial<Omit<ReviewDraft,"proposal"|"confirmed">>) {
+  return {...draft,...patch,confirmed:false};
+}
+
+export function assignReviewCard(draft:ReviewDraft, nodeKey:string|null) {
+  return editReviewDraft(draft,{nodeKey,orderChecked:false,
+    imageLeftId:nodeKey===draft.proposal.nodeKey ? draft.proposal.imagePlayers?.[0] ?? null : null});
+}
+
+export function canCorrectImage(draft:ReviewDraft) {
+  return !!draft.proposal.roundEvidence && !draft.proposal.issues.includes("wrong-screen");
+}
+
+export function reviewEligibility(drafts:ReviewDraft[], snapshot:BracketSnapshot, filter:MatchFilter, stale:boolean) {
+  const nodes=scopedNodes(snapshot,filter);
+  const bracketComplete=nodes.length===expectedNodeCount(filter) && new Set(nodes.map(node=>node.key)).size===nodes.length;
+  const byFile=new Map<string,number>(), byNode=new Map<string,number>();
+  for (const {proposal,nodeKey} of drafts) {
+    if (proposal.digest) byFile.set(proposal.digest,(byFile.get(proposal.digest)??0)+1);
+    if (nodeKey) byNode.set(nodeKey,(byNode.get(nodeKey)??0)+1);
+  }
+  const rows=drafts.map(draft=>{
+    const node=nodes.find(item=>item.key===draft.nodeKey);
+    const blocking:BlockingReason[]=[];
+    if (!canCorrectImage(draft)) blocking.push("replace-image");
+    if (snapshot.published) blocking.push("published");
+    if (stale) blocking.push("stale");
+    if (!bracketComplete) blocking.push("bracket-incomplete");
+    if (!node) blocking.push("unassigned");
+    else if (node.status==="complete" || node.resultVersion!==null || node.winnerId!==null) blocking.push("registered");
+    else if (node.status!=="ready" || !node.players[0] || !node.players[1] || node.players[0]===node.players[1]) {
+      blocking.push("registration-locked");
+    }
+    if ((byFile.get(draft.proposal.digest)??0)>1) blocking.push("duplicate-image");
+    if (draft.nodeKey && (byNode.get(draft.nodeKey)??0)>1) blocking.push("duplicate-card");
+    if (!node || !draft.orderChecked || !draft.imageLeftId || !node.players.includes(draft.imageLeftId)) blocking.push("order");
+    const majority=majorityOfRows(draft.rounds);
+    if (!majority || majority!==draft.overall) blocking.push("rounds");
+    return {draft,node,blocking,ready:!!node && draft.confirmed && blocking.length===0};
+  });
+  const assigned=new Set(drafts.map(draft=>draft.nodeKey));
+  return { rows,missing:nodes.filter(node=>node.status!=="complete" && !assigned.has(node.key)) };
+}
+
+/** Preview future input only. The fixed order comes from the current bracket. */
+export function reviewPayload(draft:ReviewDraft,node:BracketNode,tournamentId:number) {
+  const [attackerId,defenderId]=node.players;
+  if (node.status!=="ready" || !attackerId || !defenderId || attackerId===defenderId
+    || !draft.confirmed || !draft.orderChecked || draft.nodeKey!==node.key || !draft.imageLeftId
+    || !node.players.includes(draft.imageLeftId) || !draft.overall || majorityOfRows(draft.rounds)!==draft.overall) return null;
+  const imageRightId=draft.imageLeftId===attackerId ? defenderId : attackerId;
+  const winnerId=(side:ImageSide) => side==="left" ? draft.imageLeftId : imageRightId;
+  return { tournamentId, matchKey:node.key, matchStage:node.stage, group:node.group,
+    registrationPhase:node.registrationPhase, upstream:node.upstream, deckVersions:node.deckVersions,
+    resultVersion:node.resultVersion, attackerId,defenderId,winnerId:winnerId(draft.overall),
+    rounds:draft.rounds.map((side,index)=>({roundNumber:index+1,winnerId:winnerId(side)})) };
+}

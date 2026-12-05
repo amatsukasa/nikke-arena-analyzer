@@ -2,7 +2,7 @@ import { findAnalysisPanel, type AnalysisPanel } from "./deckAnalysisPanel";
 import { findDeckHeaderTop } from "./bulkDeckProfile";
 import { makeFeature } from "./bulkDeckGrouping";
 import { powerGlyphs, readPower, type DigitTemplate } from "./bulkMatchPower";
-import type { CardFeatures, ImageSide, ParticipantCard, RoundEvidence, ScannedMatch } from "./bulkMatchTypes";
+import type { BadgeLabel, CardFeatures, ImageSide, ParticipantCard, RoundBadgePair, RoundEvidence, ScannedMatch } from "./bulkMatchTypes";
 
 export const MATCH_IMAGE_TYPES = "image/png,image/jpeg,image/webp";
 export const SIDE_SIZE = [72, 24] as const;
@@ -55,16 +55,37 @@ function edges(data: ImageData) {
   return maximum > 0 ? Uint8Array.from(feature.edges, value => Math.round(value * 255 / maximum)) : null;
 }
 
-function visibleText(data: ImageData, ink: "light" | "dark" | "union") {
+function visibleText(data: ImageData, ink: "light" | "dark" | "union", rejectBorderInk = false) {
   const { width, height } = data;
   const mask = new Uint8Array(width * height);
   let left = width, right = 0, top = height, bottom = 0, count = 0;
   for (let i = 0; i < mask.length; i++) {
-    const r = data.data[i*4], g = data.data[i*4+1], b = data.data[i*4+2], x = i % width, y = Math.floor(i / width);
+    const r = data.data[i*4], g = data.data[i*4+1], b = data.data[i*4+2];
     const text = ink === "union" ? b - r > 57 && g - r > 37 && b > 115 && r < 145
       : ink === "light" ? Math.min(r,g,b) > 155 : Math.max(r,g,b) < 132;
     if (!text) continue;
     mask[i] = 255;
+  }
+  if (rejectBorderInk) {
+    // Remove components connected to the crop border. The right portrait can
+    // enter the widened name strip, but the complete text has a margin.
+    const discarded: number[] = [];
+    function discard(i: number) {
+      if (mask[i]) { mask[i] = 0; discarded.push(i); }
+    }
+    for (let y=0;y<height;y++) { discard(y*width); discard(y*width+width-1); }
+    for (let x=0;x<width;x++) { discard(x); discard((height-1)*width+x); }
+    for (let i=0;i<discarded.length;i++) {
+      const p=discarded[i], x=p%width, y=Math.floor(p/width);
+      if (x>0) discard(p-1);
+      if (x<width-1) discard(p+1);
+      if (y>0) discard(p-width);
+      if (y<height-1) discard(p+width);
+    }
+  }
+  for (let i=0;i<mask.length;i++) {
+    if (!mask[i]) continue;
+    const x=i%width,y=Math.floor(i/width);
     left = Math.min(left, x); right = Math.max(right, x);
     top = Math.min(top, y); bottom = Math.max(bottom, y);
     count++;
@@ -81,14 +102,14 @@ function visibleText(data: ImageData, ink: "light" | "dark" | "union") {
   return normalized;
 }
 
-export function extractMatchProfile(bitmap: ImageBitmap, geometry: CardGeometry, templates: readonly DigitTemplate[]): CardFeatures {
+export function extractMatchProfile(bitmap: ImageBitmap, geometry: CardGeometry, templates: readonly DigitTemplate[], templateVersion?: string): CardFeatures {
   const canvas = document.createElement("canvas");
   try {
     const crop = cropRegions(bitmap, geometry, canvas, true);
     const sideUnion = visibleText(crop(unionRect, 500, 35), "union");
     const season = crop(seasonRect, 112, 28);
     return {
-      power: readPower(grayscale(crop(powerRect, 222, 54)), templates),
+      power: { ...readPower(grayscale(crop(powerRect, 222, 54)), templates), templateVersion },
       union: sideUnion ? edges(crop(unionRect, 88, 24)) : null,
       season: visibleText(crop(seasonRect, 181, 39), "light") ? edges(season) : null,
       name: edges(crop(commanderRect, 88, 24)),
@@ -101,24 +122,33 @@ export function extractMatchProfile(bitmap: ImageBitmap, geometry: CardGeometry,
 
 function badge(crop: Crop, x: number, y: number) {
   const {data} = crop([x - 31, y - 12, 62, 24], 62, 24);
-  let win = 0, lose = 0;
+  let win = 0, lose = 0, winY = 0, loseY = 0;
   for (let i = 0; i < data.length; i += 4) {
     const [r,g,b] = [data[i],data[i+1],data[i+2]];
-    if (g - r > 70 && b - r > 95 && b > 150) win++;
-    if (r - g > 75 && r - b > 75 && r > 150) lose++;
+    const row=Math.floor(i/(4*62))-12;
+    if (g - r > 70 && b - r > 95 && b > 150) { win++; winY+=row; }
+    if (r - g > 75 && r - b > 75 && r > 150) { lose++; loseY+=row; }
   }
-  return win > 40 && win > lose*3 ? "WIN" : lose > 40 && lose > win*3 ? "LOSE" : null;
+  if (win > 40 && win > lose*3) return {label:"WIN" as BadgeLabel, offset:winY/win};
+  if (lose > 40 && lose > win*3) return {label:"LOSE" as BadgeLabel, offset:loseY/lose};
+  return null;
 }
 
 function roundRows(crop: Crop): RoundEvidence | null {
-  const rows = [332,536,626,717,807,899].map((y): ImageSide | null => {
+  // Independent absolute row windows anchored to the modal, including the
+  // overall badge well above ROUND 01. Color blobs elsewhere cannot add a row.
+  const pairs = [332,536,626,717,807,899].map((y): RoundBadgePair => {
     const left = badge(crop, 355, y), right = badge(crop, 580, y);
-    return left && right && left !== right ? (left === "WIN" ? "left" : "right") : null;
+    return {left:left?.label ?? null,right:right?.label ?? null,aligned:!!left && !!right
+      && Math.abs(left.offset)<=8 && Math.abs(right.offset)<=8 && Math.abs(left.offset-right.offset)<=6};
   });
-  if (rows.some(side => side === null)) return null;
-  const [overall, ...rounds] = rows;
-  const majority = rounds.filter(value => value === "left").length >= 3 ? "left" : "right";
-  return overall === majority ? { overall, rows: rounds as RoundEvidence["rows"] } : null;
+  const side=(pair:RoundBadgePair):ImageSide | null=>pair.aligned && pair.left && pair.right && pair.left!==pair.right
+    ? (pair.left==="WIN" ? "left" : "right") : null;
+  const [summary,...rounds]=pairs;
+  const rows=rounds.map(side) as RoundEvidence["rows"];
+  const overall=side(summary);
+  if (rows.filter(Boolean).length<3) return null;
+  return {overall,rows,badges:{overall:summary,rounds}};
 }
 
 function screenType(crop: Crop) {
@@ -136,10 +166,10 @@ function screenType(crop: Crop) {
 }
 
 function sideCard(crop: Crop, side: ImageSide): ParticipantCard {
-  const [x,w] = side==="left" ? [211,194] : [522,201];
+  const [x,w] = side==="left" ? [211,194] : [521,206];
   return {
-    sideName: visibleText(crop([x,412,w,30],w,30), "dark"),
-    sideUnion: visibleText(crop([x,441,w,29],w,29), "union"),
+    sideName: visibleText(crop([x,412,w,30],w,30), "dark", true),
+    sideUnion: visibleText(crop([x,441,w,29],w,29), "union", true),
   };
 }
 
@@ -180,7 +210,7 @@ export async function trainingGlyphs(file: File, confirmedDigits: string) {
   }
 }
 
-export async function scanMatchFile(file: File, index: number, templates: readonly DigitTemplate[] = []): Promise<ScannedMatch> {
+export async function scanMatchFile(file: File, index: number, templates: readonly DigitTemplate[] = [], templateVersion?: string): Promise<ScannedMatch> {
   if (!validFile(file)) return { index, digest: "", format: "invalid" };
   let digest = "", bitmap: ImageBitmap | undefined;
   const canvas=document.createElement("canvas");
@@ -193,17 +223,48 @@ export async function scanMatchFile(file: File, index: number, templates: readon
     if (!bounds || bounds.modal.height/bounds.modal.width < .83) return {index,digest,format:"other"};
     const crop=cropRegions(bitmap,bounds,canvas,false);
     const screen=screenType(cropRegions(bitmap,bounds,canvas,true));
-    // Require the complete modal and every opposing WIN/LOSE pair.
+    // Require a complete modal. Explicitly missing rows can be reviewed later.
     if (!screen || bounds.modal.height/bounds.modal.width > 1.13
       || bounds.modal.x < bounds.width*.025 || bounds.modal.x+bounds.modal.width > bounds.width*.975) {
       return {index,digest,format:"partial"};
     }
     const rounds=roundRows(crop);
     if (!rounds) return {index,digest,format:"partial"};
-    const winner=extractMatchProfile(bitmap,bounds,templates);
+    const winner=extractMatchProfile(bitmap,bounds,templates,templateVersion);
     return { index,digest,format:"result",screen,winner,left:sideCard(crop,"left"),right:sideCard(crop,"right"),rounds };
   } catch {
     return { index,digest,format:"invalid" };
+  } finally {
+    bitmap?.close();
+    canvas.width=canvas.height=0;
+  }
+}
+
+export type MatchPreviewRegion = "image" | "winner" | "participants" | "rounds";
+const previewRects: Record<Exclude<MatchPreviewRegion,"image">,{area:Rect;header:boolean;size:[number,number]}> = {
+  winner:{area:[25,149,1013,208],header:true,size:[700,144]},
+  participants:{area:[48,300,954,176],header:false,size:[700,129]},
+  rounds:{area:[49,493,961,448],header:false,size:[650,303]},
+};
+
+export async function createMatchPreview(file:File, region:MatchPreviewRegion) {
+  if (!validFile(file)) return null;
+  let bitmap:ImageBitmap|undefined;
+  const canvas=document.createElement("canvas");
+  try {
+    bitmap=await createImageBitmap(file);
+    if (!validBitmap(bitmap)) return null;
+    if (region==="image") {
+      const width=Math.min(bitmap.width,840),height=Math.round(bitmap.height*width/bitmap.width);
+      canvas2d(canvas,width,height).drawImage(bitmap,0,0,width,height);
+    } else {
+      const bounds=geometry(bitmap,canvas), crop=previewRects[region];
+      if (!bounds) return null;
+      cropRegions(bitmap,bounds,canvas,crop.header)(crop.area,...crop.size);
+    }
+    return await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/webp",.82));
+  } catch {
+    return null;
   } finally {
     bitmap?.close();
     canvas.width=canvas.height=0;

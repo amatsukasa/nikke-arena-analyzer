@@ -8,6 +8,7 @@ export const REFERENCE_TTL = 30 * 24 * 60 * 60 * 1000;
 export type MatchStage = 64 | 32 | 16 | 8 | 4 | 2;
 export type ImageSide = "left" | "right";
 export type PowerReading = {
+  templateVersion?: string;
   digits: string | null;
   quality: "ok" | "no-template" | "incomplete" | "uncertain";
   count: number;
@@ -73,13 +74,17 @@ export type BracketNode = {
 export type BracketSnapshot = {
   tournamentId: number;
   published: boolean;
-  roster: { id: number; label: string }[];
+  roster: { id: number; label: string; iconUrl?: string | null }[];
   nodes: BracketNode[];
 };
 
+export type RoundWins = [ImageSide | null, ImageSide | null, ImageSide | null, ImageSide | null, ImageSide | null];
+export type BadgeLabel = "WIN" | "LOSE";
+export type RoundBadgePair = { left: BadgeLabel | null; right: BadgeLabel | null; aligned: boolean };
 export type RoundEvidence = {
-  overall: ImageSide;
-  rows: [ImageSide, ImageSide, ImageSide, ImageSide, ImageSide];
+  overall: ImageSide | null;
+  rows: RoundWins;
+  badges?: { overall: RoundBadgePair; rounds: RoundBadgePair[] };
 };
 
 export function confirmedDeckProfiles(

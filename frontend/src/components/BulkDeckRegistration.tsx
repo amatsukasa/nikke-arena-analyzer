@@ -132,12 +132,15 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
   async function localCapture() {
     if (!BULK_MATCH_ENABLED || !user || !token) return undefined;
     try {
-      const [{ extractMatchProfile }, storage] = await Promise.all([import("../lib/bulkMatchImage"), import("../lib/bulkMatchStorage")]);
+      const [{ extractMatchProfile }, storage, {loadMatchDigitBank}] = await Promise.all([
+        import("../lib/bulkMatchImage"), import("../lib/bulkMatchStorage"), import("../lib/bulkMatchDigitBank"),
+      ]);
       const session = storage.referenceSession(user.id, token);
       if (!session.active()) return undefined;
-      const templates = storage.digitTemplates(session);
+      const bank = await loadMatchDigitBank();
+      if (!session.active()) return undefined;
       return (bitmap: Parameters<typeof extractMatchProfile>[0], geometry: Parameters<typeof extractMatchProfile>[1]) =>
-        extractMatchProfile(bitmap, geometry, templates);
+        extractMatchProfile(bitmap, geometry, bank?.templates ?? [], bank?.version);
     } catch {
       return undefined;
     }

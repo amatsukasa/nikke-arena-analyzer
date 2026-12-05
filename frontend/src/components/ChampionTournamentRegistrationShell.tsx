@@ -21,6 +21,7 @@ import { championPostSaveRefreshError } from "../lib/championPostSave";
 import { championDependentLabels, championMatchPayload, MatchEditorResult, normalizeChampionMatchAnalysis } from "../lib/matchRegistration";
 import { prepareAnalysisImage } from "../lib/deckImagePreparation";
 import BulkDeckRegistrationLink from "./BulkDeckRegistration";
+import BulkMatchRegistrationLink from "./BulkMatchRegistrationLink";
 import BulkPlayerRegistration from "./BulkPlayerRegistration";
 import { usePlayerIconCropSettings } from "../hooks/usePlayerIconCropSettings";
 import { useCharacterCatalog } from "../hooks/useCharacterCatalog";
@@ -72,6 +73,8 @@ export default function ChampionTournamentRegistrationShell({tournamentId,public
     {canEdit && !published && <div className="flex flex-wrap gap-2">
       <BulkPlayerRegistration tournamentId={tournamentId} group={1} />
       {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} champion />}
+      {canBulkEdit && !published && <BulkMatchRegistrationLink tournamentId={tournamentId} stage={8}
+        onClick={event=>{if ((dirty || matchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault();}} />}
       {canBulkEdit && registrationPhases && bulkReregistrationEnabled && <BulkDeckRegistrationLink tournamentId={tournamentId} group={1} phase="final"
         onClick={event => { if ((dirty || matchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault(); }} />}
     </div>}

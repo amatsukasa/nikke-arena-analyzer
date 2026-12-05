@@ -5,6 +5,8 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ShieldAlert, Trophy, Swords, BarChart3 } from "lucide-react";
 import Link from "../../../components/LocalizedLink";
 import BulkDeckRegistrationLink from "../../../components/BulkDeckRegistration";
+import BulkMatchRegistrationLink from "@/components/BulkMatchRegistrationLink";
+import { BULK_MATCH_ENABLED } from "@/lib/bulkMatchTypes";
 import BulkPlayerRegistration from "../../../components/BulkPlayerRegistration";
 import ChampionTournamentRegistrationShell from "../../../components/ChampionTournamentRegistrationShell";
 import DeckRegistrationEditor from "../../../components/DeckRegistrationEditor";
@@ -531,11 +533,15 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
         <div className="flex flex-wrap gap-2">
           <BulkPlayerRegistration tournamentId={tournamentId} group={activeTab} />
           {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={activeTab} />}
+          {canBulkEdit && <BulkMatchRegistrationLink tournamentId={tournamentId} group={activeTab} stage={64}
+            onClick={event=>{if ((deckDirty || full64MatchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault();}} />}
         </div>
       )}
-      {canBulkEdit && !published && registrationPhases && bulkReregistrationEnabled && tournamentId && activeTab === "champion" && (
+      {canBulkEdit && !published && (BULK_MATCH_ENABLED || (registrationPhases && bulkReregistrationEnabled)) && tournamentId && activeTab === "champion" && (
         <div className="flex flex-wrap gap-2">
-          {(["best8", "final"] as const).map(phase => <BulkDeckRegistrationLink key={phase} tournamentId={tournamentId} group={1} phase={phase}
+          <BulkMatchRegistrationLink tournamentId={tournamentId} stage={8}
+            onClick={event=>{if ((deckDirty || full64MatchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault();}} />
+          {registrationPhases && bulkReregistrationEnabled && (["best8", "final"] as const).map(phase => <BulkDeckRegistrationLink key={phase} tournamentId={tournamentId} group={1} phase={phase}
             onClick={event => { if ((deckDirty || full64MatchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault(); }} />)}
         </div>
       )}

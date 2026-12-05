@@ -3,7 +3,6 @@ import {
   type BracketNode, type CardFeatures, type MatchReference, type ReferenceSource,
 } from "./bulkMatchTypes";
 import type { BulkDeckPhase } from "./bulkDeckScope";
-import type { DigitTemplate } from "./bulkMatchPower";
 import { teamSignature } from "./bulkMatchBracket";
 
 const DB_NAME = "nikke-bulk-match-references";
@@ -11,38 +10,24 @@ const RECORDS = "references";
 const SCOPE = "account_tournament";
 const EXPIRY = "expires";
 export type ReferenceSession = { accountId: number; active: () => boolean };
-let templateBank: { session: ReferenceSession; templates: DigitTemplate[] } | null = null;
 
 // The session token remains in the closure and is never written to this database.
 export function referenceSession(accountId: number, token: string): ReferenceSession {
+  const expires=(()=>{
+    try {
+      const encoded=token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
+      const exp=JSON.parse(atob(encoded)).exp;
+      return typeof exp==="number" && Number.isFinite(exp) ? exp*1000 : 0;
+    } catch { return 0; }
+  })();
   return { accountId, active() {
     try {
-      return accountId > 0 && !!token && localStorage.getItem("token") === token
+      return accountId > 0 && expires>Date.now() && localStorage.getItem("token") === token
         && JSON.parse(localStorage.getItem("user") ?? "null")?.id === accountId;
     } catch {
       return false;
     }
   } };
-}
-
-export function digitTemplates(session: ReferenceSession): readonly DigitTemplate[] {
-  if (templateBank && !templateBank.session.active()) templateBank = null;
-  return session.active() && templateBank?.session.accountId === session.accountId ? templateBank.templates : [];
-}
-
-export function setDigitTemplates(session: ReferenceSession, templates: DigitTemplate[]) {
-  assertSession(session);
-  if (templates.length > 280 || new Set(templates.map(template => template.digit)).size !== 10 ||
-      templates.some(({ digit, glyph }) => !/^[0-9]$/.test(digit)
-        || glyph.pixels.length !== 512 || !glyph.pixels.every(value => Number.isFinite(value) && value >= 0 && value <= 1)
-        || !Number.isFinite(glyph.aspect) || glyph.aspect < .1 || glyph.aspect > .8)) {
-    throw new Error("Incomplete digit calibration");
-  }
-  templateBank = { session, templates };
-}
-
-export function clearDigitTemplates() {
-  templateBank = null;
 }
 
 function assertSession(session: ReferenceSession) {
@@ -134,12 +119,19 @@ async function digest(value: unknown) {
 }
 
 type ReferenceInput = { playerId: number; source: ReferenceSource; features: CardFeatures };
+
+function referenceQuality(card:CardFeatures) {
+  return Number(!!card.union)*4 + Number(!!card.season)*4 + Number(!!card.sideName) + Number(!!card.sideUnion)
+    + (card.power.quality==="ok" && card.power.templateVersion ? 1+(card.power.margin ?? 0) : 0);
+}
+
 async function storeConfirmed(session: ReferenceSession, tournamentId: number, inputs: ReferenceInput[], now: number, factory: IDBFactory) {
   assertSession(session);
   const references = await Promise.all(inputs.map(async ({playerId, source, features}): Promise<MatchReference> => {
     const { snapshotRevision: _snapshot, ...identity } = source;
+    const unbound=identity.kind==="bulk-deck" && !identity.evidence;
     return {
-      id: await digest([session.accountId, tournamentId, playerId, MATCH_PROFILE_ALGORITHM, identity, features]),
+      id: await digest([session.accountId, tournamentId, playerId, MATCH_PROFILE_ALGORITHM, identity, unbound ? null : features]),
       format: REFERENCE_FORMAT, algorithm: MATCH_PROFILE_ALGORITHM, accountId: session.accountId,
       tournamentId, playerId, source, features, createdAt: now, expiresAt: now + REFERENCE_TTL,
     };
@@ -152,7 +144,9 @@ async function storeConfirmed(session: ReferenceSession, tournamentId: number, i
       const existing = store.get(reference.id);
       existing.onsuccess = () => {
         if (!beforeWrite(session, tx)) return;
-        if (!existing.result || existing.result.expiresAt <= now) {
+        if (!existing.result || existing.result.expiresAt <= now ||
+          (reference.source.kind==="bulk-deck" && !reference.source.evidence &&
+            referenceQuality(reference.features)>referenceQuality(existing.result.features))) {
           store.put(reference);
           set(++count);
         }
@@ -174,7 +168,12 @@ export async function retainSavedDeckReferences(session: ReferenceSession, recei
     const signature=teamSignature(teams);
     return [id, signature ? await digest(signature) : null] as const;
   })));
-  const inputs: ReferenceInput[] = assignments.flatMap(({playerId, features}) => {
+  const representatives = new Map<number,CardFeatures>();
+  for (const {playerId,features} of assignments) {
+    const existing=representatives.get(playerId);
+    if (!existing || referenceQuality(features)>referenceQuality(existing)) representatives.set(playerId,features);
+  }
+  const inputs: ReferenceInput[] = Array.from(representatives).flatMap(([playerId, features]) => {
     const revision = fingerprints.get(playerId);
     // The successful response has no authoritative post-save registration ID
     // or game match scope. The submitted team fingerprint is provenance only.
@@ -189,9 +188,10 @@ export async function retainSavedDeckReferences(session: ReferenceSession, recei
 
 export async function attachReviewedDeckEvidence(session: ReferenceSession, tournamentId: number, referenceId: string,
     node: BracketNode, reviewed: boolean, now = Date.now(), factory = indexedDB) {
-  if (!reviewed || !node.upstream || node.status === "locked") return 0;
+  if (!reviewed || !node.upstream || node.status !== "ready" || node.resultVersion!==null || node.winnerId!==null) return 0;
   const current=(await listMatchReferences(session,tournamentId,now,factory)).find(item=>item.id===referenceId);
   if (!current || current.source.kind!=="bulk-deck" || current.source.evidence || current.features.power.quality!=="ok"
+    || !current.features.power.templateVersion
     || current.source.registrationPhase!==node.registrationPhase ||
     (node.group!==null && current.source.group!==node.group)) return 0;
   const side=node.players.indexOf(current.playerId), deckVersion=node.deckVersions[side], signature=node.teamSignatures?.[side];
@@ -202,7 +202,7 @@ export async function attachReviewedDeckEvidence(session: ReferenceSession, tour
   return storeConfirmed(session,tournamentId,[{playerId:current.playerId,source,features:current.features}],current.createdAt,factory);
 }
 
-/** Phase 3 hook for an explicit review followed by an authoritative save receipt. */
+/** Requires an explicit review and authoritative save receipt. */
 export function retainSavedResultReference(session: ReferenceSession, receipt: {
   confirmedByUser: boolean; tournamentId: number; winnerId: number; savedResultVersion: number; node: BracketNode;
 }, features: CardFeatures, now = Date.now(), factory = indexedDB) {
