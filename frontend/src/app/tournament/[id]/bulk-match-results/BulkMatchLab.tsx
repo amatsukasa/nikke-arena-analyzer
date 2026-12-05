@@ -7,7 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/i18n/I18nProvider";
 import { usePrivatePlayerNames } from "@/hooks/usePrivatePlayerNames";
 import { normalizeTournament } from "@/lib/tournaments";
-import { bracketFingerprint, legacyChampionBracket, legacyFullBracket, phaseBracket, scopedNodes, type MatchFilter } from "@/lib/bulkMatchBracket";
+import { bracketFingerprint, expectedNodeCount, legacyChampionBracket, legacyFullBracket, phaseBracket, scopedNodes, type MatchFilter } from "@/lib/bulkMatchBracket";
 import { proposeMatch } from "@/lib/bulkMatchAssignment";
 import { createMatchPreview, readMatchRounds, scanMatchAssignment, MATCH_IMAGE_TYPES } from "@/lib/bulkMatchImage";
 import { loadMatchDigitBank } from "@/lib/bulkMatchDigitBank";
@@ -17,7 +17,6 @@ import type { BracketSnapshot, MatchReference, MatchStage } from "@/lib/bulkMatc
 import ReviewCard, { ImagePreview, type ImageEntry } from "./ReviewCard";
 import AssignmentBoard, { matchNumber } from "./AssignmentBoard";
 
-const LIMIT=32;
 const control="bulk-deck-button control-focus";
 const blank:MatchFilter={stage:64,group:null};
 type Status = "loadFailed" | "limit" | "scopeChanged" | "cancelled" | "refreshed";
@@ -55,6 +54,8 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const [snapshot,setSnapshot]=useState<BracketSnapshot|null>(null);
   const [filter,setFilter]=useState<MatchFilter>(blank);
   const [images,setImages]=useState<ImageEntry[]>([]);
+  const matchCount=expectedNodeCount(filter);
+  const remainingImageSlots=Math.max(0,matchCount-images.length);
   const [step,setStep]=useState<"assignment"|"rounds">("assignment");
   const [busy,setBusy]=useState(false);
   const [progress,setProgress]=useState<{done:number;total:number}|null>(null);
@@ -161,7 +162,9 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
 
   async function scan(files:File[], replaceIndex?:number, restart=false) {
     if (!snapshot || !session.active() || controller.current || !files.length) return;
-    if (files.length + (restart || replaceIndex!==undefined ? 0 : images.length)>LIMIT) {
+    const existingCount=restart ? 0 : images.length;
+    const addedCount=replaceIndex===undefined ? files.length : 0;
+    if (existingCount+addedCount>matchCount) {
       setStatus("limit"); return;
     }
     const operation=new AbortController();
@@ -324,7 +327,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         {t(item==="assignment" ? "bulkMatch.assignmentStep" : "bulkMatch.roundStep")}
       </li>)}
     </ol>
-    {status && <p role="status" className="rounded-lg border border-line bg-surface-raised p-3">{t("bulkMatch."+status)}</p>}
+    {status && status!=="limit" && <p role="status" className="rounded-lg border border-line bg-surface-raised p-3">{t("bulkMatch."+status)}</p>}
     {!snapshot && status==="loadFailed" && <button className={control} onClick={()=>window.location.reload()}>{t("bulkMatch.refresh")}</button>}
     {stale && <p role="alert" className="rounded-lg border border-line bg-warning-surface p-3 text-warning-emphasis">{t("bulkMatch.stale")}</p>}
     {snapshot && <section aria-label={t("bulkMatch.scope")} className="space-y-4 rounded-xl border border-line bg-surface-raised p-4">
@@ -347,16 +350,23 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         </button>
       </div>
       <p id="bulk-match-refresh-help" className="text-xs text-muted">{t("bulkMatch.refreshHelp")}</p>
-      {step==="assignment" && <div className="flex flex-wrap items-center gap-3">
-        <label className={`${control} max-w-full cursor-pointer`}>{t("bulkMatch.addImages")}
-          <input type="file" multiple accept={MATCH_IMAGE_TYPES} disabled={busy || images.length>=LIMIT}
-            aria-label={t("bulkMatch.resultImages")} className="block max-w-full text-sm"
-            onChange={event=>{const files=Array.from(event.target.files ?? []);event.target.value="";void scan(files);}} />
-        </label>
-        {busy && controller.current && <button className={control} onClick={()=>controller.current?.abort()}>{t("bulkMatch.cancel")}</button>}
-        {!!images.length && <button className={control} disabled={busy} onClick={()=>void scan(images.map(entry=>entry.file),undefined,true)}>
-          {t("bulkMatch.rescan")}
-        </button>}
+      {step==="assignment" && <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className={`${control} max-w-full cursor-pointer`}>{t("bulkMatch.addImages")}
+            <input type="file" multiple accept={MATCH_IMAGE_TYPES} disabled={busy || remainingImageSlots===0}
+              aria-label={t("bulkMatch.resultImages")} className="block max-w-full text-sm"
+              aria-describedby={status==="limit" ? "bulk-match-image-count bulk-match-image-limit" : "bulk-match-image-count"}
+              onChange={event=>{const files=Array.from(event.target.files ?? []);event.target.value="";void scan(files);}} />
+          </label>
+          {busy && controller.current && <button className={control} onClick={()=>controller.current?.abort()}>{t("bulkMatch.cancel")}</button>}
+          {!!images.length && <button className={control} disabled={busy} onClick={()=>void scan(images.map(entry=>entry.file),undefined,true)}>
+            {t("bulkMatch.rescan")}
+          </button>}
+        </div>
+        <p id="bulk-match-image-count" className="text-xs text-muted">
+          {t("bulkMatch.imageCount",{count:images.length,max:matchCount})}</p>
+        {status==="limit" && <p id="bulk-match-image-limit" role="alert" className="rounded-lg bg-warning-surface p-3 text-sm text-warning-emphasis">
+          {t("bulkMatch.limit",{max:matchCount,remaining:remainingImageSlots})}</p>}
       </div>}
       {progress && <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
         <progress className="w-32" value={progress.done} max={progress.total} aria-label={t("bulkMatch.progress")} />
