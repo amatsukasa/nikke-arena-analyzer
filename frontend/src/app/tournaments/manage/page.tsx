@@ -6,7 +6,6 @@ import { PlusCircle, ChevronRight, Trash2, X, ShieldAlert, Edit2, LogOut, UserRo
 import { useI18n } from "@/i18n/I18nProvider";
 import { useAuth } from "../../../context/AuthContext";
 import RegistrationScopeBadge from "../../../components/RegistrationScopeBadge";
-import BulkMatchRegistrationLink from "@/components/BulkMatchRegistrationLink";
 import {
   apiErrorMessage,
   ChampionshipTitle,
@@ -316,8 +315,7 @@ export default function Home() {
           ) : (
             <div className="grid gap-4">
               {tournaments.map(t => (
-                <div key={t.id}>
-                <Link href={`/tournament/${t.id}`}>
+                <Link key={t.id} href={`/tournament/${t.id}`}>
                   <div className="flex items-center justify-between p-5 bg-tint/5 hover:bg-tint/10 ring-1 ring-tint/5 hover:ring-tint/20 transition-all rounded-xl group/item">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -391,8 +389,6 @@ export default function Home() {
                     </div>
                   </div>
                 </Link>
-                {t.publication_status!=="published" && <BulkMatchRegistrationLink tournamentId={t.id} />}
-                </div>
               ))}
             </div>
           )}
