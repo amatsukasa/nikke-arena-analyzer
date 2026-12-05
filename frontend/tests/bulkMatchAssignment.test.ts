@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { bracketFingerprint, phaseBracket, scopedNodes, teamSignature } from "../src/lib/bulkMatchBracket.ts";
+import { identifySide, proposeMatch, reviewBatch } from "../src/lib/bulkMatchAssignment.ts";
+import { powerGlyphs } from "../src/lib/bulkMatchPower.ts";
+import {
+  MATCH_PROFILE_ALGORITHM, REFERENCE_FORMAT, confirmedDeckProfiles, type BracketNode, type BracketSnapshot, type CardFeatures,
+  type MatchReference, type ScannedMatch,
+} from "../src/lib/bulkMatchTypes.ts";
+
+function vector(length: number, seed: number) {
+  return Uint8Array.from({length}, (_,index) => {
+    const random=Math.imul(index+seed*77, 0x45d9f3b);
+    return (random ^ (random >>> 13)) & 31 ? 0 : 255;
+  });
+}
+
+function features(seed: number, digits: string): CardFeatures {
+  return {power:{digits,quality:"ok",count:7,score:.99,margin:.08},
+    union:vector(88*24,seed),season:vector(112*28,seed),name:vector(88*24,seed+20),
+    sideName:vector(72*24,seed),sideUnion:vector(72*24,seed+40)};
+}
+
+const one=features(1,"1234567"), two=features(2,"1234568");
+const filter={stage:16,group:7} as const;
+const node: BracketNode={
+  key:"16:7",group:7,stage:16,registrationPhase:"initial",players:[1,2],deckVersions:[101,102],
+  status:"ready",winnerId:null,resultVersion:null,upstream:"current",
+};
+const snapshot: BracketSnapshot={tournamentId:15,published:false,roster:[],nodes:[node]};
+const image: ScannedMatch={index:0,digest:"digest",format:"result",screen:"promotion",winner:one,left:two,right:one,
+  rounds:{overall:"right",rows:["right","right","left","right","left"]}};
+
+function reference(playerId: number, card: CardFeatures): MatchReference {
+  const deckVersion=100+playerId;
+  return {id:String(playerId),format:REFERENCE_FORMAT,algorithm:MATCH_PROFILE_ALGORITHM,
+    accountId:9,tournamentId:15,playerId,createdAt:0,expiresAt:100,
+    source:{kind:"bulk-deck",group:7,registrationPhase:"initial",deckVersion,revision:"fingerprint",
+      evidence:{tournamentId:15,group:7,stage:16,node:node.key,upstream:"current",deckVersion}},features:card};
+}
+const refs=[reference(1,one),reference(2,two)];
+
+test("unique scoped power plus both sides gives a proposal in image order", () => {
+  const result=proposeMatch(image,snapshot,filter,refs);
+  assert.equal(result.status,"candidate");
+  assert.equal(result.nodeKey,"16:7");
+  assert.deepEqual(result.imagePlayers,[2,1]);
+  assert.equal(result.roundEvidence?.overall,"right");
+  assert.equal(result.candidates[1].power,"different");
+  assert.equal(identifySide(image.left,1,2,refs),false);
+});
+
+test("mutable name can favor another person without excluding the correct player", () => {
+  const result=proposeMatch({...image,winner:{...one,name:two.name}},snapshot,filter,refs);
+  assert.equal(result.status,"candidate");
+  assert.equal(result.candidates[0].playerId,1);
+});
+
+test("known power collisions abstain even with corroboration or cosmetic similarities", () => {
+  const collision=reference(2,{...two,power:one.power});
+  for (const shape of [collision,{...collision,features:one}]) {
+    const result=proposeMatch(image,snapshot,filter,[refs[0],shape]);
+    assert.equal(result.status,"review");
+    assert.ok(result.issues.includes("power-collision"));
+  }
+  const sameSeasonAndUnion=reference(2,{...two,union:one.union,season:one.season});
+  assert.equal(proposeMatch(image,snapshot,filter,[refs[0],sameSeasonAndUnion]).status,"candidate");
+});
+
+test("earlier stage, other edition, incomplete store and unknown groups stay in review", () => {
+  const previous=refs.map(ref=>({...ref,source:{...ref.source,evidence:{...ref.source.evidence!,stage:32 as const}}}));
+  for (const records of [previous,refs.slice(0,1),refs.map(ref=>({...ref,tournamentId:42})),[]]) {
+    const result=proposeMatch(image,snapshot,filter,records);
+    assert.equal(result.status,"review");
+    assert.ok(result.issues.includes("no-reference") || result.issues.includes("missing-comparable-reference"));
+    assert.ok(!result.issues.includes("power-conflict"));
+  }
+  const otherGroup=proposeMatch(image,snapshot,{...filter,group:5},refs);
+  assert.ok(otherGroup.issues.includes("no-cards"));
+  assert.ok(proposeMatch({...image,screen:"championship"},snapshot,filter,refs).issues.includes("wrong-screen"));
+  const changed={...snapshot,nodes:[{...node,deckVersions:[201,202] as BracketNode["deckVersions"]}]};
+  assert.notEqual(bracketFingerprint(snapshot,filter),bracketFingerprint(changed,filter));
+  assert.ok(proposeMatch(image,changed,filter,refs).issues.includes("missing-comparable-reference"));
+});
+
+test("contradictory sides, unreadable power, published and already registered cards stay in review", () => {
+  assert.ok(proposeMatch({...image,left:one,right:two},snapshot,filter,refs).issues.includes("side-conflict"));
+  const unreadable={...image,winner:{...one,power:{...one.power,count:6}}};
+  assert.ok(proposeMatch(unreadable,snapshot,filter,refs).issues.includes("power-unreadable"));
+  assert.ok(proposeMatch(image,{...snapshot,published:true},filter,refs).issues.includes("published"));
+  const complete={...snapshot,nodes:[{...node,status:"complete" as const,winnerId:1,resultVersion:12}]};
+  assert.ok(proposeMatch(image,complete,filter,refs).issues.includes("registered"));
+});
+
+test("manual fallback, repeats, and staleness do not overwrite a match", () => {
+  const held=proposeMatch(image,snapshot,filter,[]);
+  assert.equal(reviewBatch([held],snapshot,filter,{0:node.key},false).rows[0].status,"manual");
+  assert.deepEqual(reviewBatch([held],snapshot,filter,{},false).missing,[node.key]);
+  const duplicate=reviewBatch([held,{...held,index:1},{...held,index:2,digest:"retaken"}],snapshot,filter,
+    {0:node.key,1:node.key,2:node.key},false);
+  assert.ok(duplicate.rows.slice(0,2).every(row=>row.issues.includes("duplicate-image")));
+  assert.ok(duplicate.rows.every(row=>row.status==="review"&&row.issues.includes("duplicate-card")));
+  const stale=reviewBatch([held],snapshot,filter,{0:node.key},true);
+  assert.equal(stale.rows[0].status,"review");
+  assert.ok(stale.rows[0].issues.includes("stale"));
+});
+
+test("all seven digits, their start position and band width must be visible", () => {
+  const pixels=new Uint8ClampedArray(222*54).fill(255);
+  for (let glyph=0;glyph<7;glyph++) for(let y=10;y<45;y++) for(let x=100+glyph*14;x<110+glyph*14;x++) {
+    pixels[y*222+x]=40;
+  }
+  assert.equal(powerGlyphs(pixels).glyphs?.length,7);
+  for (const index of [0,3,6]) {
+    const cut=pixels.slice();
+    for(let y=10;y<45;y++) cut.fill(255,y*222+100+index*14,y*222+110+index*14);
+    assert.equal(powerGlyphs(cut).glyphs,null);
+  }
+});
+
+test("uses authoritative group and phase data and normalizes saved team order", () => {
+  const teams=Array.from({length:5},(_,i)=>({team_number:i+1,characters:Array.from({length:5},(_,j)=>
+    ({id:i*5+j+1,collection_level:"unknown"}))}));
+  assert.equal(teamSignature(teams),teamSignature(teams.toReversed()));
+  const parsed=phaseBracket(15,false,{players:[],matches:[{
+    key:"16:7",remaining:16,slot:7,phase:"initial",participants:[1,2],registration_ids:[101,102],
+    status:"ready",winner_id:null,revision_id:null,upstream:"current",teams:[teams,teams],
+  }]});
+  assert.equal(scopedNodes(parsed,filter)[0].teamSignatures?.[0],teamSignature(teams));
+  assert.deepEqual(scopedNodes(parsed,{...filter,group:6}),[]);
+});
+
+test("only the final confirmed files are associated after row, cell and image replacements",()=>{
+  const oldA=new File([],"old-round-one"), b=new File([],"row-two"), moved=new File([],"moved-cell");
+  const replacement=new File([],"replacement");
+  const final=[{file:b,playerId:1},{file:replacement,playerId:1},{file:moved,playerId:2}];
+  const images=[
+    {file:oldA,frame:{matchProfile:one}}, {file:b,frame:{matchProfile:two}},
+    {file:moved,frame:{matchProfile:one}}, {file:replacement,frame:{matchProfile:two}},
+  ];
+  assert.deepEqual(confirmedDeckProfiles(final,images).map(row=>[row.playerId,row.features.power.digits]),
+    [[1,"1234568"],[1,"1234568"],[2,"1234567"]]);
+});

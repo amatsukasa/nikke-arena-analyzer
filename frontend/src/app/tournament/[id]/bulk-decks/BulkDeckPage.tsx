@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { localizePath } from "@/i18n/config";
 import { bulkDeckPhaseLabel, bulkDeckQuery, type BulkDeckPhase } from "@/lib/bulkDeckScope";
 import { bulkDeckError } from "@/hooks/useBulkDeckAnalysis";
+import { BULK_MATCH_ENABLED } from "@/lib/bulkMatchTypes";
 
 type TargetResponse = {
   format: "full_64" | "champion_8";
@@ -54,6 +55,7 @@ export default function BulkDeckPage() {
 
   return <main className="mx-auto max-w-7xl space-y-5 p-4 pb-24 md:p-8">
     <a href={back} className="text-sm text-info-bright underline">大会画面に戻る</a>
+    {BULK_MATCH_ENABLED && context && <p><a href={path+"/bulk-match-results"} className="text-sm text-info-bright underline">対戦結果の一括割り当て（検証用）</a></p>}
     <h1 className="text-2xl font-bold">{phase && (phase !== "initial" || context) && bulkDeckPhaseLabel(phase, champion)}編成一括登録</h1>
     {context && <p className="text-sm text-muted">{champion ? "チャンピオン対抗戦" : phase === "initial"
       ? "タブ " + group.padStart(2, "0") : "チャンピオン対抗戦"} · {context.required_players}人・{context.required_players * 5}枚</p>}

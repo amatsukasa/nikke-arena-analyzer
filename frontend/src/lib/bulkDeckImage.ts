@@ -1,12 +1,15 @@
 import { findAnalysisPanel } from "./deckAnalysisPanel";
 import { findAbsoluteRound, makeFeature, REGIONS, type DeckFrame, type DeckImageStatus, type Rect, type Region } from "./bulkDeckGrouping";
 import { BULK_DECK_HEADER_REGIONS, findDeckHeaderTop } from "./bulkDeckProfile";
+import type { CardFeatures } from "./bulkMatchTypes";
+import type { CardGeometry } from "./bulkMatchImage";
 
 export type ScannedDeckFrame = DeckFrame & {
   status: DeckImageStatus;
   panel: Rect | null;
   preview: Blob | null;
   annotations: Partial<Record<Region, Rect>>;
+  matchProfile?: CardFeatures;
 };
 
 function setCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
@@ -22,7 +25,8 @@ function previewBlob(canvas: HTMLCanvasElement) {
   return new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", .78));
 }
 
-export async function scanDeckFile(file: File, index: number): Promise<ScannedDeckFrame> {
+export async function scanDeckFile(file: File, index: number,
+  capture?: (bitmap: ImageBitmap, geometry: CardGeometry) => CardFeatures): Promise<ScannedDeckFrame> {
   const frame: ScannedDeckFrame = {
     index, status: "unreadable", panel: null, preview: null, round: null, digest: "", features: {}, annotations: {}, issues: [],
   };
@@ -94,6 +98,13 @@ export async function scanDeckFile(file: File, index: number): Promise<ScannedDe
     }
     if (!frame.features.commander) frame.issues.push("指揮官名の輪郭を確認できない");
     frame.status = "valid";
+    if (capture) {
+      try {
+        frame.matchProfile = capture(bitmap, { modal: box, headerTop, width, height });
+      } catch {
+        // Local reference capture must never affect the existing deck flow.
+      }
+    }
     return frame;
   } catch {
     frame.issues.push("画像の読み込みまたは切り抜きに失敗");

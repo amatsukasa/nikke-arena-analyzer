@@ -30,7 +30,8 @@ export default function BulkDeckResults({
   tournamentId: number; group: number; champion: boolean; targets: RegisteredDeckTarget[]; phase: BulkDeckPhase; revision: string;
   batch: readonly BulkDeckAssignment[]; results: Partial<Record<number, BulkDeckAnalysisResult>>;
   busy: boolean; inspecting: (cell: number, characters: string[]) => void;
-  onReplace: (cell: number, file: File) => Promise<boolean>; onSaved: () => void;
+  onReplace: (cell: number, file: File) => Promise<boolean>;
+  onSaved: (receipt: { saved: number; players: readonly {player_id: number; teams: unknown}[] }) => void;
   onOperationChange: (active: boolean) => void;
   onRecheckChange: (active: boolean) => void;
 }) {
@@ -329,7 +330,7 @@ export default function BulkDeckResults({
       });
       const data = await response.json().catch(() => null);
       if (!response.ok || data?.saved !== imageCount) throw new Error(bulkDeckError(data, "編成の保存を確認できませんでした。"));
-      if (!signal.aborted) onSaved();
+      if (!signal.aborted) onSaved({ saved: data.saved, players });
     });
   }
 

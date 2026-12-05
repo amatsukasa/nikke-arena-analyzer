@@ -1,0 +1,178 @@
+import { expectedNodeCount, scopedNodes, type MatchFilter } from "./bulkMatchBracket.ts";
+import type {
+  BracketNode, BracketSnapshot, CardFeatures, ImageSide, MatchReference, ParticipantCard, RoundEvidence, ScannedMatch,
+} from "./bulkMatchTypes";
+
+export type MatchIssue = "invalid" | "partial" | "other" | "wrong-screen" | "no-cards" | "bracket-incomplete" |
+  "opponent-unknown" | "registration-locked" | "published" | "no-reference" | "missing-comparable-reference" |
+  "power-unreadable" | "power-conflict" | "power-collision" | "ambiguous" | "no-match" |
+  "side-conflict" | "registered" | "duplicate-image" | "duplicate-card" | "stale" | "storage";
+export type Candidate = { playerId: number; score: number; stable: number; union: number | null;
+  season: number | null; power: "exact" | "different" | "unavailable" };
+export type MatchProposal = {
+  index: number;
+  digest: string;
+  status: "candidate" | "review" | "manual";
+  nodeKey: string | null;
+  candidates: Candidate[];
+  gap: number | null;
+  imagePlayers: [number,number] | null;
+  roundEvidence: RoundEvidence | null;
+  issues: MatchIssue[];
+};
+
+export function vectorSimilarity(a: Uint8Array | null, b: Uint8Array | null, width: number, height: number) {
+  if (!a || !b || a.length!==width*height || b.length!==a.length) return null;
+  let max = -1;
+  for (let dy=-2;dy<=2;dy++) for (let dx=-2;dx<=2;dx++) {
+    let aa=0,bb=0,ab=0;
+    for(let y=2;y<height-2;y++) for(let x=2;x<width-2;x++) {
+      const u=a[y*width+x], v=b[(y+dy)*width+x+dx];
+      aa+=u*u; bb+=v*v; ab+=u*v;
+    }
+    if (aa>0 && bb>0) max=Math.max(max,ab/Math.sqrt(aa*bb));
+  }
+  return max<0 ? null : Math.min(max,1);
+}
+
+function compatibleProof(reference: MatchReference, node: BracketNode, tournamentId: number) {
+  const proof=reference.source.evidence;
+  const side=node.players.indexOf(reference.playerId);
+  return !!proof && side>=0 && node.upstream!=="" && reference.source.registrationPhase===node.registrationPhase
+    && proof.tournamentId===tournamentId && reference.tournamentId===tournamentId
+    && proof.node===node.key && proof.stage===node.stage && proof.group===node.group
+    && proof.upstream===node.upstream && proof.deckVersion===node.deckVersions[side]
+    && proof.deckVersion===reference.source.deckVersion && Number.isSafeInteger(proof.deckVersion) && proof.deckVersion>0
+    && (reference.source.kind!=="saved-result" || reference.source.resultRevision===node.resultVersion);
+}
+
+function powerDigits(card: CardFeatures) {
+  const {power}=card;
+  return power.quality==="ok" && power.count===7 && power.score>=.94 && power.margin>=.025
+    && /^\d{7}$/.test(power.digits ?? "") ? power.digits : null;
+}
+
+function candidate(playerId: number, winner: CardFeatures, refs: MatchReference[], nodes: BracketNode[], tournamentId: number) {
+  const eligible=refs.filter(ref => ref.playerId===playerId);
+  const relevant=eligible.filter(ref => nodes.some(node => compatibleProof(ref,node,tournamentId)) && powerDigits(ref.features));
+  const values=new Set(relevant.map(ref=>powerDigits(ref.features)));
+  const reading=powerDigits(winner);
+  const power: Candidate["power"] = reading && values.size===1 ? (values.has(reading) ? "exact" : "different") : "unavailable";
+  // When power is comparable, corroborate using records from the same evidence scope.
+  const options=relevant.length ? relevant : eligible;
+  const ranked=options.map(({features}): Candidate => {
+    const union=vectorSimilarity(features.union,winner.union,88,24);
+    const season=vectorSimilarity(features.season,winner.season,112,28);
+    const name=vectorSimilarity(features.name,winner.name,88,24);
+    const stable=.67*(union ?? 0)+.33*(season ?? 0);
+    const score=stable+(power==="exact" ? .55 : 0)+.05*Math.max(0,((name ?? 0)-.93)/.07);
+    return {playerId,score,stable,union,season,power};
+  }).sort((a,b)=>b.score-a.score);
+  return ranked[0] ?? {playerId,score:0,stable:0,union:null,season:null,power:"unavailable" as const};
+}
+
+function sideScores(card: ParticipantCard, features: CardFeatures) {
+  const name=vectorSimilarity(features.sideName,card.sideName,72,24);
+  const union=vectorSimilarity(features.sideUnion,card.sideUnion,72,24);
+  return {name,union,score:.6*(name ?? 0)+.4*(union ?? 0)};
+}
+
+export function identifySide(card: ParticipantCard, expected: number, opponent: number, refs: MatchReference[]) {
+  const own=refs.filter(ref=>ref.playerId===expected).map(ref=>sideScores(card,ref.features))
+    .sort((a,b)=>b.score-a.score)[0];
+  const rival=refs.filter(ref=>ref.playerId===opponent).map(ref=>sideScores(card,ref.features))
+    .sort((a,b)=>b.score-a.score)[0];
+  // The two participant areas have a different scale, alignment and polarity.
+  // Hold if either participant lacks an independently usable lower-card comparison.
+  return !!own && !!rival && own.name!==null && own.union!==null
+    && own.name>=.75 && own.union>=.69 && own.score-rival.score>=.22;
+}
+
+export function proposeMatch(
+  scan: ScannedMatch, snapshot: BracketSnapshot, filter: MatchFilter, references: MatchReference[],
+): MatchProposal {
+  const output: MatchProposal = {index:scan.index,digest:scan.digest,status:"review",nodeKey:null,
+    candidates:[],gap:null,imagePlayers:null,roundEvidence:null,issues:[]};
+  if (scan.format!=="result") { output.issues.push(scan.format); return output; }
+  output.roundEvidence=scan.rounds;
+  if ((filter.stage>=16 ? "promotion" : "championship")!==scan.screen) {
+    output.issues.push("wrong-screen");
+    return output;
+  }
+  const nodes=scopedNodes(snapshot,filter);
+  if (!nodes.length) { output.issues.push("no-cards"); return output; }
+  if (nodes.length!==expectedNodeCount(filter) || new Set(nodes.map(node=>node.key)).size!==nodes.length) {
+    output.issues.push("bracket-incomplete");
+  }
+  if (snapshot.published) output.issues.push("published");
+  if (nodes.some(node=>node.players.some(id=>id===null) || node.players[0]===node.players[1])) {
+    output.issues.push("opponent-unknown");
+  }
+  const playerIds=[...new Set(nodes.flatMap(node=>node.players.filter((id): id is number=>id!==null)))];
+  const localRefs=references.filter(ref=>ref.tournamentId===snapshot.tournamentId);
+  output.candidates=playerIds.map(id=>candidate(id,scan.winner,localRefs,nodes,snapshot.tournamentId))
+    .sort((a,b)=>b.score-a.score || a.playerId-b.playerId);
+  const [top,second]=output.candidates;
+  output.gap=second ? top.score-second.score : null;
+  if (!top || !localRefs.some(ref=>playerIds.includes(ref.playerId))) {
+    output.issues.push("no-reference"); return output;
+  }
+  // Detect known matches and lower-side contradictions for suggestions too.
+  const possible=nodes.filter(node=>node.players.includes(top.playerId));
+  if (possible.length!==1) { output.issues.push("no-match"); return output; }
+  const node=possible[0];
+  if (node.status==="complete") output.issues.push("registered");
+  if (node.status==="locked") output.issues.push("registration-locked");
+  const opponent=node.players.find(id=>id!==top.playerId);
+  if (opponent) {
+    const left=scan.rounds.overall==="left" ? top.playerId : opponent;
+    const right=left===top.playerId ? opponent : top.playerId;
+    const own=identifySide(scan.left,left,right,localRefs), other=identifySide(scan.right,right,left,localRefs);
+    if (own && other) {
+      output.imagePlayers=[left,right];
+      output.nodeKey=node.key;
+    } else {
+      output.issues.push("side-conflict");
+    }
+  }
+  if (!powerDigits(scan.winner)) output.issues.push("power-unreadable");
+  if (output.candidates.some(c=>c.power==="unavailable")) output.issues.push("missing-comparable-reference");
+  if (output.candidates.filter(c=>c.power==="exact").length>1) output.issues.push("power-collision");
+  if (top.power==="different") output.issues.push("power-conflict");
+  const stableScore=(item: Candidate)=>item.stable+(item.power==="exact" ? .55 : 0);
+  const stableGap=second ? stableScore(top)-Math.max(...output.candidates.slice(1).map(stableScore)) : null;
+  if (top.union===null || top.union<.88 || top.season===null || top.season<.90
+      || stableGap===null || stableGap<.10) output.issues.push("ambiguous");
+  if (top.power==="exact" && output.nodeKey && output.issues.length===0) output.status="candidate";
+  return output;
+}
+
+export function reviewBatch(proposals: MatchProposal[], snapshot: BracketSnapshot, filter: MatchFilter,
+    manual: Readonly<Record<number,string>>, stale: boolean) {
+  const nodes=scopedNodes(snapshot,filter);
+  const output = proposals.map(proposal => {
+    const choice=nodes.find(node=>node.key===manual[proposal.index] && node.players.every(id=>id!==null)
+      && node.players[0]!==node.players[1]);
+    const row={...proposal,issues:[...proposal.issues]};
+    if (choice && proposal.roundEvidence) {
+      row.status="manual";
+      row.nodeKey=choice.key;
+      if (choice.key!==proposal.nodeKey) row.imagePlayers=null;
+      if (choice.status==="complete" && !row.issues.includes("registered")) row.issues.push("registered");
+    }
+    if (stale) { row.issues.push("stale"); row.status="review"; }
+    return row;
+  });
+  const byDigest=new Map<string,number>(), byCard=new Map<string,number>();
+  for (const row of output) {
+    if (row.digest) byDigest.set(row.digest,(byDigest.get(row.digest) ?? 0)+1);
+    if (row.nodeKey) byCard.set(row.nodeKey,(byCard.get(row.nodeKey) ?? 0)+1);
+  }
+  for (const row of output) {
+    if ((byDigest.get(row.digest) ?? 0)>1) row.issues.push("duplicate-image");
+    if (row.nodeKey && (byCard.get(row.nodeKey) ?? 0)>1) row.issues.push("duplicate-card");
+    if (row.issues.includes("duplicate-image") || row.issues.includes("duplicate-card")) row.status="review";
+  }
+  const assigned=new Set(output.filter(row=>row.status!=="review").map(row=>row.nodeKey));
+  return {rows:output, missing:nodes.filter(node=>node.status!=="complete" && !assigned.has(node.key)).map(node=>node.key)};
+}
