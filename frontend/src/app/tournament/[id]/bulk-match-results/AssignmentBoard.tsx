@@ -60,7 +60,6 @@ function AssignedImage({item,choices,nodeLabel,disabled,onAssign,onPreview,onRep
         {t("bulkMatch.acceptRemaining")}
       </button>
     </div>}
-    {!item.tentativeKey && !draft.nodeKey && draft.proposal.issues.includes("no-reference") && <p className="text-xs text-muted">{t("bulkMatch.issue.no-reference")}</p>}
     {needsMatch && matchSelect}
     <details className="rounded-lg border border-line p-2">
       <summary className="cursor-pointer text-sm font-semibold"><PencilLine size={14} className="mr-1 inline"/>
@@ -134,6 +133,7 @@ export default function AssignmentBoard({nodes,items,remaining,showSlots,...prop
     </section>)}
     {unassigned.length>0 && <section className="space-y-3 rounded-xl border border-warning/40 bg-warning-surface/20 p-3 md:p-4">
       <h3 className="font-bold">{t("bulkMatch.unassigned")} <span className="text-sm text-muted">{unassigned.length}</span></h3>
+      {unassigned.some(({entry})=>canCorrectImage(entry.draft)) && <p className="text-sm text-muted">{t("bulkMatch.chooseMatch")}</p>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {unassigned.map(item=><div key={item.entry.index} className="min-w-0 rounded-lg border border-line bg-surface p-2">
           <AssignedImage item={item} swapKeys={new Set()} {...display}/>

@@ -11,7 +11,7 @@ import { bracketFingerprint, legacyChampionBracket, legacyFullBracket, phaseBrac
 import { proposeMatch } from "@/lib/bulkMatchAssignment";
 import { createMatchPreview, readMatchRounds, scanMatchAssignment, MATCH_IMAGE_TYPES } from "@/lib/bulkMatchImage";
 import { loadMatchDigitBank } from "@/lib/bulkMatchDigitBank";
-import { attachReviewedDeckEvidence, deleteMatchReferences, listMatchReferences, referenceSession, type ReferenceSession } from "@/lib/bulkMatchStorage";
+import { listMatchReferences, referenceSession, type ReferenceSession } from "@/lib/bulkMatchStorage";
 import { applyRoundAnalysis, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal, type ReviewDraft } from "@/lib/bulkMatchReview";
 import type { BracketSnapshot, MatchReference, MatchStage } from "@/lib/bulkMatchTypes";
 import ReviewCard, { ImagePreview, type ImageEntry } from "./ReviewCard";
@@ -20,8 +20,7 @@ import AssignmentBoard, { matchNumber } from "./AssignmentBoard";
 const LIMIT=32;
 const control="bulk-deck-button control-focus";
 const blank:MatchFilter={stage:64,group:null};
-type Status = "unavailable" | "loadFailed" | "storageFailed" | "noBank" | "limit" |
-  "scopeChanged" | "attached" | "notAttached" | "deleted" | "cancelled" | "refreshed";
+type Status = "loadFailed" | "limit" | "scopeChanged" | "cancelled" | "refreshed";
 class PermissionLost extends Error {}
 
 function referenceFingerprint(values:MatchReference[]) {
@@ -55,20 +54,16 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const {players:privateNames,refresh:refreshNames}=usePrivatePlayerNames(tournamentId);
   const [snapshot,setSnapshot]=useState<BracketSnapshot|null>(null);
   const [filter,setFilter]=useState<MatchFilter>(blank);
-  const [refs,setRefs]=useState<MatchReference[]>([]);
   const [images,setImages]=useState<ImageEntry[]>([]);
   const [step,setStep]=useState<"assignment"|"rounds">("assignment");
   const [busy,setBusy]=useState(false);
   const [progress,setProgress]=useState<{done:number;total:number}|null>(null);
   const [status,setStatus]=useState<Status|null>(null);
-  const [storageError,setStorageError]=useState(false);
   const [expired,setExpired]=useState(false);
   const [stale,setStale]=useState(false);
   const [reviewOnly,setReviewOnly]=useState(false);
   const [preview,setPreview]=useState<ImageEntry|null>(null);
   const [payload,setPayload]=useState<string|null>(null);
-  const [selectedRef,setSelectedRef]=useState("");
-  const [selectedMatch,setSelectedMatch]=useState("");
   const controller=useRef<AbortController|null>(null), analyzed=useRef(""), nextIndex=useRef(0);
   const listRef=useRef<HTMLElement>(null);
   const stepHeading=useRef<HTMLHeadingElement>(null);
@@ -85,7 +80,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   },[step]);
 
   const clearWorkspace=useCallback(()=>{
-    setExpired(true);setRefs([]);setImages([]);setPayload(null);setPreview(null);setStep("assignment");
+    setExpired(true);setImages([]);setPayload(null);setPreview(null);setStep("assignment");
   },[]);
 
   const fromApi=useCallback(async (signal?:AbortSignal) => {
@@ -108,32 +103,23 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
     }
   },[admin,clearWorkspace,session,tournamentId]);
 
-  async function localRefs(signal?:AbortSignal) {
+  async function localRefs() {
     try {
-      const values=await listMatchReferences(session,tournamentId);
-      if (!signal?.aborted && session.active()) { setStorageError(false); setRefs(values); }
-      return values;
+      return await listMatchReferences(session,tournamentId);
     } catch {
-      if (!signal?.aborted && session.active()) { setStorageError(true); setRefs([]); }
       return [];
     }
   }
 
   useEffect(()=>{
     const pending=new AbortController();
-    setSnapshot(null); setRefs([]); setImages([]); setPayload(null); setStep("assignment"); analyzed.current="";
-    fromApi(pending.signal).then(async value=>{
+    setSnapshot(null); setImages([]); setPayload(null); setStep("assignment"); analyzed.current="";
+    fromApi(pending.signal).then(value=>{
       if (pending.signal.aborted) return;
       setSnapshot(value);
       const stage=value.nodes.some(node=>node.stage===initialStage) ? initialStage
         : Math.max(...value.nodes.map(node=>node.stage),2) as MatchStage;
       setFilter({stage,group:stage>=16 && value.nodes.some(node=>node.group===initialGroup) ? initialGroup : null});
-      try {
-        const local=await listMatchReferences(session,tournamentId);
-        if (!pending.signal.aborted) setRefs(local);
-      } catch {
-        if (!pending.signal.aborted) setStorageError(true);
-      }
     }).catch(()=>{if (!pending.signal.aborted) setStatus("loadFailed");});
     const check=()=>{
       if (session.active()) return;
@@ -186,13 +172,12 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       if (images.length && !restart && signature!==analyzed.current) {
         setSnapshot(current); setStale(true); setStatus("scopeChanged"); return;
       }
-      const [available,bank]=await Promise.all([localRefs(operation.signal),loadMatchDigitBank()]);
+      const [available,bank]=await Promise.all([localRefs(),loadMatchDigitBank()]);
       if (operation.signal.aborted || !session.active()) return;
       const referenceVersion=referenceFingerprint(available);
       if (images.length && !restart && referenceVersion!==analyzedRefs.current) {
         setStale(true);setStatus("scopeChanged");return;
       }
-      if (!bank) setStatus("noBank");
       setSnapshot(current); setStale(false);
       if (restart) setImages([]);
       analyzed.current=signature;
@@ -231,7 +216,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
     setBusy(true);setProgress({done:0,total:images.length});setStatus(null);setPayload(null);
     try {
       const current=await fromApi(operation.signal);
-      const available=await localRefs(operation.signal);
+      const available=await localRefs();
       if (operation.signal.aborted || !session.active()) return;
       const changed=bracketFingerprint(current,filter)!==analyzed.current || referenceFingerprint(available)!==analyzedRefs.current;
       setSnapshot(current);
@@ -269,7 +254,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
     try {
       const current=await fromApi(operation.signal);
       if (operation.signal.aborted || !session.active()) return;
-      const [available]=await Promise.all([localRefs(operation.signal),refreshNames().catch(()=>{})]);
+      const [available]=await Promise.all([localRefs(),refreshNames().catch(()=>{})]);
       if (operation.signal.aborted || !session.active()) return;
       const changed=!!analyzed.current && (bracketFingerprint(current,filter)!==analyzed.current ||
         referenceFingerprint(available)!==analyzedRefs.current);
@@ -291,43 +276,12 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
     if (images.length && !window.confirm(t("bulkMatch.discardScope"))) return;
     analyzed.current=""; analyzedRefs.current=""; lastReview.current=null;
     setImages([]); setStale(false); setProgress(null); setStatus(null); setPayload(null);
-    setPreview(null);setSelectedMatch("");setFilter(value);setStep("assignment");
+    setPreview(null);setFilter(value);setStep("assignment");
   }
 
   function update(index:number, callback:(draft:ReviewDraft)=>ReviewDraft) {
     setPayload(null);
     setImages(previous=>previous.map(entry=>entry.index===index ? {...entry,draft:callback(entry.draft)} : entry));
-  }
-
-  async function bind() {
-    if (controller.current || !selectedRef || !selectedMatch || !window.confirm(t("bulkMatch.bindConfirm"))) return;
-    const operation=new AbortController();
-    controller.current=operation;
-    setBusy(true); setStatus(null);setPayload(null);
-    try {
-      const live=await fromApi(operation.signal);
-      const node=!live.published && scopedNodes(live,filter).find(item=>item.key===selectedMatch);
-      const saved=node && await attachReviewedDeckEvidence(session,tournamentId,selectedRef,node,true);
-      if (operation.signal.aborted) return;
-      setStatus(saved ? "attached" : "notAttached");
-      if (saved && images.length) setStale(true);
-      await localRefs(operation.signal);
-    } catch {
-      if(!operation.signal.aborted) setStatus("notAttached");
-    } finally {
-      if (controller.current===operation) {controller.current=null;setBusy(false);}
-    }
-  }
-
-  async function removeReferences() {
-    if (controller.current || !window.confirm(t("bulkMatch.deleteConfirm"))) return;
-    setBusy(true);
-    try {
-      await deleteMatchReferences(session,tournamentId);
-      setRefs([]); setSelectedRef(""); setPayload(null); setStatus("deleted");
-      if (images.length) setStale(true);
-    } catch {setStorageError(true);}
-    finally {setBusy(false);}
   }
 
   if (expired || !session.active()) return <p role="alert" className="p-6">{t("bulkMatch.unavailable")}</p>;
@@ -372,7 +326,6 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
     </ol>
     {status && <p role="status" className="rounded-lg border border-line bg-surface-raised p-3">{t("bulkMatch."+status)}</p>}
     {!snapshot && status==="loadFailed" && <button className={control} onClick={()=>window.location.reload()}>{t("bulkMatch.refresh")}</button>}
-    {storageError && <p role="alert" className="text-warning-emphasis">{t("bulkMatch.storageFailed")}</p>}
     {stale && <p role="alert" className="rounded-lg border border-line bg-warning-surface p-3 text-warning-emphasis">{t("bulkMatch.stale")}</p>}
     {snapshot && <section aria-label={t("bulkMatch.scope")} className="space-y-4 rounded-xl border border-line bg-surface-raised p-4">
       <div className="flex flex-wrap items-end gap-3">
@@ -477,25 +430,6 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         <pre className="max-h-80 overflow-auto rounded bg-surface-inset p-3 text-xs">{payload}</pre>
       </section>}
     </section>}
-    {snapshot && <details className="space-y-3 rounded-lg border border-line p-4">
-      <summary className="cursor-pointer font-semibold">{t("bulkMatch.references")} · {refs.length}</summary>
-      <p className="text-sm text-muted">{t("bulkMatch.referencesNote")}</p>
-      <div className="flex flex-wrap gap-2">
-        <select aria-label={t("bulkMatch.selectReference")} className="theme-field max-w-full rounded p-2"
-          value={selectedRef} onChange={event=>setSelectedRef(event.target.value)} disabled={busy}>
-          <option value="">{t("bulkMatch.selectReference")}</option>
-          {refs.filter(item=>!item.source.evidence && item.features.power.templateVersion && item.features.power.quality==="ok")
-            .map(item=><option key={item.id} value={item.id}>{playerName(item.playerId)} · {item.features.power.digits}</option>)}
-        </select>
-        <select aria-label={t("bulkMatch.selectNode")} className="theme-field max-w-full rounded p-2"
-          value={selectedMatch} onChange={event=>setSelectedMatch(event.target.value)} disabled={busy}>
-          <option value="">{t("bulkMatch.selectNode")}</option>
-          {ready.map(node=><option key={node.key} value={node.key}>{nodeLabel(node.key)}</option>)}
-        </select>
-        <button className={control} disabled={busy || snapshot.published || !selectedRef || !selectedMatch} onClick={()=>void bind()}>{t("bulkMatch.bind")}</button>
-        <button className={control} disabled={busy || !refs.length} onClick={()=>void removeReferences()}>{t("bulkMatch.delete")}</button>
-      </div>
-    </details>}
     {preview && <ImagePreview key={preview.index} file={preview.file} onClose={()=>setPreview(null)} />}
   </main>;
 }
