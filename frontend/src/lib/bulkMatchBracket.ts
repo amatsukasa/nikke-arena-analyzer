@@ -118,6 +118,6 @@ export function expectedNodeCount({stage,group}: MatchFilter) {
 }
 
 export function bracketFingerprint(snapshot: BracketSnapshot, filter: MatchFilter) {
-  return JSON.stringify([snapshot.tournamentId,snapshot.published,filter,
+  return JSON.stringify([snapshot.tournamentId,snapshot.registrationScope,snapshot.published,filter,
     scopedNodes(snapshot,filter).toSorted((a,b)=>a.key.localeCompare(b.key))]);
 }

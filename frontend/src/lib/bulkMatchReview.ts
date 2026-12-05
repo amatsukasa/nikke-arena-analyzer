@@ -81,6 +81,38 @@ export function reviewEligibility(drafts:ReviewDraft[], snapshot:BracketSnapshot
   return { rows,missing:nodes.filter(node=>node.status!=="complete" && !assigned.has(node.key)) };
 }
 
+export type RemainingMatch = {imageIndex:number;nodeKey:string};
+
+export function suggestRemainingQuarterfinal(snapshot:BracketSnapshot,filter:MatchFilter,
+  checks:ReturnType<typeof reviewEligibility>,stale:boolean):RemainingMatch|null {
+  if (snapshot.registrationScope!=="champion_8" || filter.stage!==8 || filter.group!==null || snapshot.published || stale) return null;
+  if (checks.rows.length!==4 || checks.missing.length!==1) return null;
+  const [missing]=checks.missing;
+  if (missing.status!=="ready" || missing.resultVersion!==null || missing.winnerId!==null ||
+    !missing.players[0] || !missing.players[1] || missing.players[0]===missing.players[1]) return null;
+  const loose=checks.rows.filter(row=>!row.draft.nodeKey);
+  if (loose.length!==1) return null;
+  const [unassigned]=loose;
+  if (!unassigned.draft.proposal.digest || unassigned.assignmentBlocking.some(reason=>reason!=="unassigned" && reason!=="order")) return null;
+  const others=checks.rows.filter(row=>row!==unassigned);
+  if (!others.every(({draft,assignmentBlocking})=>
+    assignmentBlocking.length===0 || (assignmentBlocking.every(reason=>reason==="order") &&
+      draft.nodeKey===draft.proposal.nodeKey && ["candidate","likely"].includes(draft.proposal.status)))) return null;
+  // A remaining card is only a display suggestion. It cannot unlock round analysis.
+  return {imageIndex:unassigned.draft.proposal.index,nodeKey:missing.key};
+}
+
+export function placeReviewCard(drafts:ReviewDraft[],imageIndex:number,nodeKey:string|null,tentative:RemainingMatch|null) {
+  const assignedKey=(draft:ReviewDraft)=>draft.nodeKey ?? (tentative?.imageIndex===draft.proposal.index ? tentative.nodeKey : null);
+  const current=drafts.find(draft=>draft.proposal.index===imageIndex);
+  if (!current || current.nodeKey===nodeKey) return drafts;
+  const from=assignedKey(current);
+  const occupants=nodeKey && from && from!==nodeKey ? drafts.filter(draft=>draft!==current && assignedKey(draft)===nodeKey) : [];
+  const swap=occupants.length===1 && !drafts.some(draft=>draft!==current && assignedKey(draft)===from)
+    ? occupants[0] : null;
+  return drafts.map(draft=>draft===current ? assignReviewCard(draft,nodeKey) : draft===swap ? assignReviewCard(draft,from) : draft);
+}
+
 /** Preview future input only. The fixed order comes from the current bracket. */
 export function reviewPayload(draft:ReviewDraft,node:BracketNode,tournamentId:number) {
   const [attackerId,defenderId]=node.players;

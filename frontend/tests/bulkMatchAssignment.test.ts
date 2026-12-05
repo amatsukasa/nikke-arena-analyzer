@@ -4,7 +4,7 @@ import { bracketFingerprint, phaseBracket, scopedNodes, teamSignature } from "..
 import { identifySide, proposeMatch, reviewBatch } from "../src/lib/bulkMatchAssignment.ts";
 import { powerGlyphs } from "../src/lib/bulkMatchPower.ts";
 import { DIGIT_BANK_VERSION } from "../src/lib/bulkMatchDigitBank.ts";
-import { applyRoundAnalysis, assignReviewCard, editReviewDraft, newReviewDraft, reviewEligibility, reviewPayload } from "../src/lib/bulkMatchReview.ts";
+import { applyRoundAnalysis, assignReviewCard, editReviewDraft, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal } from "../src/lib/bulkMatchReview.ts";
 import {
   MATCH_PROFILE_ALGORITHM, REFERENCE_FORMAT, confirmedDeckProfiles, type BracketNode, type BracketSnapshot, type CardFeatures,
   type MatchReference, type ScannedMatch,
@@ -41,6 +41,52 @@ function reference(playerId: number, card: CardFeatures): MatchReference {
       evidence:{tournamentId:15,group:7,stage:16,node:node.key,upstream:"current",deckVersion}},features:card};
 }
 const refs=[reference(1,one),reference(2,two)];
+
+const quarterfinal={stage:8,group:null} as const;
+const quarterfinalSnapshot:BracketSnapshot={...snapshot,registrationScope:"champion_8",nodes:[1,2,3,4].map(slot=>({
+  ...node,key:`8:${slot}`,stage:8,group:null,players:[2*slot-1,2*slot],
+}))};
+const quarterfinalDrafts=quarterfinalSnapshot.nodes.map((match,index)=>newReviewDraft({
+  index:index+1,digest:`image-${index}`,status:index===3 ? "review" : "likely",nodeKey:index===3 ? null : match.key,
+  candidates:[],gap:null,imagePlayers:index===3 ? null : [match.players[0]!,match.players[1]!],
+  roundEvidence:null,assignmentOnly:true,issues:[],
+}));
+
+test("a single remaining quarterfinal is suggested without accepting or unlocking it",()=>{
+  const checks=reviewEligibility(quarterfinalDrafts,quarterfinalSnapshot,quarterfinal,false);
+  const tentative=suggestRemainingQuarterfinal(quarterfinalSnapshot,quarterfinal,checks,false);
+  assert.deepEqual(tentative,{imageIndex:4,nodeKey:"8:4"});
+  assert.equal(quarterfinalDrafts[3].nodeKey,null);
+  assert.ok(checks.rows[3].assignmentBlocking.includes("unassigned"));
+  const accepted=placeReviewCard(quarterfinalDrafts,4,"8:4",tentative);
+  assert.equal(accepted[3].nodeKey,"8:4");
+  assert.equal(accepted[3].orderChecked,false);
+});
+
+test("remaining-slot fallback holds unfinished, stale, duplicate and ineligible batches",()=>{
+  const evaluate=(drafts=quarterfinalDrafts,snapshot=quarterfinalSnapshot,stale=false)=>
+    suggestRemainingQuarterfinal(snapshot,quarterfinal,reviewEligibility(drafts,snapshot,quarterfinal,stale),stale);
+  assert.equal(evaluate(quarterfinalDrafts.slice(1)),null);
+  assert.equal(evaluate(quarterfinalDrafts,quarterfinalSnapshot,true),null);
+  assert.equal(evaluate(quarterfinalDrafts,{...quarterfinalSnapshot,published:true}),null);
+  assert.equal(evaluate(quarterfinalDrafts,{...quarterfinalSnapshot,registrationScope:"full_64"}),null);
+  assert.equal(evaluate(quarterfinalDrafts,{...quarterfinalSnapshot,nodes:[...quarterfinalSnapshot.nodes.slice(0,3),
+    {...quarterfinalSnapshot.nodes[3],status:"complete",winnerId:7}]}),null);
+  const last=quarterfinalDrafts[3];
+  assert.equal(evaluate([...quarterfinalDrafts.slice(0,3),{...last,proposal:{...last.proposal,digest:quarterfinalDrafts[0].proposal.digest}}]),null);
+  assert.equal(evaluate([...quarterfinalDrafts.slice(0,3),{...last,proposal:{...last.proposal,issues:["wrong-screen"]}}]),null);
+});
+
+test("swapping a residual candidate with an occupied slot resets checks on both images",()=>{
+  const drafts=quarterfinalDrafts.map((draft,index)=>index===1 ? {...draft,orderChecked:true,confirmed:true} : draft);
+  const switched=placeReviewCard(drafts,4,"8:2",{imageIndex:4,nodeKey:"8:4"});
+  assert.deepEqual(switched.map(item=>item.nodeKey),["8:1","8:4","8:3","8:2"]);
+  for (const index of [1,3]) {
+    assert.equal(switched[index].orderChecked,false);
+    assert.equal(switched[index].confirmed,false);
+    assert.equal(switched[index].imageLeftId,null);
+  }
+});
 
 test("card assignment uses participant evidence before any win badges are available", () => {
   const scan:ScannedMatch={...image,roundsDeferred:true,rounds:{overall:null,rows:[null,null,null,null,null]}};

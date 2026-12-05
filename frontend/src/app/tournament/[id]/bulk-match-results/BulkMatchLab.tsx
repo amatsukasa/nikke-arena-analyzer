@@ -12,7 +12,7 @@ import { proposeMatch } from "@/lib/bulkMatchAssignment";
 import { createMatchPreview, readMatchRounds, scanMatchAssignment, MATCH_IMAGE_TYPES } from "@/lib/bulkMatchImage";
 import { loadMatchDigitBank } from "@/lib/bulkMatchDigitBank";
 import { attachReviewedDeckEvidence, deleteMatchReferences, listMatchReferences, referenceSession, type ReferenceSession } from "@/lib/bulkMatchStorage";
-import { applyRoundAnalysis, newReviewDraft, reviewEligibility, reviewPayload, type ReviewDraft } from "@/lib/bulkMatchReview";
+import { applyRoundAnalysis, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal, type ReviewDraft } from "@/lib/bulkMatchReview";
 import type { BracketSnapshot, MatchReference, MatchStage } from "@/lib/bulkMatchTypes";
 import ReviewCard, { ImagePreview, type ImageEntry } from "./ReviewCard";
 import AssignmentBoard, { matchNumber } from "./AssignmentBoard";
@@ -101,7 +101,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
           ? legacyChampionBracket(tournamentId,published,await readJson(path+"/champion-bracket",signal))
           : legacyFullBracket(tournamentId,published,await readJson(path+"/bracket",signal));
       if (!session.active()) throw new PermissionLost();
-      return result;
+      return {...result,registrationScope:detail.registration_scope};
     } catch(error) {
       if (error instanceof PermissionLost && !signal?.aborted) clearWorkspace();
       throw error;
@@ -343,8 +343,9 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
     return `${group}${t("bulkMatch.matchNumber",{number:matchNumber(node)})} · ${node.players.map(playerName).join(" vs ")}`;
   };
   const checks=snapshot ? reviewEligibility(images.map(entry=>entry.draft),snapshot,filter,stale) : null;
+  const remaining=snapshot && checks ? suggestRemainingQuarterfinal(snapshot,filter,checks,stale) : null;
   const eligible=checks?.rows.filter(row=>row.ready).length ?? 0;
-  const unassigned=images.filter(entry=>!entry.draft.nodeKey).length;
+  const unassigned=images.filter(entry=>!entry.draft.nodeKey && entry.index!==remaining?.imageIndex).length;
   const ready=nodes.filter(node=>node.players[0] && node.players[1] && node.players[0]!==node.players[1]);
   const visible=checks?.rows.filter(row=>!reviewOnly || !row.ready) ?? [];
   const assigned=checks?.rows.filter(row=>row.assignmentBlocking.length===0).length ?? 0;
@@ -413,7 +414,9 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface p-3 md:top-16">
         <div>
           <h2 ref={stepHeading} tabIndex={-1} className="flex items-center gap-2 font-bold"><GitFork size={18}/>{t("bulkMatch.assignmentStep")}</h2>
-          <p aria-live="polite" className="text-sm text-muted">{t("bulkMatch.assigned")} {assigned}/{images.length} · {t("bulkMatch.unassigned")} {unassigned}</p>
+          <p aria-live="polite" className="text-sm text-muted">{t("bulkMatch.assigned")} {assigned}/{images.length} · {t("bulkMatch.unassigned")} {unassigned}
+            {remaining && <span className="text-warning-emphasis"> · {t("bulkMatch.needsReview")} 1</span>}
+          </p>
         </div>
         {images.length>0 && <button type="button" className="control-focus inline-flex min-h-11 items-center gap-2 rounded-lg bg-action px-4 py-2 text-sm font-bold text-on-action hover:bg-action-hover disabled:opacity-50"
           disabled={busy || stale || assigned!==images.length} onClick={()=>void analyzeRounds()}>
@@ -422,7 +425,19 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       </div>
       {!images.length && <p className="text-sm text-muted">{t("bulkMatch.start")}</p>}
       <AssignmentBoard nodes={nodes} items={images.map((entry,index)=>({entry,row:checks.rows[index]}))}
-        roster={roster} choices={ready} nodeLabel={nodeLabel} disabled={busy} onUpdate={update}
+        roster={roster} choices={ready} nodeLabel={nodeLabel} disabled={busy} onUpdate={update} remaining={remaining}
+        showSlots={snapshot?.registrationScope==="champion_8" && filter.stage===8}
+        onAssign={(index,key)=>{
+          if(!snapshot) return;
+          setPayload(null);
+          setImages(previous=>{
+            const drafts=previous.map(entry=>entry.draft);
+            const live=reviewEligibility(drafts,snapshot,filter,stale);
+            const tentative=suggestRemainingQuarterfinal(snapshot,filter,live,stale);
+            const next=placeReviewCard(drafts,index,key,tentative);
+            return previous.map((entry,i)=>entry.draft===next[i] ? entry : {...entry,draft:next[i]});
+          });
+        }}
         onPreview={setPreview} onReplace={(index,file)=>void scan([file],index)}
         onRemove={index=>{setPayload(null);setImages(previous=>previous.filter(item=>item.index!==index));}} />
     </section>}

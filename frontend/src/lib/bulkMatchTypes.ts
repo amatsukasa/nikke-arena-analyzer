@@ -73,6 +73,7 @@ export type BracketNode = {
 };
 export type BracketSnapshot = {
   tournamentId: number;
+  registrationScope?: "full_64" | "champion_8";
   published: boolean;
   roster: { id: number; label: string; iconUrl?: string | null }[];
   nodes: BracketNode[];
