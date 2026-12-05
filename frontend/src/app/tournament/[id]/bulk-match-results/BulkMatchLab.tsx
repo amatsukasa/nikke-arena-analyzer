@@ -7,20 +7,28 @@ import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/i18n/I18nProvider";
 import { usePrivatePlayerNames } from "@/hooks/usePrivatePlayerNames";
 import { normalizeTournament } from "@/lib/tournaments";
-import { bracketFingerprint, expectedNodeCount, legacyChampionBracket, legacyFullBracket, phaseBracket, scopedNodes, type MatchFilter } from "@/lib/bulkMatchBracket";
+import { bracketFingerprint, legacyChampionBracket, legacyFullBracket, phaseBracket, scopedNodes, type MatchFilter } from "@/lib/bulkMatchBracket";
 import { proposeMatch } from "@/lib/bulkMatchAssignment";
 import { createMatchPreview, readMatchRounds, scanMatchAssignment, MATCH_IMAGE_TYPES } from "@/lib/bulkMatchImage";
 import { loadMatchDigitBank } from "@/lib/bulkMatchDigitBank";
 import { listMatchReferences, referenceSession, type ReferenceSession } from "@/lib/bulkMatchStorage";
-import { applyRoundAnalysis, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal, type ReviewDraft } from "@/lib/bulkMatchReview";
+import { applyRoundAnalysis, availableResultMatches, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal, type ReviewDraft } from "@/lib/bulkMatchReview";
 import type { BracketSnapshot, MatchReference, MatchStage } from "@/lib/bulkMatchTypes";
 import ReviewCard, { ImagePreview, type ImageEntry } from "./ReviewCard";
 import AssignmentBoard, { matchNumber } from "./AssignmentBoard";
 
 const control="bulk-deck-button control-focus";
 const blank:MatchFilter={stage:64,group:null};
-type Status = "loadFailed" | "limit" | "scopeChanged" | "cancelled" | "refreshed";
+type Status = "loadFailed" | "limit" | "replacementLimit" | "scopeChanged" | "cancelled" | "refreshed";
 class PermissionLost extends Error {}
+
+function defaultMatchGroup(snapshot:BracketSnapshot,stage:MatchStage,preferred:number|null) {
+  if (stage<16) return null;
+  const filter={stage,group:null};
+  const nodes=scopedNodes(snapshot,filter);
+  if (preferred!==null && nodes.some(node=>node.group===preferred)) return preferred;
+  return availableResultMatches(snapshot,filter)[0]?.group ?? nodes[0]?.group ?? null;
+}
 
 function referenceFingerprint(values:MatchReference[]) {
   return values.map(item=>item.id+":"+item.createdAt).sort().join("|");
@@ -54,12 +62,14 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const [snapshot,setSnapshot]=useState<BracketSnapshot|null>(null);
   const [filter,setFilter]=useState<MatchFilter>(blank);
   const [images,setImages]=useState<ImageEntry[]>([]);
-  const matchCount=expectedNodeCount(filter);
+  const availableMatches=snapshot ? availableResultMatches(snapshot,filter) : [];
+  const matchCount=availableMatches.length;
   const remainingImageSlots=Math.max(0,matchCount-images.length);
   const [step,setStep]=useState<"assignment"|"rounds">("assignment");
   const [busy,setBusy]=useState(false);
   const [progress,setProgress]=useState<{done:number;total:number}|null>(null);
   const [status,setStatus]=useState<Status|null>(null);
+  const limitStatus=status==="limit" || status==="replacementLimit" ? status : null;
   const [expired,setExpired]=useState(false);
   const [stale,setStale]=useState(false);
   const [reviewOnly,setReviewOnly]=useState(false);
@@ -67,6 +77,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const [payload,setPayload]=useState<string|null>(null);
   const controller=useRef<AbortController|null>(null), analyzed=useRef(""), nextIndex=useRef(0);
   const listRef=useRef<HTMLElement>(null);
+  const replacementFiles=useRef<HTMLInputElement>(null);
   const stepHeading=useRef<HTMLHeadingElement>(null);
   const previousStep=useRef(step);
   const source=useRef<AbortController|null>(null);
@@ -120,7 +131,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       setSnapshot(value);
       const stage=value.nodes.some(node=>node.stage===initialStage) ? initialStage
         : Math.max(...value.nodes.map(node=>node.stage),2) as MatchStage;
-      setFilter({stage,group:stage>=16 && value.nodes.some(node=>node.group===initialGroup) ? initialGroup : null});
+      setFilter({stage,group:defaultMatchGroup(value,stage,initialGroup)});
     }).catch(()=>{if (!pending.signal.aborted) setStatus("loadFailed");});
     const check=()=>{
       if (session.active()) return;
@@ -164,8 +175,10 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
     if (!snapshot || !session.active() || controller.current || !files.length) return;
     const existingCount=restart ? 0 : images.length;
     const addedCount=replaceIndex===undefined ? files.length : 0;
-    if (existingCount+addedCount>matchCount) {
-      setStatus("limit"); return;
+    const totalCount=existingCount+addedCount;
+    const exceeded=restart ? "replacementLimit" : "limit";
+    if (totalCount>matchCount) {
+      setStatus(exceeded); return;
     }
     const operation=new AbortController();
     controller.current=operation;
@@ -175,16 +188,21 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       if (images.length && !restart && signature!==analyzed.current) {
         setSnapshot(current); setStale(true); setStatus("scopeChanged"); return;
       }
+      if (totalCount>availableResultMatches(current,filter).length) {
+        setSnapshot(current);setStale(images.length>0 && signature!==analyzed.current);
+        setProgress(null);setStatus(exceeded);return;
+      }
       const [available,bank]=await Promise.all([localRefs(),loadMatchDigitBank()]);
       if (operation.signal.aborted || !session.active()) return;
       const referenceVersion=referenceFingerprint(available);
       if (images.length && !restart && referenceVersion!==analyzedRefs.current) {
         setStale(true);setStatus("scopeChanged");return;
       }
-      setSnapshot(current); setStale(false);
-      if (restart) setImages([]);
-      analyzed.current=signature;
-      analyzedRefs.current=referenceVersion;
+      if (!restart) {
+        setSnapshot(current);setStale(false);
+        analyzed.current=signature;analyzedRefs.current=referenceVersion;
+      }
+      const replacements:ImageEntry[]=[];
       for (const [i,file] of files.entries()) {
         if (operation.signal.aborted || !session.active()) break;
         const index=replaceIndex ?? ++nextIndex.current;
@@ -193,13 +211,19 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         if (operation.signal.aborted || !session.active()) break;
         const draft=newReviewDraft(proposeMatch(image,current,filter,available));
         const entry={index,file,draft,thumbnail};
-        setImages(previous=>replaceIndex===undefined ? [...previous,entry]
+        if (restart) replacements.push(entry);
+        else setImages(previous=>replaceIndex===undefined ? [...previous,entry]
           : previous.map(item=>item.index===replaceIndex ? entry : item));
         setProgress({done:i+1,total:files.length});
       }
       const latest=await fromApi(operation.signal).catch(()=>null);
       if (!operation.signal.aborted && session.active()) {
-        setStale(!latest || bracketFingerprint(latest,filter)!==signature);
+        const changed=!latest || bracketFingerprint(latest,filter)!==signature;
+        if (restart && !changed) {
+          analyzed.current=signature;analyzedRefs.current=referenceVersion;
+          setImages(replacements);
+        }
+        setStale(changed);
         if (latest) setSnapshot(latest);
       }
     } catch {
@@ -303,7 +327,6 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const remaining=snapshot && checks ? suggestRemainingQuarterfinal(snapshot,filter,checks,stale) : null;
   const eligible=checks?.rows.filter(row=>row.ready).length ?? 0;
   const unassigned=images.filter(entry=>!entry.draft.nodeKey && entry.index!==remaining?.imageIndex).length;
-  const ready=nodes.filter(node=>node.players[0] && node.players[1] && node.players[0]!==node.players[1]);
   const visible=checks?.rows.filter(row=>!reviewOnly || !row.ready) ?? [];
   const assigned=checks?.rows.filter(row=>row.assignmentBlocking.length===0).length ?? 0;
   const canConfirmAll=checks?.rows.some(row=>!row.draft.confirmed && row.blocking.length===0 && !row.winnerConflict);
@@ -327,14 +350,18 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         {t(item==="assignment" ? "bulkMatch.assignmentStep" : "bulkMatch.roundStep")}
       </li>)}
     </ol>
-    {status && status!=="limit" && <p role="status" className="rounded-lg border border-line bg-surface-raised p-3">{t("bulkMatch."+status)}</p>}
+    {status && !limitStatus && <p role="status" className="rounded-lg border border-line bg-surface-raised p-3">{t("bulkMatch."+status)}</p>}
     {!snapshot && status==="loadFailed" && <button className={control} onClick={()=>window.location.reload()}>{t("bulkMatch.refresh")}</button>}
     {stale && <p role="alert" className="rounded-lg border border-line bg-warning-surface p-3 text-warning-emphasis">{t("bulkMatch.stale")}</p>}
     {snapshot && <section aria-label={t("bulkMatch.scope")} className="space-y-4 rounded-xl border border-line bg-surface-raised p-4">
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">{t("bulkMatch.stage")}
           <select className="theme-field rounded-lg p-2" disabled={busy || step==="rounds"} value={filter.stage}
-            onChange={event=>changeFilter({stage:Number(event.target.value) as MatchStage,group:null})}>
+            onChange={event=>{
+              const stage=Number(event.target.value) as MatchStage;
+              const group=stage>=16 && filter.stage>=16 ? filter.group : defaultMatchGroup(snapshot,stage,initialGroup);
+              changeFilter({stage,group});
+            }}>
             {stages.map(stage=><option key={stage} value={stage}>{t("bulkMatch.stage"+stage)}</option>)}
           </select>
         </label>
@@ -352,21 +379,33 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       <p id="bulk-match-refresh-help" className="text-xs text-muted">{t("bulkMatch.refreshHelp")}</p>
       {step==="assignment" && <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          <label className={`${control} max-w-full cursor-pointer`}>{t("bulkMatch.addImages")}
-            <input type="file" multiple accept={MATCH_IMAGE_TYPES} disabled={busy || remainingImageSlots===0}
+          {remainingImageSlots>0 && <label className={`${control} max-w-full cursor-pointer`}>{t("bulkMatch.addImages")}
+            <input type="file" multiple accept={MATCH_IMAGE_TYPES} disabled={busy}
               aria-label={t("bulkMatch.resultImages")} className="block max-w-full text-sm"
-              aria-describedby={status==="limit" ? "bulk-match-image-count bulk-match-image-limit" : "bulk-match-image-count"}
+              aria-describedby={limitStatus ? "bulk-match-image-count bulk-match-image-limit" : "bulk-match-image-count"}
               onChange={event=>{const files=Array.from(event.target.files ?? []);event.target.value="";void scan(files);}} />
-          </label>
+          </label>}
           {busy && controller.current && <button className={control} onClick={()=>controller.current?.abort()}>{t("bulkMatch.cancel")}</button>}
-          {!!images.length && <button className={control} disabled={busy} onClick={()=>void scan(images.map(entry=>entry.file),undefined,true)}>
-            {t("bulkMatch.rescan")}
-          </button>}
+          {images.length>0 && <>
+            <button type="button" className={control} disabled={busy || matchCount===0} onClick={()=>replacementFiles.current?.click()}>
+              {t("bulkMatch.reselectImages")}
+            </button>
+            <input type="file" ref={replacementFiles} hidden multiple accept={MATCH_IMAGE_TYPES}
+              aria-label={t("bulkMatch.reselectImages")} disabled={busy || matchCount===0}
+              onChange={event=>{
+                const files=Array.from(event.target.files ?? []);
+                event.target.value="";
+                void scan(files,undefined,true);
+              }} />
+            <button type="button" className={control} disabled={busy || images.length>matchCount}
+              onClick={()=>void scan(images.map(entry=>entry.file),undefined,true)}>{t("bulkMatch.rescan")}</button>
+          </>}
         </div>
         <p id="bulk-match-image-count" className="text-xs text-muted">
           {t("bulkMatch.imageCount",{count:images.length,max:matchCount})}</p>
-        {status==="limit" && <p id="bulk-match-image-limit" role="alert" className="rounded-lg bg-warning-surface p-3 text-sm text-warning-emphasis">
-          {t("bulkMatch.limit",{max:matchCount,remaining:remainingImageSlots})}</p>}
+        {matchCount===0 && !images.length && <p className="text-sm text-muted">{t("bulkMatch.noEligibleMatches")}</p>}
+        {limitStatus && <p id="bulk-match-image-limit" role="alert" className="rounded-lg bg-warning-surface p-3 text-sm text-warning-emphasis">
+          {t("bulkMatch."+limitStatus,{max:matchCount,remaining:remainingImageSlots})}</p>}
       </div>}
       {progress && <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
         <progress className="w-32" value={progress.done} max={progress.total} aria-label={t("bulkMatch.progress")} />
@@ -386,10 +425,10 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
           {t("bulkMatch.acceptAssignments")} <ArrowRight size={16} aria-hidden="true"/>
         </button>}
       </div>
-      {!images.length && <p className="text-sm text-muted">{t("bulkMatch.start")}</p>}
+      {!images.length && matchCount>0 && <p className="text-sm text-muted">{t("bulkMatch.start")}</p>}
       {images.length>0 && <p className="text-sm text-muted">{t("bulkMatch.assignmentHelp")}</p>}
       <AssignmentBoard nodes={nodes} items={images.map((entry,index)=>({entry,row:checks.rows[index]}))}
-        roster={roster} choices={ready} nodeLabel={nodeLabel} disabled={busy} remaining={remaining}
+        roster={roster} choices={availableMatches} nodeLabel={nodeLabel} disabled={busy} remaining={remaining}
         showSlots={snapshot?.registrationScope==="champion_8" && filter.stage===8}
         onAssign={(index,key)=>{
           if(!snapshot) return;

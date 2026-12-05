@@ -14,6 +14,22 @@ export type ReviewDraft = {
 export type BlockingReason = "replace-image" | "stale" | "unassigned" | "published" | "bracket-incomplete" |
   "registration-locked" | "registered" | "duplicate-image" | "duplicate-card" | "image-order" | "rounds" | "round-unreadable";
 
+function completeMatchScope(nodes:BracketNode[],filter:MatchFilter) {
+  return nodes.length===expectedNodeCount(filter) && new Set(nodes.map(node=>node.key)).size===nodes.length;
+}
+
+function resultRegistrationBlocker(node:BracketNode) {
+  if (node.status==="complete" || node.resultVersion!==null || node.winnerId!==null) return "registered";
+  if (node.status!=="ready" || !node.players[0] || !node.players[1] || node.players[0]===node.players[1]) return "registration-locked";
+  return null;
+}
+
+export function availableResultMatches(snapshot:BracketSnapshot,filter:MatchFilter) {
+  if (snapshot.published) return [];
+  const nodes=scopedNodes(snapshot,filter);
+  return completeMatchScope(nodes,filter) ? nodes.filter(node=>!resultRegistrationBlocker(node)) : [];
+}
+
 const emptyRounds=():RoundWins=>[null,null,null,null,null];
 
 export function newReviewDraft(proposal: MatchProposal): ReviewDraft {
@@ -47,7 +63,7 @@ export function applyRoundAnalysis(draft:ReviewDraft, evidence:RoundEvidence|nul
 
 export function reviewEligibility(drafts:ReviewDraft[], snapshot:BracketSnapshot, filter:MatchFilter, stale:boolean) {
   const nodes=scopedNodes(snapshot,filter);
-  const bracketComplete=nodes.length===expectedNodeCount(filter) && new Set(nodes.map(node=>node.key)).size===nodes.length;
+  const bracketComplete=completeMatchScope(nodes,filter);
   const byFile=new Map<string,number>(), byNode=new Map<string,number>();
   for (const {proposal,nodeKey} of drafts) {
     if (proposal.digest) byFile.set(proposal.digest,(byFile.get(proposal.digest)??0)+1);
@@ -60,11 +76,8 @@ export function reviewEligibility(drafts:ReviewDraft[], snapshot:BracketSnapshot
     if (snapshot.published) blocking.push("published");
     if (stale) blocking.push("stale");
     if (!bracketComplete) blocking.push("bracket-incomplete");
-    if (!node) blocking.push("unassigned");
-    else if (node.status==="complete" || node.resultVersion!==null || node.winnerId!==null) blocking.push("registered");
-    else if (node.status!=="ready" || !node.players[0] || !node.players[1] || node.players[0]===node.players[1]) {
-      blocking.push("registration-locked");
-    }
+    const registrationBlocker=node ? resultRegistrationBlocker(node) : "unassigned";
+    if (registrationBlocker) blocking.push(registrationBlocker);
     if ((byFile.get(draft.proposal.digest)??0)>1) blocking.push("duplicate-image");
     if (draft.nodeKey && (byNode.get(draft.nodeKey)??0)>1) blocking.push("duplicate-card");
     if (node && imageOrderConflict(draft,node)) blocking.push("image-order");
@@ -89,8 +102,7 @@ export function suggestRemainingQuarterfinal(snapshot:BracketSnapshot,filter:Mat
   if (snapshot.registrationScope!=="champion_8" || filter.stage!==8 || filter.group!==null || snapshot.published || stale) return null;
   if (checks.rows.length!==4 || checks.missing.length!==1) return null;
   const [missing]=checks.missing;
-  if (missing.status!=="ready" || missing.resultVersion!==null || missing.winnerId!==null ||
-    !missing.players[0] || !missing.players[1] || missing.players[0]===missing.players[1]) return null;
+  if (resultRegistrationBlocker(missing)) return null;
   const loose=checks.rows.filter(row=>!row.draft.nodeKey);
   if (loose.length!==1) return null;
   const [unassigned]=loose;

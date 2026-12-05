@@ -4,7 +4,7 @@ import { bracketFingerprint, phaseBracket, scopedNodes, teamSignature } from "..
 import { identifySide, proposeMatch, reviewBatch } from "../src/lib/bulkMatchAssignment.ts";
 import { powerGlyphs } from "../src/lib/bulkMatchPower.ts";
 import { DIGIT_BANK_VERSION } from "../src/lib/bulkMatchDigitBank.ts";
-import { applyRoundAnalysis, assignReviewCard, editReviewDraft, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal } from "../src/lib/bulkMatchReview.ts";
+import { applyRoundAnalysis, assignReviewCard, availableResultMatches, editReviewDraft, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal } from "../src/lib/bulkMatchReview.ts";
 import {
   MATCH_PROFILE_ALGORITHM, REFERENCE_FORMAT, confirmedDeckProfiles, type BracketNode, type BracketSnapshot, type CardFeatures,
   type MatchReference, type ScannedMatch,
@@ -53,6 +53,24 @@ const quarterfinalDrafts=quarterfinalSnapshot.nodes.map((match,index)=>newReview
   candidates:[],gap:null,imagePlayers:index===3 ? null : [match.players[0]!,match.players[1]!],
   roundEvidence:null,assignmentOnly:true,issues:[],
 }));
+
+test("result image capacity follows editable matches in the selected group and stage",()=>{
+  const all={stage:64,group:null} as const;
+  const nodes:BracketNode[]=Array.from({length:32},(_,i)=>({
+    ...node,key:`64:${i+1}`,stage:64,group:Math.floor(i/4)+1,players:[2*i+1,2*i+2],
+  }));
+  const tournament:BracketSnapshot={...snapshot,registrationScope:"full_64",
+    nodes:nodes.map(match=>match.group===3 ? match : {...match,status:"locked"})};
+  const count=(value:BracketSnapshot,group:number|null=null)=>availableResultMatches(value,{...all,group}).length;
+  assert.equal(count(tournament),4);
+  assert.equal(count(tournament,3),4);
+  assert.equal(count(tournament,4),0);
+  assert.equal(count({...tournament,nodes}),32);
+  assert.equal(count({...tournament,published:true}),0);
+  assert.equal(count({...tournament,nodes:tournament.nodes.slice(1)}),0);
+  const completed={...nodes[8],status:"complete" as const,winnerId:nodes[8].players[0],resultVersion:10};
+  assert.equal(count({...tournament,nodes:tournament.nodes.map(match=>match.key===completed.key ? completed : match)}),3);
+});
 
 test("a single remaining quarterfinal is suggested without accepting or unlocking it",()=>{
   const checks=reviewEligibility(quarterfinalDrafts,quarterfinalSnapshot,quarterfinal,false);
