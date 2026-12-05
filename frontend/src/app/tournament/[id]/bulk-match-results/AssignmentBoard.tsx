@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowLeftRight, Check, ImagePlus, PencilLine, TriangleAlert } from "lucide-react";
+import { ImagePlus, PencilLine, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
-import { canCorrectImage, editReviewDraft, type RemainingMatch, type ReviewDraft } from "@/lib/bulkMatchReview";
+import { canCorrectImage, type RemainingMatch } from "@/lib/bulkMatchReview";
 import { MATCH_IMAGE_TYPES } from "@/lib/bulkMatchImage";
 import type { BracketNode } from "@/lib/bulkMatchTypes";
 import { ModalThumbnail, PlayerPair, type ImageEntry, type ReviewRow, type Roster } from "./ReviewCard";
@@ -19,32 +19,38 @@ export function matchNumber(node:BracketNode) {
 type BoardImage={entry:ImageEntry;row:ReviewRow;tentativeKey?:string};
 type DisplayProps={
   roster:Roster;choices:BracketNode[];nodeLabel:(key:string)=>string;disabled:boolean;
-  onUpdate:(index:number,update:(draft:ReviewDraft)=>ReviewDraft)=>void;
   onAssign:(index:number,key:string|null)=>void;
   onPreview:(entry:ImageEntry)=>void;onReplace:(index:number,file:File)=>void;onRemove:(index:number)=>void;
 };
 
-function AssignedImage({item,roster,choices,nodeLabel,disabled,onUpdate,onAssign,onPreview,onReplace,onRemove,swapKeys}: DisplayProps & {
+function AssignedImage({item,choices,nodeLabel,disabled,onAssign,onPreview,onReplace,onRemove,swapKeys}: DisplayProps & {
   item:BoardImage;swapKeys:Set<string>;
 }) {
   const {t}=useI18n();
   const {entry,row}=item;
   const {draft}=entry;
   const tentativeKey=item.tentativeKey;
-  const left=draft.imageLeftId;
-  const right=left && row.node?.players.includes(left) ? row.node.players.find(id=>id!==left) ?? null : null;
   const canEdit=!disabled && canCorrectImage(draft);
-  const hardBlock=row.assignmentBlocking.some(reason=>reason!=="unassigned" && reason!=="order");
+  const issues=row.assignmentBlocking.filter(reason=>reason!=="unassigned");
+  const hardBlock=issues.length>0;
   const automatic=draft.nodeKey===draft.proposal.nodeKey && draft.nodeKey;
   const label=item.tentativeKey ? t("bulkMatch.needsReview") : hardBlock ? t("bulkMatch.bucketD") : automatic && draft.proposal.status==="candidate" ? t("bulkMatch.bucketA")
     : automatic && draft.proposal.status==="likely" ? t("bulkMatch.bucketB") : draft.nodeKey ? t("bulkMatch.manualMatch") : t("bulkMatch.bucketC");
-  const issues=row.assignmentBlocking.filter(reason=>reason!=="order"&&reason!=="unassigned");
+  const needsMatch=!tentativeKey && !row.node && canCorrectImage(draft);
+  const matchSelect=<label className="grid min-w-0 gap-1 text-xs text-muted">{t("bulkMatch.card")}
+    <select className={field} value={draft.nodeKey ?? tentativeKey ?? ""} disabled={!canEdit}
+      onChange={event=>onAssign(entry.index,event.target.value||null)}>
+      <option value="">{t("bulkMatch.unknown")}</option>
+      {choices.map(node=><option key={node.key} value={node.key}>
+        {swapKeys.has(node.key) ? t("bulkMatch.swapMatch",{match:nodeLabel(node.key)}) : nodeLabel(node.key)}
+      </option>)}
+    </select>
+  </label>;
   return <div className="space-y-2" data-assignment-image={entry.index} tabIndex={-1}>
     <ModalThumbnail entry={entry} onPreview={()=>onPreview(entry)}/>
     <div className="flex flex-wrap items-center gap-2">
       <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${hardBlock || item.tentativeKey ? "bg-warning-surface text-warning-emphasis"
         : "bg-info-surface text-info-emphasis"}`}>{item.tentativeKey && <TriangleAlert size={13} aria-hidden="true"/>}{label}</span>
-      {!row.assignmentBlocking.length && <span className="inline-flex items-center gap-1 text-xs font-semibold text-success-bright"><Check size={13}/>{t("bulkMatch.assigned")}</span>}
     </div>
     <p title={entry.file.name} className="truncate text-xs text-muted">{entry.file.name}</p>
     {issues.map(reason=><p className="text-xs text-warning-emphasis" key={reason}>{t("bulkMatch.issue."+reason)}</p>)}
@@ -55,40 +61,11 @@ function AssignedImage({item,roster,choices,nodeLabel,disabled,onUpdate,onAssign
       </button>
     </div>}
     {!item.tentativeKey && !draft.nodeKey && draft.proposal.issues.includes("no-reference") && <p className="text-xs text-muted">{t("bulkMatch.issue.no-reference")}</p>}
-    <details open={row.assignmentBlocking.length>0} className="rounded-lg border border-line p-2">
-      <summary className="cursor-pointer text-sm font-semibold"><PencilLine size={14} className="mr-1 inline"/>{t("bulkMatch.editAssignment")}</summary>
-      <fieldset disabled={!canEdit} className="mt-2 grid min-w-0 gap-2">
-        <label className="grid min-w-0 gap-1 text-xs text-muted">{t("bulkMatch.card")}
-          <select className={field} aria-label={t("bulkMatch.card")} value={draft.nodeKey ?? ""}
-            onChange={event=>onAssign(entry.index,event.target.value||null)}>
-            <option value="">{t("bulkMatch.unknown")}</option>
-            {choices.map(node=><option key={node.key} value={node.key}>
-              {swapKeys.has(node.key) ? t("bulkMatch.swapMatch",{match:nodeLabel(node.key)}) : nodeLabel(node.key)}
-            </option>)}
-          </select>
-        </label>
-        {row.node && <div className="flex flex-wrap items-end gap-2">
-          <label className="grid min-w-0 flex-1 gap-1 text-xs text-muted">{t("bulkMatch.left")}
-            <select className={field} aria-label={t("bulkMatch.left")} value={left ?? ""} onChange={event=>{
-              const id=Number(event.target.value)||null;
-              onUpdate(entry.index,current=>editReviewDraft(current,{imageLeftId:id,orderChecked:false}));
-            }}>
-              <option value="">{t("bulkMatch.unknown")}</option>
-              {row.node.players.filter((id):id is number=>!!id).map(id=><option key={id} value={id}>{roster.get(id)?.label ?? id}</option>)}
-            </select>
-          </label>
-          <button type="button" disabled={!right} aria-label={t("bulkMatch.swap")} title={t("bulkMatch.swap")} className={button}
-            onClick={()=>onUpdate(entry.index,current=>editReviewDraft(current,{imageLeftId:right,orderChecked:false}))}>
-            <ArrowLeftRight size={16}/>
-          </button>
-        </div>}
-      </fieldset>
-      {left && right && <div className="mt-2"><PlayerPair players={[left,right]} roster={roster} labels={[t("bulkMatch.left"),t("bulkMatch.right")]}/></div>}
-      <label className="mt-2 flex items-start gap-2 text-xs">
-        <input type="checkbox" className="mt-0.5" checked={draft.orderChecked} disabled={!canEdit || !left || !right}
-          onChange={event=>{const checked=event.target.checked;onUpdate(entry.index,current=>editReviewDraft(current,{orderChecked:checked}));}} />
-        {t("bulkMatch.checkOrder")}
-      </label>
+    {needsMatch && matchSelect}
+    <details className="rounded-lg border border-line p-2">
+      <summary className="cursor-pointer text-sm font-semibold"><PencilLine size={14} className="mr-1 inline"/>
+        {t(!needsMatch && canCorrectImage(draft) ? "bulkMatch.editAssignment" : "bulkMatch.editImage")}</summary>
+      {!needsMatch && canCorrectImage(draft) && <div className="mt-2">{matchSelect}</div>}
       <div className="mt-2 flex flex-wrap gap-2">
         <label className={`${button} cursor-pointer`}>{t("bulkMatch.replace")}
           <input type="file" className="sr-only" aria-label={t("bulkMatch.replace")} disabled={disabled} accept={MATCH_IMAGE_TYPES}

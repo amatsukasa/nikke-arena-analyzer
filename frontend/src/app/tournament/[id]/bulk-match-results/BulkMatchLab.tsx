@@ -424,8 +424,9 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         </button>}
       </div>
       {!images.length && <p className="text-sm text-muted">{t("bulkMatch.start")}</p>}
+      {images.length>0 && <p className="text-sm text-muted">{t("bulkMatch.assignmentHelp")}</p>}
       <AssignmentBoard nodes={nodes} items={images.map((entry,index)=>({entry,row:checks.rows[index]}))}
-        roster={roster} choices={ready} nodeLabel={nodeLabel} disabled={busy} onUpdate={update} remaining={remaining}
+        roster={roster} choices={ready} nodeLabel={nodeLabel} disabled={busy} remaining={remaining}
         showSlots={snapshot?.registrationScope==="champion_8" && filter.stage===8}
         onAssign={(index,key)=>{
           if(!snapshot) return;

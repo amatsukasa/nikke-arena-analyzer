@@ -60,8 +60,7 @@ export default function ReviewCard({entry,row,title,roster,disabled,onUpdate,onP
 }) {
   const {t}=useI18n();
   const {draft}=entry;
-  const left=draft.imageLeftId;
-  const right=row.node?.players.find(id=>id!==left) ?? null;
+  const [left,right]=row.node?.players ?? [null,null];
   const player=(id:number|null)=>id ? roster.get(id)?.label ?? String(id) : t("bulkMatch.unknown");
   const majority=majorityOfRows(draft.rounds);
   const editable=!disabled && row.assignmentBlocking.length===0 && draft.roundAnalysis==="ready";

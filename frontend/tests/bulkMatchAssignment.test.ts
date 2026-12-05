@@ -32,6 +32,8 @@ const node: BracketNode={
 const snapshot: BracketSnapshot={tournamentId:15,published:false,roster:[],nodes:[node]};
 const image: ScannedMatch={index:0,digest:"digest",format:"result",screen:"promotion",winner:one,left:two,right:one,
   rounds:{overall:"right",rows:["right","right","left","right","left"]}};
+const bracketOrderImage:ScannedMatch={...image,left:one,right:two,
+  rounds:{overall:"left",rows:["left","left","right","left","right"]}};
 
 function reference(playerId: number, card: CardFeatures): MatchReference {
   const deckVersion=100+playerId;
@@ -60,7 +62,7 @@ test("a single remaining quarterfinal is suggested without accepting or unlockin
   assert.ok(checks.rows[3].assignmentBlocking.includes("unassigned"));
   const accepted=placeReviewCard(quarterfinalDrafts,4,"8:4",tentative);
   assert.equal(accepted[3].nodeKey,"8:4");
-  assert.equal(accepted[3].orderChecked,false);
+  assert.deepEqual(reviewEligibility(accepted,quarterfinalSnapshot,quarterfinal,false).rows[3].assignmentBlocking,[]);
 });
 
 test("remaining-slot fallback holds unfinished, stale, duplicate and ineligible batches",()=>{
@@ -75,35 +77,32 @@ test("remaining-slot fallback holds unfinished, stale, duplicate and ineligible 
   const last=quarterfinalDrafts[3];
   assert.equal(evaluate([...quarterfinalDrafts.slice(0,3),{...last,proposal:{...last.proposal,digest:quarterfinalDrafts[0].proposal.digest}}]),null);
   assert.equal(evaluate([...quarterfinalDrafts.slice(0,3),{...last,proposal:{...last.proposal,issues:["wrong-screen"]}}]),null);
+  assert.equal(evaluate([...quarterfinalDrafts.slice(0,3),{...last,proposal:{...last.proposal,imagePlayers:[8,7]}}]),null);
 });
 
 test("swapping a residual candidate with an occupied slot resets checks on both images",()=>{
-  const drafts=quarterfinalDrafts.map((draft,index)=>index===1 ? {...draft,orderChecked:true,confirmed:true} : draft);
+  const drafts=quarterfinalDrafts.map((draft,index)=>index===1 ? {...draft,confirmed:true} : draft);
   const switched=placeReviewCard(drafts,4,"8:2",{imageIndex:4,nodeKey:"8:4"});
   assert.deepEqual(switched.map(item=>item.nodeKey),["8:1","8:4","8:3","8:2"]);
-  for (const index of [1,3]) {
-    assert.equal(switched[index].orderChecked,false);
-    assert.equal(switched[index].confirmed,false);
-    assert.equal(switched[index].imageLeftId,null);
-  }
+  for (const index of [1,3]) assert.equal(switched[index].confirmed,false);
 });
 
 test("card assignment uses participant evidence before any win badges are available", () => {
-  const scan:ScannedMatch={...image,roundsDeferred:true,rounds:{overall:null,rows:[null,null,null,null,null]}};
+  const scan:ScannedMatch={...bracketOrderImage,roundsDeferred:true,rounds:{overall:null,rows:[null,null,null,null,null]}};
   const proposal=proposeMatch(scan,snapshot,filter,refs);
   assert.equal(proposal.status,"candidate");
   assert.equal(proposal.roundEvidence,null);
-  assert.deepEqual(proposal.imagePlayers,[2,1]);
-  const assignment=editReviewDraft(newReviewDraft(proposal),{orderChecked:true});
+  assert.deepEqual(proposal.imagePlayers,[1,2]);
+  const assignment=newReviewDraft(proposal);
   const inspect=(draft:typeof assignment)=>reviewEligibility([draft],snapshot,filter,false).rows[0];
   assert.deepEqual(inspect(assignment).assignmentBlocking,[]);
   assert.deepEqual(inspect(assignment).blocking,["rounds"]);
   assert.equal(reviewPayload({...assignment,confirmed:true},node,snapshot.tournamentId),null);
   assert.deepEqual(inspect(applyRoundAnalysis(assignment,null)).blocking,["round-unreadable"]);
-  const analyzed=applyRoundAnalysis(assignment,image.rounds);
+  const analyzed=applyRoundAnalysis(assignment,bracketOrderImage.rounds);
   assert.equal(inspect(analyzed).ready,false);
   assert.equal(inspect({...analyzed,confirmed:true}).ready,true);
-  const contradicted=applyRoundAnalysis(assignment,{overall:"left",rows:["left","left","left","right","right"]});
+  const contradicted=applyRoundAnalysis(assignment,image.rounds);
   assert.equal(inspect(contradicted).winnerConflict,true);
 });
 
@@ -118,24 +117,27 @@ test("unbound power can suggest a match while its visual counterpart is independ
   assert.notEqual(proposeMatch(old,snapshot,filter,refs).status,"candidate");
 });
 
-test("manual review preserves image-side wins when DB ordering differs or a side is swapped", () => {
-  const initial=newReviewDraft(proposeMatch(image,snapshot,filter,[]));
+test("manual image assignment maps left and right wins to the bracket order", () => {
+  const initial=newReviewDraft(proposeMatch({...image,left:one,right:two,winner:two},snapshot,filter,[]));
   const assigned=assignReviewCard(initial,node.key);
-  const checked=editReviewDraft(assigned,{imageLeftId:2,orderChecked:true});
-  const draft={...checked,confirmed:true};
+  const draft={...assigned,confirmed:true};
   assert.equal(reviewEligibility([draft],snapshot,filter,false).rows[0].ready,true);
   const preview=reviewPayload(draft,node,snapshot.tournamentId);
-  assert.deepEqual([preview?.attackerId,preview?.defenderId,preview?.winnerId],[1,2,1]);
-  assert.deepEqual(preview?.rounds.map(row=>row.winnerId),[1,1,2,1,2]);
-  const swapped=editReviewDraft(draft,{imageLeftId:1,orderChecked:false});
-  assert.deepEqual(swapped.rounds,draft.rounds);
-  assert.equal(swapped.confirmed,false);
-  assert.equal(reviewPayload(swapped,node,snapshot.tournamentId),null);
+  assert.deepEqual([preview?.attackerId,preview?.defenderId,preview?.winnerId],[1,2,2]);
+  assert.deepEqual(preview?.rounds.map(row=>row.winnerId),[2,2,1,2,1]);
+});
+
+test("a detected reversed player order blocks analysis and the payload", () => {
+  const draft={...newReviewDraft(proposeMatch(image,snapshot,filter,refs)),confirmed:true};
+  const row=reviewEligibility([draft],snapshot,filter,false).rows[0];
+  assert.deepEqual(row.assignmentBlocking,["image-order"]);
+  assert.equal(row.ready,false);
+  assert.equal(reviewPayload(draft,node,snapshot.tournamentId),null);
 });
 
 test("publishing, stale brackets, registered results and duplicate inputs block confirmed drafts", () => {
-  const auto=newReviewDraft(proposeMatch(image,snapshot,filter,refs));
-  const draft={...auto,orderChecked:true,confirmed:true};
+  const auto=newReviewDraft(proposeMatch(bracketOrderImage,snapshot,filter,refs));
+  const draft={...auto,confirmed:true};
   const testEligibility=(terms:Parameters<typeof reviewEligibility>)=>reviewEligibility(...terms).rows[0];
   const blocked=[
     testEligibility([[draft],{...snapshot,published:true},filter,false]),
@@ -148,11 +150,11 @@ test("publishing, stale brackets, registered results and duplicate inputs block 
 });
 
 test("unknown round badges can be corrected, while the wrong screen requires replacement", () => {
-  const scan:ScannedMatch={...image,rounds:{...image.rounds,rows:[null,"right","left","right","left"]}};
+  const scan:ScannedMatch={...bracketOrderImage,rounds:{...bracketOrderImage.rounds,rows:[null,"left","right","left","right"]}};
   const initial=newReviewDraft(proposeMatch(scan,snapshot,filter,[]));
   const row=(draft:typeof initial)=>reviewEligibility([draft],snapshot,filter,false).rows[0];
   assert.ok(row(initial).blocking.includes("rounds"));
-  const fixed=editReviewDraft(assignReviewCard(initial,node.key),{imageLeftId:2,orderChecked:true,rounds:image.rounds.rows});
+  const fixed=editReviewDraft(assignReviewCard(initial,node.key),{rounds:bracketOrderImage.rounds.rows});
   assert.equal(row({...fixed,confirmed:true}).ready,true);
   const wrong=newReviewDraft(proposeMatch({...scan,screen:"championship"},snapshot,filter,refs));
   assert.ok(row(wrong).blocking.includes("replace-image"));
