@@ -61,11 +61,8 @@ export default function ReviewCard({entry,row,title,roster,disabled,onUpdate,onP
   const {t}=useI18n();
   const {draft}=entry;
   const [left,right]=row.node?.players ?? [null,null];
-  const player=(id:number|null)=>id ? roster.get(id)?.label ?? String(id) : t("bulkMatch.unknown");
   const majority=majorityOfRows(draft.rounds);
   const editable=!disabled && row.assignmentBlocking.length===0 && draft.roundAnalysis==="ready";
-  const score=draft.rounds.filter(side=>side==="left").length;
-  const otherScore=draft.rounds.filter(side=>side==="right").length;
   return <article className="space-y-4 rounded-xl border border-line bg-surface-raised p-3 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 data-open-review={!row.ready ? entry.index : undefined} tabIndex={-1} className="font-bold">{title}</h3>
@@ -87,15 +84,11 @@ export default function ReviewCard({entry,row,title,roster,disabled,onUpdate,onP
             rounds[index]=value;
             return editReviewDraft(current,{rounds});
           }) : undefined}/>) }
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-inset p-3 text-sm">
-          <p><span className="text-muted">{t("bulkMatch.overall")}</span> <b>{draft.overall ? player(draft.overall==="left" ? left : right) : t("bulkMatch.unknown")}</b>
-            <span className="ml-2 font-mono">{score}–{otherScore}</span></p>
-          {editable && majority && majority!==draft.overall && <button className={button} type="button"
-            onClick={()=>onUpdate(current=>editReviewDraft(current,{overall:majority}))}>{t("bulkMatch.recompute")}</button>}
-        </div>
         {row.blocking.length>0 && <ul className="space-y-1 text-sm text-warning-emphasis">
           {row.blocking.map(reason=><li key={reason}>{t("bulkMatch.issue."+reason)}</li>)}
         </ul>}
+        {editable && majority && majority!==draft.overall && <button className={button} type="button"
+          onClick={()=>onUpdate(current=>editReviewDraft(current,{overall:majority}))}>{t("bulkMatch.recompute")}</button>}
         {row.winnerConflict && <p className="rounded-lg bg-warning-surface p-2 text-sm text-warning-emphasis">{t("bulkMatch.winnerConflict")}</p>}
         <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
           <input type="checkbox" checked={draft.confirmed} disabled={disabled || !!row.blocking.length}
