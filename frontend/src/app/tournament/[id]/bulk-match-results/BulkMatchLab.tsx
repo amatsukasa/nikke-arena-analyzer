@@ -14,7 +14,8 @@ import { loadMatchDigitBank } from "@/lib/bulkMatchDigitBank";
 import { listMatchReferences, referenceSession, type ReferenceSession } from "@/lib/bulkMatchStorage";
 import { BulkSaveRejected, makeSavePlan, requestBulkSave, resultScopeRevision,
   storeBulkResultReferences, type SavedResults, type SavePlan } from "@/lib/bulkMatchSave";
-import { applyRoundAnalysis, availableResultMatches, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal, type ReviewDraft } from "@/lib/bulkMatchReview";
+import { applyRoundAnalysis, availableResultMatches, minimumResultImages, newReviewDraft, placeReviewCard, placeUnmatchedBySelectionOrder, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal, type ReviewDraft } from "@/lib/bulkMatchReview";
+import { correctionWarning, resultMatchLabel } from "@/lib/resultCorrection";
 import { BULK_MATCH_SAVE_ENABLED, type BracketSnapshot, type MatchReference, type MatchStage } from "@/lib/bulkMatchTypes";
 import ReviewCard, { ImagePreview, type ImageEntry } from "./ReviewCard";
 import AssignmentBoard, { matchNumber } from "./AssignmentBoard";
@@ -22,7 +23,7 @@ import AssignmentBoard, { matchNumber } from "./AssignmentBoard";
 const control="bulk-deck-button control-focus";
 const blank:MatchFilter={stage:64,group:null};
 type Status = "loadFailed" | "limit" | "replacementLimit" | "scopeChanged" | "cancelled" | "refreshed";
-type SaveNotice = "saving"|"verifying"|"saveFailed"|"saveUnknown"|"verifiedNotSaved"|"saveConflict";
+type SaveNotice = "saving"|"verifying"|"saveFailed"|"saveUnknown"|"verifiedNotSaved"|"saveConflict"|"overwriteBlocked";
 class PermissionLost extends Error {}
 
 function defaultMatchGroup(snapshot:BracketSnapshot,stage:MatchStage,preferred:number|null) {
@@ -67,6 +68,8 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const [images,setImages]=useState<ImageEntry[]>([]);
   const availableMatches=snapshot ? availableResultMatches(snapshot,filter) : [];
   const matchCount=availableMatches.length;
+  const minimumImages=minimumResultImages(availableMatches);
+  const canIncludeSavedResults=availableMatches.some(node=>node.canOverwrite);
   const remainingImageSlots=Math.max(0,matchCount-images.length);
   const [step,setStep]=useState<"assignment"|"rounds">("assignment");
   const [busy,setBusy]=useState(false);
@@ -228,9 +231,16 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       const latest=await fromApi(operation.signal).catch(()=>null);
       if (!operation.signal.aborted && session.active()) {
         const changed=!latest || bracketFingerprint(latest,filter)!==signature;
-        if (restart && !changed) {
-          analyzed.current=signature;analyzedRefs.current=referenceVersion;
-          setImages(replacements);
+        if (latest && !changed) {
+          if (restart) {
+            analyzed.current=signature;analyzedRefs.current=referenceVersion;
+          }
+          setImages(previous=>{
+            const batch=restart ? replacements : previous;
+            const original=batch.map(entry=>entry.draft);
+            const placed=placeUnmatchedBySelectionOrder(original,latest,filter);
+            return placed===original ? batch : batch.map((entry,i)=>entry.draft===placed[i] ? entry : {...entry,draft:placed[i]});
+          });
         }
         setStale(changed);
         if (latest) setSnapshot(latest);
@@ -246,7 +256,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   }
 
   async function analyzeRounds() {
-    if (!snapshot || controller.current || !images.length || stale) return;
+    if (!snapshot || controller.current || images.length<minimumImages || stale) return;
     const operation=new AbortController();
     controller.current=operation;
     setBusy(true);setProgress({done:0,total:images.length});setStatus(null);setPayload(null);
@@ -309,8 +319,14 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   }
 
   async function save(verify=false) {
-    if (!snapshot || controller.current || (verify ? !pendingSave : !!pendingSave || stale || eligible!==images.length || !eligible)) return;
-    if (!verify && !window.confirm(t("bulkMatch.saveConfirm",{matches:eligible,rounds:eligible*5}))) return;
+    if (!snapshot || controller.current ||
+        (verify ? !pendingSave : !!pendingSave || stale || eligible!==images.length || eligible<minimumImages)) return;
+    if (!verify) {
+      const confirmation=t(overwriteCount ? "bulkMatch.saveConfirmOverwrite" : "bulkMatch.saveConfirm",
+        {matches:eligible,rounds:eligible*5,overwrite:overwriteCount});
+      const impact=invalidatedKeys.length ? "\n\n"+correctionWarning(invalidatedKeys,t) : "";
+      if (!window.confirm(confirmation+impact)) return;
+    }
     const operation=new AbortController();
     controller.current=operation;
     setBusy(true);setStatus(null);setConflicts([]);setSaveNotice(verify ? "verifying" : "saving");
@@ -348,7 +364,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
           setSaveNotice("saveUnknown");
         } else {
           setPendingSave(null);
-          setSaveNotice(error.status===409 ? "saveConflict" : "saveFailed");
+          setSaveNotice(error.code==="overwrite_blocked" ? "overwriteBlocked" : error.status===409 ? "saveConflict" : "saveFailed");
           if(error.status===409) setStale(true);
         }
       } else if (posted && plan) {
@@ -379,18 +395,23 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const roster=new Map(snapshot?.roster.map(player=>[player.id,{...player,label:names.get(player.id) || player.label}]) ?? []);
   const playerName=(id:number|null)=>id ? roster.get(id)?.label ?? String(id) : t("bulkMatch.unknown");
   const nodeLabel=(key:string)=>{
-    const node=nodes.find(node=>node.key===key);
+    const node=snapshot?.nodes.find(node=>node.key===key);
     if (!node) return key;
     const group=node.group ? `GROUP ${String(node.group).padStart(2,"0")} · ` : "";
-    return `${group}${t("bulkMatch.matchNumber",{number:matchNumber(node)})} · ${node.players.map(playerName).join(" vs ")}`;
+    const label=`${group}${t("bulkMatch.matchNumber",{number:matchNumber(node)})} · ${node.players.map(playerName).join(" vs ")}`;
+    return node.canOverwrite ? label+" · "+t("bulkMatch.overwriteMatch") : label;
   };
   const checks=snapshot ? reviewEligibility(images.map(entry=>entry.draft),snapshot,filter,stale) : null;
+  const invalidatedKeys=[...new Set(checks?.rows.flatMap(row=>Object.keys(row.invalidatedResults)) ?? [])];
   const remaining=snapshot && checks ? suggestRemainingQuarterfinal(snapshot,filter,checks,stale) : null;
   const eligible=checks?.rows.filter(row=>row.ready).length ?? 0;
+  const overwriteCount=checks?.rows.filter(row=>row.ready && row.node?.canOverwrite).length ?? 0;
   const unassigned=images.filter(entry=>!entry.draft.nodeKey && entry.index!==remaining?.imageIndex).length;
   const visible=checks?.rows.filter(row=>!reviewOnly || !row.ready) ?? [];
-  const assigned=checks?.rows.filter(row=>row.assignmentBlocking.length===0).length ?? 0;
-  const canConfirmAll=checks?.rows.some(row=>!row.draft.confirmed && row.blocking.length===0 && !row.winnerConflict && !row.assignmentConflict);
+  const placed=checks?.rows.filter(row=>row.assignmentBlocking.length===0).length ?? 0;
+  const provisional=checks?.rows.filter(row=>row.assignmentBlocking.length===0 && row.draft.provisionalPlacement).length ?? 0;
+  const canConfirmAll=checks?.rows.some(row=>!row.draft.confirmed && row.blocking.length===0 &&
+    !row.winnerConflict && !row.assignmentConflict && !row.node?.canOverwrite);
   const canSaveScope=!!snapshot && !!resultScopeRevision(snapshot,filter) &&
     !checks?.rows.some(row=>row.node && row.node.deckVersions.some(id=>!id));
   const backHref=`/tournament/${tournamentId}${filter.group ? "?tab="+filter.group : filter.stage<=8 || initialStage===8 ? "?tab=champion" : ""}`;
@@ -407,6 +428,17 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       {t(savedResults.status==="saved" ? "bulkMatch.saveComplete" : "bulkMatch.alreadySaved",
         {matches:savedResults.matches.length,rounds:savedResults.matches.length*5})}
     </p>
+    {Object.keys(savedResults.invalidated).length>0 && <section className="space-y-2 rounded-lg bg-warning-surface p-4 text-warning-emphasis">
+      <h2 className="font-bold">{t("resultCorrection.reregister")}</h2>
+      <ul className="list-inside list-disc">
+        {Object.keys(savedResults.invalidated).map(key=>{
+          const match=snapshot?.nodes.find(node=>node.key===key);
+          return <li key={key}><Link className="underline" href={`/tournament/${tournamentId}?tab=${match?.group ?? "champion"}`}>
+            {resultMatchLabel(key,t)}
+          </Link></li>;
+        })}
+      </ul>
+    </section>}
     <Link href={backHref} className="text-info-bright underline">{t("bulkMatch.back")}</Link>
   </main>;
   return <main className="mx-auto max-w-7xl space-y-5 p-4 pb-20 md:p-8">
@@ -474,6 +506,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         </div>
         <p id="bulk-match-image-count" className="text-xs text-muted">
           {t("bulkMatch.imageCount",{count:images.length,max:matchCount})}</p>
+        {canIncludeSavedResults && <p className="text-sm text-muted">{t("bulkMatch.overwriteRange",{min:minimumImages,max:matchCount})}</p>}
         {matchCount===0 && !images.length && <p className="text-sm text-muted">{t("bulkMatch.noEligibleMatches")}</p>}
         {limitStatus && <p id="bulk-match-image-limit" role="alert" className="rounded-lg bg-warning-surface p-3 text-sm text-warning-emphasis">
           {t("bulkMatch."+limitStatus,{max:matchCount,remaining:remainingImageSlots})}</p>}
@@ -487,17 +520,18 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface p-3 md:top-16">
         <div>
           <h2 ref={stepHeading} tabIndex={-1} className="flex items-center gap-2 font-bold"><GitFork size={18}/>{t("bulkMatch.assignmentStep")}</h2>
-          <p aria-live="polite" className="text-sm text-muted">{t("bulkMatch.assigned")} {assigned}/{images.length} · {t("bulkMatch.unassigned")} {unassigned}
-            {remaining && <span className="text-warning-emphasis"> · {t("bulkMatch.needsReview")} 1</span>}
+          <p aria-live="polite" className="text-sm text-muted">{t("bulkMatch.assigned")} {placed-provisional}/{images.length} · {t("bulkMatch.unassigned")} {unassigned}
+            {(provisional>0 || remaining) && <span className="text-warning-emphasis"> · {t("bulkMatch.needsReview")} {provisional+(remaining ? 1 : 0)}</span>}
           </p>
         </div>
         {images.length>0 && <button type="button" className="control-focus inline-flex min-h-11 items-center gap-2 rounded-lg bg-action px-4 py-2 text-sm font-bold text-on-action hover:bg-action-hover disabled:opacity-50"
-          disabled={busy || stale || assigned!==images.length} onClick={()=>void analyzeRounds()}>
+          disabled={busy || stale || images.length<minimumImages || placed!==images.length} onClick={()=>void analyzeRounds()}>
           {t("bulkMatch.acceptAssignments")} <ArrowRight size={16} aria-hidden="true"/>
         </button>}
       </div>
       {!images.length && matchCount>0 && <p className="text-sm text-muted">{t("bulkMatch.start")}</p>}
-      {images.length>0 && <p className="text-sm text-muted">{t("bulkMatch.assignmentHelp")}</p>}
+      {provisional>0 ? <p className="rounded-lg bg-warning-surface p-3 text-sm text-warning-emphasis">{t("bulkMatch.selectionOrderHelp")}</p>
+        : images.length>0 && <p className="text-sm text-muted">{t("bulkMatch.assignmentHelp")}</p>}
       <AssignmentBoard nodes={nodes} items={images.map((entry,index)=>({entry,row:checks.rows[index]}))}
         roster={roster} choices={availableMatches} nodeLabel={nodeLabel} disabled={busy} remaining={remaining}
         showSlots={snapshot?.registrationScope==="champion_8" && filter.stage===8}
@@ -537,13 +571,14 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       })}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={`${control} inline-flex items-center gap-2`} disabled={!canConfirmAll || saveLocked || stale} onClick={()=>{
-          const candidates=new Set(checks.rows.filter(row=>row.blocking.length===0 && !row.winnerConflict && !row.assignmentConflict).map(row=>row.draft.proposal.index));
+          const candidates=new Set(checks.rows.filter(row=>row.blocking.length===0 && !row.winnerConflict &&
+            !row.assignmentConflict && !row.node?.canOverwrite).map(row=>row.draft.proposal.index));
           setPayload(null);
           setImages(previous=>previous.map(entry=>candidates.has(entry.index) ? {...entry,draft:{...entry.draft,confirmed:true}} : entry));
         }}><CheckCheck size={16}/> {t("bulkMatch.confirmAll")}</button>
         {BULK_MATCH_SAVE_ENABLED ? <>
           <p className="self-center text-sm text-muted">{t("bulkMatch.saveCount",{matches:eligible,rounds:eligible*5})}</p>
-          <button type="button" className={control} disabled={!canSaveScope || eligible!==images.length || !eligible || saveLocked || stale}
+          <button type="button" className={control} disabled={!canSaveScope || eligible!==images.length || eligible<minimumImages || saveLocked || stale}
             onClick={()=>void save()}>{t("bulkMatch.save")}</button>
         </> : <button type="button" className={control} disabled={eligible!==images.length || eligible===0 || busy || stale}
           onClick={()=>void refresh(true)}>{t("bulkMatch.payload")}</button>}

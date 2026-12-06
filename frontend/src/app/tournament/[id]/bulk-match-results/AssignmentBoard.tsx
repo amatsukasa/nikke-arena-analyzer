@@ -32,10 +32,13 @@ function AssignedImage({item,choices,nodeLabel,disabled,onAssign,onPreview,onRep
   const {entry,row}=item;
   const {draft}=entry;
   const tentativeKey=item.tentativeKey;
+  const needsReview=Boolean(tentativeKey || draft.provisionalPlacement);
   const canEdit=!disabled && canCorrectImage(draft);
   const issues=row.assignmentBlocking.filter(reason=>reason!=="unassigned");
+  const mismatch=!draft.nodeKey && draft.proposal.issues.find(issue=>issue==="wrong-screen" ||
+    issue==="participant-mismatch" || issue==="power-conflict");
   const hardBlock=issues.length>0;
-  const label=t(tentativeKey ? "bulkMatch.needsReview" : hardBlock ? "bulkMatch.cannotSave"
+  const label=t(hardBlock ? "bulkMatch.cannotSave" : needsReview ? "bulkMatch.needsReview"
     : !draft.nodeKey ? "bulkMatch.matchUnknown" : draft.manuallyAssigned ? "bulkMatch.manualMatch" : "bulkMatch.likelyMatch");
   const currentKey=row.node?.key ?? tentativeKey;
   const destinations=choices.filter(node=>node.key!==currentKey);
@@ -62,10 +65,11 @@ function AssignedImage({item,choices,nodeLabel,disabled,onAssign,onPreview,onRep
   return <div className="space-y-2" data-assignment-image={entry.index} tabIndex={-1}>
     <ModalThumbnail entry={entry} onPreview={()=>onPreview(entry)}/>
     <div className="flex flex-wrap items-center gap-2">
-      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${hardBlock || item.tentativeKey ? "bg-warning-surface text-warning-emphasis"
-        : "bg-info-surface text-info-emphasis"}`}>{item.tentativeKey && <TriangleAlert size={13} aria-hidden="true"/>}{label}</span>
+      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${hardBlock || needsReview ? "bg-warning-surface text-warning-emphasis"
+        : "bg-info-surface text-info-emphasis"}`}>{needsReview && <TriangleAlert size={13} aria-hidden="true"/>}{label}</span>
     </div>
     <p title={entry.file.name} className="truncate text-xs text-muted">{entry.file.name}</p>
+    {mismatch && <p className="text-xs text-warning-emphasis">{t("bulkMatch.issue."+mismatch)}</p>}
     {issues.map(reason=><p className="text-xs text-warning-emphasis" key={reason}>{t("bulkMatch.issue."+reason)}</p>)}
     {tentativeKey && <div className="space-y-2 rounded-lg bg-warning-surface/50 p-2 text-sm text-warning-emphasis">
       <p>{t("bulkMatch.remainingCandidate")}</p>
@@ -73,7 +77,7 @@ function AssignedImage({item,choices,nodeLabel,disabled,onAssign,onPreview,onRep
         {t("bulkMatch.acceptRemaining")}
       </button>
     </div>}
-    {currentKey && matchControls ? <details className="rounded-lg border border-line p-2"
+    {currentKey && matchControls && !draft.provisionalPlacement ? <details className="rounded-lg border border-line p-2"
       onToggle={event=>{if(!event.currentTarget.open) setDestination("");}}>
       <summary className="cursor-pointer text-sm font-semibold"><PencilLine size={14} className="mr-1 inline"/>
         {t("bulkMatch.editAssignment")}</summary>
@@ -128,8 +132,8 @@ export default function AssignmentBoard({nodes,items,remaining,showSlots,...prop
       <div className="grid gap-3 md:grid-cols-2">
         {matches.toSorted((a,b)=>matchNumber(a)-matchNumber(b)).map(node=>{
           const linked=byCard.get(node.key) ?? [];
-          const selectable=node.status==="ready" && display.choices.some(choice=>choice.key===node.key);
-          const warning=linked.some(item=>item.tentativeKey);
+          const selectable=display.choices.some(choice=>choice.key===node.key);
+          const warning=linked.some(item=>item.tentativeKey || item.entry.draft.provisionalPlacement);
           const slot=matchNumber(node)*2-1;
           return <article key={node.key} aria-label={display.nodeLabel(node.key)}
             className={`min-w-0 space-y-3 rounded-xl border bg-surface p-3 ${warning ? "border-warning ring-1 ring-warning/60"
@@ -137,7 +141,9 @@ export default function AssignmentBoard({nodes,items,remaining,showSlots,...prop
             <div className="flex items-center justify-between gap-2">
               <h4 className="font-semibold">{t("bulkMatch.matchNumber",{number:matchNumber(node)})}</h4>
               {node.status!=="ready" && <span className="rounded-full bg-surface-raised px-2 py-1 text-xs text-muted">
-                {t(node.status==="complete" ? "bulkMatch.savedMatch" : "bulkMatch.lockedMatch")}</span>}
+                {t(node.needsReregistration ? "resultCorrection.reregister" : node.needsReview ? "resultCorrection.review"
+                  : node.status==="complete" ? node.canOverwrite ? "bulkMatch.overwriteMatch" : "bulkMatch.savedMatch" : "bulkMatch.lockedMatch")}</span>}
+              {node.status==="ready" && node.needsReregistration && <span className="text-xs font-bold text-warning-emphasis">{t("resultCorrection.reregister")}</span>}
             </div>
             <PlayerPair players={node.players} roster={display.roster} labels={showSlots ? [`SLOT ${slot}`,`SLOT ${slot+1}`]
               : [t("bulkMatch.attacker"),t("bulkMatch.defender")]}/>

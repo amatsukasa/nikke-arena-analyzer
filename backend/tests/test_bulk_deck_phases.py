@@ -57,7 +57,7 @@ class BulkDeckPhasesTest(unittest.TestCase):
             "revision_id": node["revision_id"], "rounds": [winner] * 5,
         }, self.db)
 
-    def test_full64_re_registration_preserves_match_snapshots_and_history(self):
+    def test_full64_re_registration_updates_same_stage_and_keeps_bracket(self):
         tournament = self.create("full_64", "best8")
         initial = arena_phases.history(tournament, self.db)["registrations"]
         batch = self.batch(tournament, "best8")
@@ -68,10 +68,20 @@ class BulkDeckPhasesTest(unittest.TestCase):
         self.assertTrue(self.save(tournament, body)["replayed"])
         for key in ("8:1", "8:2", "8:3", "8:4", "4:1", "4:2"):
             self.record_result(tournament, key)
-        locked = self.batch(tournament, "best8")
-        self.assertIsNotNone(locked.blocked_reason)
-        with self.assertRaisesRegex(HTTPException, "対戦結果"):
-            self.save(tournament, self.request(locked, "best8", overwrite=True, first=1))
+        before = arena_phases.context(tournament, self.db)[1]
+        corrected = self.batch(tournament, "best8")
+        self.assertIsNone(corrected.blocked_reason)
+        self.assertEqual(self.save(tournament, self.request(corrected, "best8", overwrite=True, first=1))["changed_players"], 8)
+        self.db.commit()
+        updated = arena_phases.context(tournament, self.db)[1]
+        for key, old in before.items():
+            if old["phase"] == "initial":
+                self.assertEqual(updated[key], old)
+            elif old["phase"] == "best8":
+                for field in ("revision_id", "rounds", "winner_id", "advancement"):
+                    self.assertEqual(updated[key][field], old[field])
+                self.assertEqual(updated[key]["result_registration_ids"], updated[key]["registration_ids"])
+                self.assertEqual(updated[key]["result_teams"], [self.teams(), self.teams()])
 
         final = self.batch(tournament, "final")
         self.assertEqual([p.seed_number for p in final.players], [1, 33])
@@ -86,7 +96,7 @@ class BulkDeckPhasesTest(unittest.TestCase):
         self.assertEqual(len(matches), 63)
         history = arena_phases.history(tournament, self.db)["registrations"]
         self.assertEqual([r for r in history if r["phase"] == "initial"], initial)
-        self.assertEqual(sum(r["phase"] == "best8" for r in history), 8)
+        self.assertEqual(sum(r["phase"] == "best8" for r in history), 16)
         self.assertEqual(sum(r["phase"] == "final" for r in history), 2)
         self.assertEqual({node["key"]: node["result_teams"] for node in state["matches"] if node["remaining"] != 2}, before)
 
@@ -117,6 +127,18 @@ class BulkDeckPhasesTest(unittest.TestCase):
         self.record_result(individual, "2:1")
         self.assertEqual(arena_phases.state(bulk, self.db)["statistics"], arena_phases.state(individual, self.db)["statistics"])
         self.assertEqual(self.db.query(models.ArenaDeckRegistration).filter_by(tournament_id=bulk.id, phase="final").count(), 2)
+        original = arena_phases.context(bulk, self.db)[1]["2:1"]
+        request = self.request(self.batch(bulk, "final"), "final", first=1, overwrite=True)
+        self.assertEqual(self.save(bulk, request)["changed_players"], 2)
+        self.db.commit()
+        for player_id, (qualification, _, revision_id) in self.batch(individual, "final").registrations.items():
+            save_one(individual, player_id, "final",
+                     {"qualification": qualification, "revision_id": revision_id, "teams": self.teams()}, self.db)
+        revised = arena_phases.context(bulk, self.db)[1]["2:1"]
+        self.assertEqual(revised["revision_id"], original["revision_id"])
+        self.assertEqual(revised["rounds"], original["rounds"])
+        self.assertEqual(revised["result_registration_ids"], revised["registration_ids"])
+        self.assertEqual(arena_phases.state(bulk, self.db)["statistics"], arena_phases.state(individual, self.db)["statistics"])
 
     def test_targets_and_revision_follow_a_corrected_result(self):
         eight = self.create("champion_8", "final")
@@ -185,8 +207,8 @@ class BulkDeckPhasesTest(unittest.TestCase):
         self.assertEqual(arena_phases.history(tournament, self.db), before)
         self.record_result(tournament, "2:1")
         self.assertTrue(self.save(tournament, body)["replayed"])
-        with self.assertRaisesRegex(HTTPException, "対戦結果"):
-            self.save(tournament, self.request(self.batch(tournament, "final"), "final", first=1, overwrite=True))
+        with self.assertRaisesRegex(HTTPException, "進出条件または編成"):
+            self.save(tournament, self.request(batch, "final", first=1, overwrite=True))
 
         self.db.get(models.Player, batch.players[0].id).private_name = "edited"
         self.db.commit()

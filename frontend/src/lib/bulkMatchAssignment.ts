@@ -6,7 +6,7 @@ import type {
 export type MatchIssue = "invalid" | "partial" | "other" | "wrong-screen" | "no-cards" | "bracket-incomplete" |
   "opponent-unknown" | "registration-locked" | "published" | "no-reference" | "missing-comparable-reference" |
   "power-unreadable" | "power-conflict" | "power-collision" | "ambiguous" | "no-match" |
-  "side-conflict" | "round-conflict" | "registered" | "duplicate-image" | "duplicate-card" | "stale" | "storage";
+  "side-conflict" | "participant-mismatch" | "round-conflict" | "registered" | "duplicate-image" | "duplicate-card" | "stale" | "storage";
 export type Candidate = { playerId: number; score: number; stable: number; union: number | null;
   season: number | null; power: "exact" | "different" | "unavailable" };
 export type MatchProposal = {
@@ -85,6 +85,11 @@ export function majorityOfRows(rows:RoundWins):ImageSide|null {
   return rows.filter(side=>side==="left").length>=3 ? "left" : "right";
 }
 
+function clearSideMatch(own?:ReturnType<typeof sideScores>,rival?:ReturnType<typeof sideScores>) {
+  return !!own && !!rival && own.name!==null && own.union!==null
+    && own.name>=.75 && own.union>=.69 && own.score-rival.score>=.22;
+}
+
 export function identifySide(card: ParticipantCard, expected: number, opponent: number, refs: MatchReference[]) {
   const own=refs.filter(ref=>ref.playerId===expected).map(ref=>sideScores(card,ref.features))
     .sort((a,b)=>b.score-a.score)[0];
@@ -92,8 +97,36 @@ export function identifySide(card: ParticipantCard, expected: number, opponent: 
     .sort((a,b)=>b.score-a.score)[0];
   // The two participant areas have a different scale, alignment and polarity.
   // Hold if either participant lacks an independently usable lower-card comparison.
-  return !!own && !!rival && own.name!==null && own.union!==null
-    && own.name>=.75 && own.union>=.69 && own.score-rival.score>=.22;
+  return clearSideMatch(own,rival);
+}
+
+function strongestSidePlayer(card:ParticipantCard,refs:MatchReference[]) {
+  if (!card.sideName || !card.sideUnion) return null;
+  const byPlayer=new Map<number,ReturnType<typeof sideScores>>();
+  for (const reference of refs) {
+    const score=sideScores(card,reference.features);
+    const previous=byPlayer.get(reference.playerId);
+    if (!previous || score.score>previous.score) byPlayer.set(reference.playerId,score);
+  }
+  const [best,second]=[...byPlayer].sort((a,b)=>b[1].score-a[1].score);
+  return best && clearSideMatch(best[1],second?.[1]) ? best[0] : null;
+}
+
+function checkUnassignedParticipants(proposal:MatchProposal,scan:Extract<ScannedMatch,{format:"result"}>,
+    nodes:BracketNode[],references:MatchReference[]) {
+  if (proposal.status!=="review" || references.length<2) return proposal;
+  const left=strongestSidePlayer(scan.left,references);
+  const right=strongestSidePlayer(scan.right,references);
+  if (left===null || right===null || left===right) return proposal;
+  proposal.imagePlayers=[left,right];
+  const [winner,runner]=proposal.candidates;
+  const clearWinner=winner && runner && winner.union!==null && winner.union>=.88 &&
+    winner.season!==null && winner.season>=.88 && winner.score-runner.score>=.10;
+  if (!nodes.some(node=>node.players.includes(left) && node.players.includes(right)) ||
+    (clearWinner && winner.playerId!==left && winner.playerId!==right)) {
+    proposal.issues.push("participant-mismatch");
+  }
+  return proposal;
 }
 
 export function proposeMatch(
@@ -127,13 +160,14 @@ export function proposeMatch(
   const [top,second]=output.candidates;
   output.gap=second ? top.score-second.score : null;
   if (!top || !localRefs.some(ref=>playerIds.includes(ref.playerId))) {
-    output.issues.push("no-reference"); return output;
+    output.issues.push("no-reference");
+    return checkUnassignedParticipants(output,scan,nodes,localRefs);
   }
   // Detect known matches and lower-side contradictions for suggestions too.
   const possible=nodes.filter(node=>node.players.includes(top.playerId));
   if (possible.length!==1) { output.issues.push("no-match"); return output; }
   const node=possible[0];
-  if (node.status==="complete") output.issues.push("registered");
+  if (node.status==="complete" && !node.canOverwrite) output.issues.push("registered");
   if (node.status==="locked") output.issues.push("registration-locked");
   const opponent=node.players.find(id=>id!==top.playerId);
   let directWinner=false, bothSides=false, missingOpponentReference=false;
@@ -181,13 +215,13 @@ export function proposeMatch(
         : ref.source.registrationPhase===node.registrationPhase && (node.group===null || ref.source.group===node.group)));
     const enoughVisualEvidence=usableTopReference && top.union>=.88 && top.season>=.88 && visualGap!==null && visualGap>=.10;
     const contradictory=output.issues.some(issue=>["power-conflict","power-collision"].includes(issue));
-    if (node.status==="ready" && !snapshot.published && !output.issues.includes("bracket-incomplete")
+    if ((node.status==="ready" || node.canOverwrite) && !snapshot.published && !output.issues.includes("bracket-incomplete")
       && !contradictory && enoughVisualEvidence && (output.nodeKey || (missingOpponentReference && directWinner))) {
       output.nodeKey=node.key;
       output.status="likely";
     }
   }
-  return output;
+  return checkUnassignedParticipants(output,scan,nodes,localRefs);
 }
 
 export function reviewBatch(proposals: MatchProposal[], snapshot: BracketSnapshot, filter: MatchFilter,
@@ -201,7 +235,7 @@ export function reviewBatch(proposals: MatchProposal[], snapshot: BracketSnapsho
       row.status="manual";
       row.nodeKey=choice.key;
       if (choice.key!==proposal.nodeKey) row.imagePlayers=null;
-      if (choice.status==="complete" && !row.issues.includes("registered")) row.issues.push("registered");
+      if (choice.status==="complete" && !choice.canOverwrite && !row.issues.includes("registered")) row.issues.push("registered");
     }
     if (stale) { row.issues.push("stale"); row.status="review"; }
     return row;

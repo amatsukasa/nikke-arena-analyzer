@@ -169,7 +169,7 @@ class CompositionAnalyticsTest(unittest.TestCase):
                 self.assertEqual(tuple(team[key] for key in ("count", "registration_count", "win_count",
                     "total_matches", "win_rate", "composition_best_result")), expected)
 
-    def test_superseded_stage_registration_still_leaves_effective_rounds(self):
+    def test_corrected_champion_deck_excludes_pending_rounds_and_keeps_final(self):
         player = self.db.query(models.Player).filter_by(tournament_id=self.eight, seed_number=5).one()
         registration = self.db.query(models.ArenaDeckRegistration).filter_by(
             tournament_id=self.eight, player_id=player.id, phase="initial").one()
@@ -184,8 +184,8 @@ class CompositionAnalyticsTest(unittest.TestCase):
             detail = self.cross([self.eight], detail_team=TARGET)
             team = detail["team"]
             self.assertEqual(team["registration_phases"], ["final"])
-            self.assertEqual((team["count"], team["registration_count"], team["total_matches"]), (1, 1, 3))
-            self.assertEqual(len(detail["matchups"]), 3)
+            self.assertEqual((team["count"], team["registration_count"], team["total_matches"]), (1, 1, 1))
+            self.assertEqual([match["registration_phase"] for match in detail["matchups"]], ["final"])
         finally:
             self.db.delete(latest)
             self.db.commit()
@@ -304,5 +304,5 @@ class Full64RegistrationCorrectionTest(unittest.TestCase):
                 card = next(row for row in response.json()["teams"] if row["canonical_id"] == target)
                 self.assertEqual(card["composition_best_result"], expected)
 
-    def test_champion8_registrations_keep_original_result_links(self):
-        self.correct(self.eight, 5, "initial", 0)
+    def test_champion8_correction_updates_results_in_the_same_stage(self):
+        self.correct(self.eight, 5, "initial", 2)

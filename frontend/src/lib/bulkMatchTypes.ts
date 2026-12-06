@@ -1,4 +1,5 @@
 import type { BulkDeckPhase } from "./bulkDeckScope";
+import type { InvalidatedResults } from "./resultCorrection";
 
 export const BULK_MATCH_ENABLED = process.env.NEXT_PUBLIC_BULK_MATCH_LAB === "1";
 export const BULK_MATCH_SAVE_ENABLED = process.env.NEXT_PUBLIC_BULK_MATCH_SAVE === "1";
@@ -70,6 +71,10 @@ export type BracketNode = {
   status: "locked" | "ready" | "complete";
   winnerId: number | null;
   resultVersion: number | null;
+  canOverwrite?: boolean;
+  dependentResults?: InvalidatedResults;
+  needsReview?: boolean;
+  needsReregistration?: boolean;
   upstream: string;
 };
 export type BracketSnapshot = {

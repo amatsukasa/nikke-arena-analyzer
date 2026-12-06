@@ -1,11 +1,12 @@
 import type { BracketNode, BracketSnapshot, MatchStage } from "./bulkMatchTypes";
+import type { ResultCorrectionState } from "./resultCorrection";
 
 export const MATCH_STAGES: MatchStage[] = [64,32,16,8,4,2];
 export type MatchFilter = { stage: MatchStage; group: number | null };
 type ApiPlayer = { id: number | null; name: string; seed?: number; has_deck?: boolean; icon_url?: string | null };
 type ApiTree = { players: ApiPlayer[]; qf_winners: (number | null)[]; sf_winners: (number | null)[]; winner: number | null };
 type ApiGroup = ApiTree & { group_id: number };
-type ApiNode = {
+type ApiNode = ResultCorrectionState & {
   key: string; remaining: MatchStage; slot: number; phase: BracketNode["registrationPhase"];
   participants: BracketNode["players"]; registration_ids: BracketNode["deckVersions"];
   status: BracketNode["status"]; winner_id: number | null; revision_id: number | null;
@@ -37,8 +38,10 @@ export function nodeGroup(stage: MatchStage, slot: number): number | null {
 
 export function phaseBracket(tournamentId: number, published: boolean, payload: {
   players: ApiPlayer[]; matches: ApiNode[]; bulk_result_revisions?: Record<string,string>;
+  bulk_result_overwrite_keys?: string[];
 }): BracketSnapshot {
   if (!Array.isArray(payload.players) || !Array.isArray(payload.matches)) throw new Error("Invalid phase bracket");
+  const overwrite = new Set(payload.bulk_result_overwrite_keys ?? []);
   const nodes = payload.matches.map((match): BracketNode => {
     if (!MATCH_STAGES.includes(match.remaining) || !positiveId(match.slot)
       || match.slot > match.remaining/2 || match.key !== `${match.remaining}:${match.slot}`
@@ -55,6 +58,10 @@ export function phaseBracket(tournamentId: number, published: boolean, payload: 
       resultDeckVersions: match.result_registration_ids,
       resultRegistrationPhase: match.result_phase,
       status: match.status, winnerId: match.winner_id, resultVersion: match.revision_id,
+      canOverwrite: overwrite.has(match.key),
+      dependentResults: match.dependent_results,
+      needsReview: match.result_needs_review,
+      needsReregistration: match.result_needs_reregistration,
       upstream: match.upstream,
     };
   });

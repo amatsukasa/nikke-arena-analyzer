@@ -1,4 +1,4 @@
-"""Atomic, insert-only result registration for versioned arena brackets."""
+"""Atomic result registration and explicitly confirmed corrections for arena brackets."""
 import json
 import os
 from typing import Annotated, Literal
@@ -11,6 +11,8 @@ from services import arena_phases
 MAX_BODY_BYTES = 32 * 1024
 PositiveId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+MatchKey = Annotated[str, Field(pattern=r"^(64|32|16|8|4|2):[1-9][0-9]?$")]
+ResultId = Annotated[int, Field(ge=-2_147_483_647, le=2_147_483_647)]
 
 
 class StrictInput(BaseModel):
@@ -23,13 +25,13 @@ class RoundInput(StrictInput):
 
 
 class ResultInput(StrictInput):
-    match_key: Annotated[str, Field(pattern=r"^(64|32|16|8|4|2):[1-9][0-9]?$")]
+    match_key: MatchKey
     registration_phase: Literal["initial", "best8", "final"]
     upstream: Digest
     attacker_id: PositiveId
     defender_id: PositiveId
     registration_ids: Annotated[list[PositiveId], Field(min_length=2, max_length=2)]
-    revision_id: None
+    revision_id: PositiveId | None
     winner_id: PositiveId
     rounds: Annotated[list[RoundInput], Field(min_length=5, max_length=5)]
 
@@ -39,6 +41,7 @@ class BatchInput(StrictInput):
     group: Annotated[int, Field(ge=1, le=8)] | None
     bracket_revision: Digest
     matches: Annotated[list[ResultInput], Field(min_length=1, max_length=32)]
+    invalidated_results: Annotated[dict[MatchKey, ResultId], Field(max_length=31)] = Field(default_factory=dict)
 
 
 def enabled():
@@ -90,6 +93,13 @@ def scope_revisions(tournament, players, nodes):
     return revisions
 
 
+def overwriteable_matches(nodes):
+    return {key for key, node in nodes.items()
+            if node["revision_id"] is not None and node["result_phase"] == node["phase"]
+            and node["result_registration_ids"] == node["registration_ids"]
+            and all(node["registration_ids"]) and node["can_register"]}
+
+
 def conflict(code, keys=()):
     raise HTTPException(409, {"code": code, "match_keys": list(keys)})
 
@@ -131,7 +141,8 @@ def process_batch(tournament, batch: BatchInput, db, *, verify_only=False):
     if len(keys) != len(set(keys)):
         raise HTTPException(422, {"code": "duplicate_match"})
     candidates = {node["key"]: node for node in selection}
-    pending, existing = [], []
+    overwriteable = overwriteable_matches(nodes)
+    pending, existing, stale_unchanged = [], {}, []
     for item in batch.matches:
         node = candidates.get(item.match_key)
         if node is None:
@@ -142,27 +153,39 @@ def process_batch(tournament, batch: BatchInput, db, *, verify_only=False):
                 or node["upstream"] != item.upstream):
             conflict("match_changed", [item.match_key])
         if node["status"] == "complete":
-            if not same_result(node, item, rounds):
+            same = same_result(node, item, rounds)
+            if same and (not node["result_needs_review"] or item.revision_id != node["revision_id"]):
+                existing[item.match_key] = receipt(item.match_key, item.winner_id, node["revision_id"], item.registration_ids)
+                if item.revision_id != node["revision_id"]:
+                    # A changed revision can only be accepted as a full replay.
+                    stale_unchanged.append(item.match_key)
+                continue
+            if item.revision_id is None:
                 conflict("result_exists", [item.match_key])
-            existing.append(receipt(item.match_key, item.winner_id, node["revision_id"], item.registration_ids))
-        elif node["status"] != "ready" or not all(arena_phases.complete(teams) for teams in node["teams"]):
-            conflict("match_not_ready", [item.match_key])
+            if item.revision_id != node["revision_id"]:
+                conflict("match_changed", [item.match_key])
+            if item.match_key not in overwriteable:
+                conflict("overwrite_blocked", [item.match_key])
         else:
-            pending.append((node, rounds))
+            if item.revision_id is not None:
+                conflict("match_changed", [item.match_key])
+            if node["status"] != "ready" or not all(arena_phases.complete(teams) for teams in node["teams"]):
+                conflict("match_not_ready", [item.match_key])
+        pending.append((node, rounds))
 
-    if existing:
-        if pending:
-            conflict("partial_replay", [row["match_key"] for row in existing])
-        return {"status": "already_saved", "matches": existing}
+    if not pending:
+        return {"status": "already_saved", "matches": [existing[key] for key in keys]}
+    if stale_unchanged:
+        conflict("partial_replay", stale_unchanged)
     if tournament.publication_status == "published":
         conflict("tournament_published", keys)
     if batch.bracket_revision != scope_revision(tournament, players, selection):
         conflict("bracket_changed", keys)
+    arena_phases.require_result_correction_approval(pending, batch.invalidated_results)
     if verify_only:
         return {"status": "not_saved", "matches": []}
-    saved = [arena_phases.append_result(tournament, node, rounds, db) for node, rounds in pending]
-    db.flush()
-    return {"status": "saved", "matches": [
-        receipt(row.match_key, row.winner_id, row.id, [row.attacker_registration_id, row.defender_registration_id])
-        for row in saved
-    ]}
+    saved = arena_phases.save_result_revisions(tournament, nodes, pending, db)
+    for row in saved:
+        existing[row.match_key] = receipt(row.match_key, row.winner_id, row.id,
+                                          [row.attacker_registration_id, row.defender_registration_id])
+    return {"status": "saved", "matches": [existing[key] for key in keys]}

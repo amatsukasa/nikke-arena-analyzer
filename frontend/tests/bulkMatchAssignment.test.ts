@@ -4,7 +4,7 @@ import { bracketFingerprint, phaseBracket, scopedNodes, teamSignature } from "..
 import { identifySide, proposeMatch, reviewBatch } from "../src/lib/bulkMatchAssignment.ts";
 import { powerGlyphs } from "../src/lib/bulkMatchPower.ts";
 import { DIGIT_BANK_VERSION } from "../src/lib/bulkMatchDigitBank.ts";
-import { applyRoundAnalysis, assignReviewCard, availableResultMatches, editReviewDraft, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal } from "../src/lib/bulkMatchReview.ts";
+import { applyRoundAnalysis, assignReviewCard, availableResultMatches, editReviewDraft, minimumResultImages, newReviewDraft, placeReviewCard, placeUnmatchedBySelectionOrder, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal } from "../src/lib/bulkMatchReview.ts";
 import {
   MATCH_PROFILE_ALGORITHM, REFERENCE_FORMAT, confirmedDeckProfiles, type BracketNode, type BracketSnapshot, type CardFeatures,
   type MatchReference, type ScannedMatch,
@@ -83,6 +83,32 @@ test("a single remaining quarterfinal is suggested without accepting or unlockin
   assert.deepEqual(reviewEligibility(accepted,quarterfinalSnapshot,quarterfinal,false).rows[3].assignmentBlocking,[]);
 });
 
+test("two saved quarterfinals permit two to four images and a confirmed replacement",()=>{
+  const current:BracketSnapshot={...quarterfinalSnapshot,nodes:quarterfinalSnapshot.nodes.map((match,index)=>index<2
+    ? {...match,status:"complete",winnerId:match.players[0],resultVersion:index+10,canOverwrite:true} : match)};
+  const matches=availableResultMatches(current,quarterfinal);
+  assert.equal(matches.length,4);
+  assert.equal(minimumResultImages(matches),2);
+  assert.equal(minimumResultImages(quarterfinalSnapshot.nodes),1);
+  const confirmed={...applyRoundAnalysis(quarterfinalDrafts[0],
+    {overall:"left",rows:["left","left","left","right","right"]}),confirmed:true};
+  const [review]=reviewEligibility([confirmed],current,quarterfinal,false).rows;
+  assert.equal(review.ready,true);
+  assert.equal(reviewPayload(confirmed,matches[0],current.tournamentId)?.resultVersion,10);
+  const protectedMatch={...matches[0],canOverwrite:false};
+  assert.equal(reviewPayload(confirmed,protectedMatch,current.tournamentId),null);
+  const dependent={...current,nodes:[{...matches[0],dependentResults:{"4:1":21,"2:1":23}},...current.nodes.slice(1)]};
+  const reversed={...applyRoundAnalysis(quarterfinalDrafts[0],
+    {overall:"right",rows:["right","right","right","left","left"]}),confirmed:true};
+  const [unchanged]=reviewEligibility([confirmed],dependent,quarterfinal,false).rows;
+  assert.equal(unchanged.ready,true);
+  assert.deepEqual(unchanged.invalidatedResults,{});
+  const [corrected]=reviewEligibility([reversed],dependent,quarterfinal,false).rows;
+  assert.equal(corrected.ready,true);
+  assert.deepEqual(corrected.invalidatedResults,{"4:1":21,"2:1":23});
+  assert.equal(reviewPayload(reversed,dependent.nodes[0],current.tournamentId)?.winnerId,dependent.nodes[0].players[1]);
+});
+
 test("remaining-slot fallback holds unfinished, stale, duplicate and ineligible batches",()=>{
   const evaluate=(drafts=quarterfinalDrafts,snapshot=quarterfinalSnapshot,stale=false)=>
     suggestRemainingQuarterfinal(snapshot,quarterfinal,reviewEligibility(drafts,snapshot,quarterfinal,stale),stale);
@@ -103,6 +129,87 @@ test("swapping a residual candidate with an occupied slot resets checks on both 
   const switched=placeReviewCard(drafts,4,"8:2",{imageIndex:4,nodeKey:"8:4"});
   assert.deepEqual(switched.map(item=>item.nodeKey),["8:1","8:4","8:3","8:2"]);
   for (const index of [1,3]) assert.equal(switched[index].confirmed,false);
+});
+
+test("provisional placements use the selected stage and group size and require explicit confirmation",()=>{
+  for (const [stage,group,count] of [[64,null,32],[64,1,4],[32,3,2],[16,6,1],[8,null,4],[4,null,2],[2,null,1]] as const) {
+    const scoped={stage,group};
+    const nodes=Array.from({length:count},(_,i)=>({...node,key:`${stage}:${(group===null ? 0 : (group-1)*count)+i+1}`,
+      stage,group:stage>=16 && group===null ? Math.floor(i/(stage/16))+1 : group,
+      players:[2*i+1,2*i+2] as BracketNode["players"]}));
+    const tournament:BracketSnapshot={...snapshot,registrationScope:stage>=16 ? "full_64" : "champion_8",nodes:nodes.toReversed()};
+    const records=nodes.map((_,index)=>newReviewDraft({...quarterfinalDrafts[3].proposal,index:count-index,
+      digest:`result-${index}`,issues:["no-reference"]}));
+    assert.equal(placeUnmatchedBySelectionOrder(records.slice(1),tournament,scoped).some(draft=>draft.nodeKey),false);
+    const placed=placeUnmatchedBySelectionOrder(records,tournament,scoped);
+    assert.deepEqual(placed.map(draft=>draft.nodeKey),nodes.map(match=>match.key));
+    assert.ok(placed.every(draft=>draft.provisionalPlacement && !draft.confirmed));
+    const evidence={overall:"left",rows:["left","right","left","right","left"]} as const;
+    const flagged={...placed[0],confirmed:true,roundAnalysis:"ready" as const,overall:evidence.overall,rounds:[...evidence.rows] as typeof placed[0]["rounds"]};
+    assert.deepEqual(reviewEligibility([flagged],tournament,scoped,false).rows[0].blocking,["provisional-placement"]);
+    assert.equal(reviewPayload(flagged,nodes[0],tournament.tournamentId),null);
+    const accepted={...applyRoundAnalysis(placed[0],{overall:evidence.overall,rows:[...evidence.rows]}),confirmed:true};
+    assert.equal(reviewPayload(accepted,nodes[0],tournament.tournamentId)?.winnerId,1);
+    if (count>1) {
+      const swapped=placeReviewCard(placed,placed[0].proposal.index,nodes[1].key,null);
+      assert.deepEqual(swapped.slice(0,2).map(draft=>draft.nodeKey),[nodes[1].key,nodes[0].key]);
+      assert.ok(swapped.every(draft=>draft.provisionalPlacement && !draft.confirmed));
+    }
+  }
+});
+
+test("provisional placements preserve existing choices and avoid malformed, duplicate and conflicting images",()=>{
+  const records=quarterfinalDrafts.map(draft=>newReviewDraft({...draft.proposal,status:"review",nodeKey:null,
+    imagePlayers:null,issues:["no-reference"]}));
+  const locked={...quarterfinalSnapshot,nodes:[{...quarterfinalSnapshot.nodes[0],status:"locked" as const},...quarterfinalSnapshot.nodes.slice(1)]};
+  assert.equal(placeUnmatchedBySelectionOrder(records,locked,quarterfinal),records);
+  assert.equal(placeUnmatchedBySelectionOrder(records,{...quarterfinalSnapshot,published:true},quarterfinal),records);
+  for (const changes of [{issues:["wrong-screen"]}, {issues:["power-conflict"]}, {issues:["participant-mismatch"]},
+    {digest:records[0].proposal.digest}, {imagePlayers:[8,7]}, {digest:""}] as const) {
+    const candidate=[...records.slice(0,3),{...records[3],proposal:{...records[3].proposal,...changes}}] as typeof records;
+    assert.equal(placeUnmatchedBySelectionOrder(candidate,quarterfinalSnapshot,quarterfinal),candidate);
+  }
+  const current={...quarterfinalSnapshot,nodes:quarterfinalSnapshot.nodes.map((match,index)=>index===3
+    ? {...match,status:"complete" as const,winnerId:match.players[0],resultVersion:21,canOverwrite:true} : match)};
+  const chosen=assignReviewCard(records[1],"8:1");
+  const partial=[records[0],chosen,records[2]];
+  const placed=placeUnmatchedBySelectionOrder(partial,current,quarterfinal);
+  assert.deepEqual(placed.map(draft=>draft.nodeKey),["8:2","8:1","8:3"]);
+  assert.equal(placed[1],chosen);
+});
+
+test("a full batch with saved references and only weak evidence is placed provisionally",()=>{
+  const weak={...bracketOrderImage,screen:"championship" as const,roundsDeferred:true as const,
+    winner:{...one,union:null,season:null,power:{...one.power,digits:null}},
+    left:{sideName:null,sideUnion:null},right:{sideName:null,sideUnion:null}};
+  const records=quarterfinalSnapshot.nodes.map((_,i)=>newReviewDraft(
+    proposeMatch({...weak,index:i+1,digest:`weak-${i}`},quarterfinalSnapshot,quarterfinal,refs)));
+  assert.ok(records.every(draft=>draft.nodeKey===null && draft.proposal.issues.includes("side-conflict") &&
+    !draft.proposal.issues.includes("no-reference")));
+  const placed=placeUnmatchedBySelectionOrder(records,quarterfinalSnapshot,quarterfinal);
+  assert.deepEqual(placed.map(draft=>draft.nodeKey),["8:1","8:2","8:3","8:4"]);
+  assert.ok(placed.every(draft=>draft.provisionalPlacement && !draft.confirmed));
+
+  const identified={...records[0],proposal:{...records[0].proposal,imagePlayers:[7,8] as [number,number]}};
+  const reordered=placeUnmatchedBySelectionOrder([identified,...records.slice(1)],quarterfinalSnapshot,quarterfinal);
+  assert.deepEqual(reordered.map(draft=>draft.nodeKey),["8:4","8:1","8:2","8:3"]);
+});
+
+test("positive evidence of different participants or power keeps a result out of provisional placement",()=>{
+  const disjoint=(column:number)=>Uint8Array.from({length:72*24},(_,i)=>i%72===column ? 255 : 0);
+  const a={...features(3,"2345678"),sideName:disjoint(10),sideUnion:disjoint(20)};
+  const b={...features(4,"2345679"),sideName:disjoint(40),sideUnion:disjoint(50)};
+  const known=[...refs,reference(3,a),reference(4,b)];
+  const differentPair=newReviewDraft(proposeMatch({...bracketOrderImage,left:a,right:b,winner:a},snapshot,filter,known));
+  assert.ok(differentPair.proposal.issues.includes("participant-mismatch"));
+  const otherGroup=newReviewDraft(proposeMatch({...bracketOrderImage,left:a,right:b,winner:a},snapshot,filter,known.slice(2)));
+  assert.ok(otherGroup.proposal.issues.includes("participant-mismatch"));
+  const inconsistentPower=newReviewDraft(proposeMatch({...bracketOrderImage,
+    winner:{...one,power:{...one.power,digits:"9999999"}}},snapshot,filter,refs));
+  assert.ok(inconsistentPower.proposal.issues.includes("power-conflict"));
+  for (const draft of [differentPair,otherGroup,inconsistentPower]) {
+    assert.equal(placeUnmatchedBySelectionOrder([draft],snapshot,filter)[0].nodeKey,null);
+  }
 });
 
 test("card assignment uses participant evidence before any win badges are available", () => {

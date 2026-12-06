@@ -70,19 +70,20 @@ class BulkMatchPostgresTest(unittest.TestCase):
                 if registered_phase == phase:
                     self.arena.append_registration(t, pid, phase, proof, self.teams(1), db)
 
-    def request(self, tid, stage=8, group=None, slots=None, reverse=False):
+    def request(self, tid, stage=8, group=None, slots=None, reverse=False, include_saved=False):
         with self.sessions() as db:
             t = db.get(self.models.Tournament, tid)
             players, nodes, _, _ = self.arena.context(t, db)
             scope = [row for row in nodes.values() if self.bulk.in_scope(row, stage, group)]
-            selected = [row for row in scope if row["status"] == "ready" and (slots is None or row["slot"] in slots)]
+            selected = [row for row in scope if (row["status"] == "ready" or include_saved and row["revision_id"] is not None)
+                        and (slots is None or row["slot"] in slots)]
             matches = []
             for node in selected:
                 a, b = node["participants"]
                 majority, minority = (b, a) if (node["slot"] % 2 == 0) != reverse else (a, b)
                 matches.append({"match_key": node["key"], "registration_phase": node["phase"], "upstream": node["upstream"],
                                 "attacker_id": a, "defender_id": b, "registration_ids": node["registration_ids"],
-                                "revision_id": None, "winner_id": majority, "rounds": [
+                                "revision_id": node["revision_id"], "winner_id": majority, "rounds": [
                                     {"round_number": i+1, "winner_id": pid}
                                     for i, pid in enumerate([majority, minority, majority, minority, majority])]})
             return {"stage": stage, "group": group, "bracket_revision": self.bulk.scope_revision(t, players, scope), "matches": matches}
@@ -98,10 +99,11 @@ class BulkMatchPostgresTest(unittest.TestCase):
         with self.sessions() as db:
             return self.arena.history(db.get(self.models.Tournament, tid), db)
 
-    def individual(self, tid, row, db):
+    def individual(self, tid, row, db, invalidated_results=None):
         return self.main.persist_arena_result(tid, row["match_key"], {
             "rounds": [outcome["winner_id"] for outcome in row["rounds"]], "upstream": row["upstream"],
             "registration_ids": row["registration_ids"], "revision_id": row["revision_id"],
+            "invalidated_results": invalidated_results,
         }, db, self.actor)
 
     def test_all_rounds_and_individual_parity(self):
@@ -188,6 +190,182 @@ class BulkMatchPostgresTest(unittest.TestCase):
         self.assertEqual(self.history(tid), committed)
         self.assertEqual(len(self.persist(tid, self.request(tid, 64, 2))["matches"]), 3)
         self.assertEqual(len(self.persist(tid, self.request(tid, 64))["matches"]), 28)
+
+    def test_mixed_batch_can_replace_confirmed_results_and_replay_atomically(self):
+        tid = self.fixture()
+        first = self.request(tid, slots={1, 2})
+        self.persist(tid, first)
+        batch = self.request(tid, include_saved=True)
+        self.assertEqual(len(batch["matches"]), 4)
+        replaced, unchanged, *new = batch["matches"]
+        self.assertIsNotNone(replaced["revision_id"])
+        self.assertIsNotNone(unchanged["revision_id"])
+        self.assertTrue(all(item["revision_id"] is None for item in new))
+        winner = replaced["defender_id"]
+        replaced["winner_id"] = winner
+        replaced["rounds"] = [{"round_number": rnd, "winner_id": winner} for rnd in range(1, 6)]
+        committed = self.history(tid)
+        without_approval = {**batch, "matches": [{**replaced, "revision_id": None}, unchanged, *new]}
+        with self.assertRaises(HTTPException) as blocked:
+            self.persist(tid, without_approval)
+        self.assertEqual(blocked.exception.detail["code"], "result_exists")
+        self.assertEqual(self.persist(tid, batch, verify=True)["status"], "not_saved")
+        self.assertEqual(self.history(tid), committed)
+
+        receipt = self.persist(tid, batch)
+        self.assertEqual(receipt["status"], "saved")
+        self.assertEqual(len(receipt["matches"]), 4)
+        by_key = {row["match_key"]: row for row in receipt["matches"]}
+        self.assertNotEqual(by_key["8:1"]["revision_id"], replaced["revision_id"])
+        self.assertEqual(by_key["8:1"]["winner_id"], winner)
+        self.assertEqual(by_key["8:2"]["revision_id"], unchanged["revision_id"])
+        self.assertEqual(self.persist(tid, batch, verify=True)["status"], "already_saved")
+        self.assertEqual(self.persist(tid, batch)["status"], "already_saved")
+        with self.sessions() as db:
+            tournament = db.get(self.models.Tournament, tid)
+            state = self.arena.state(tournament, db)
+            self.assertEqual(state["statistics"]["initial"]["matches"], 4)
+            self.assertEqual(state["matches"][4]["participants"][0], winner)
+        self.assertEqual(len(self.history(tid)["results"]), 5)
+
+    def test_overwrite_preserves_dependent_results_and_rejects_a_stale_revision(self):
+        tid = self.fixture()
+        self.persist(tid, self.request(tid, slots={1, 2}))
+        first = self.request(tid, slots={1}, include_saved=True, reverse=True)
+        self.persist(tid, first)
+        other = {**first, "matches": [{**first["matches"][0], "winner_id": first["matches"][0]["attacker_id"],
+                 "rounds": [{"round_number": rnd, "winner_id": first["matches"][0]["attacker_id"]} for rnd in range(1, 6)]}]}
+        with self.assertRaises(HTTPException) as stale:
+            self.persist(tid, other)
+        self.assertEqual(stale.exception.detail["code"], "match_changed")
+
+        self.persist(tid, self.request(tid, stage=4, slots={1}))
+        batch = self.request(tid, slots={1, 3}, include_saved=True)
+        with self.sessions() as db:
+            nodes = self.arena.context(db.get(self.models.Tournament, tid), db)[1]
+            self.assertIn("8:1", self.bulk.overwriteable_matches(nodes))
+        committed = self.history(tid)
+        with self.assertRaises(HTTPException) as protected:
+            self.persist(tid, batch)
+        self.assertEqual(protected.exception.detail, {"code": "result_impact_changed", "match_keys": ["4:1"]})
+        self.assertEqual(self.history(tid), committed)
+
+        correction = self.request(tid, slots={1, 3, 4}, include_saved=True, reverse=True)
+        winner = correction["matches"][0]["winner_id"]
+        correction["matches"][0]["rounds"] = [{"round_number": rnd, "winner_id": winner} for rnd in range(1, 6)]
+        semifinal = next(row for row in committed["results"] if row["key"] == "4:1")
+        receipt = self.persist(tid, correction)
+        self.assertEqual(receipt["status"], "saved")
+        self.assertEqual(self.persist(tid, correction, verify=True)["status"], "already_saved")
+        with self.sessions() as db:
+            state = self.arena.state(db.get(self.models.Tournament, tid), db)
+            active = {row["key"]: row for row in state["matches"]}
+            self.assertEqual(active["8:1"]["rounds"], [winner] * 5)
+            self.assertEqual(active["4:1"]["revision_id"], semifinal["id"])
+            self.assertEqual(active["4:1"]["rounds"], semifinal["rounds"])
+            self.assertTrue(active["4:1"]["result_needs_review"])
+            self.assertEqual(state["statistics"]["initial"]["matches"], 5)
+        winner_change = self.request(tid, slots={1}, include_saved=True)
+        winner_change["invalidated_results"] = {"4:1": semifinal["id"] + 1}
+        with self.assertRaises(HTTPException) as stale_impact:
+            self.persist(tid, winner_change)
+        self.assertEqual(stale_impact.exception.detail["code"], "result_impact_changed")
+        winner_change["invalidated_results"]["4:1"] = semifinal["id"]
+        self.assertEqual(self.persist(tid, winner_change)["status"], "saved")
+        self.assertEqual(self.persist(tid, winner_change, verify=True)["status"], "already_saved")
+        with self.sessions() as db:
+            nodes = self.arena.context(db.get(self.models.Tournament, tid), db)[1]
+            self.assertTrue(nodes["4:1"]["result_needs_reregistration"])
+            self.assertNotIn(-semifinal["id"], {match.id for match in self.arena.effective_matches(db, [tid])})
+
+    def test_same_winner_correction_preserves_final_decks_and_result(self):
+        tid = self.fixture()
+        self.persist(tid, self.request(tid))
+        self.persist(tid, self.request(tid, stage=4))
+        self.register_qualified(tid, "final")
+        final = self.persist(tid, self.request(tid, stage=2))["matches"][0]
+
+        correction = self.request(tid, stage=4, include_saved=True)
+        for match in correction["matches"]:
+            match["rounds"] = [{"round_number": rnd, "winner_id": match["winner_id"]} for rnd in range(1, 6)]
+        self.assertEqual(self.persist(tid, correction)["status"], "saved")
+        with self.sessions() as db:
+            state = self.arena.state(db.get(self.models.Tournament, tid), db)
+            active_final = next(row for row in state["matches"] if row["key"] == "2:1")
+            self.assertEqual(active_final["revision_id"], final["revision_id"])
+            self.assertEqual(active_final["registration_ids"], final["registration_ids"])
+            self.assertEqual(active_final["winner_id"], final["winner_id"])
+            self.assertEqual(state["statistics"]["final"]["matches"], 1)
+            self.assertTrue(active_final["result_needs_review"])
+        reviewed = self.request(tid, stage=2, include_saved=True)["matches"][0]
+        with self.sessions() as db:
+            self.individual(tid, reviewed, db)
+            active_final = self.arena.context(db.get(self.models.Tournament, tid), db)[1]["2:1"]
+            self.assertFalse(active_final["result_needs_review"])
+            self.assertEqual(active_final["registration_ids"], final["registration_ids"])
+
+    def test_correction_cascade_updates_registrations_and_trends_in_both_formats(self):
+        for mode, stages in (("champion_8", [8, 4, 2]), ("full_64", [64, 32, 16, 8, 4, 2])):
+            for index, stage in enumerate(stages):
+                with self.subTest(mode=mode, stage=stage):
+                    tid = self.fixture(mode)
+                    with self.sessions.begin() as db:
+                        tournament = db.get(self.models.Tournament, tid)
+                        tournament.championship = self.models.Championship(name="Advancement correction",
+                            date=tournament.date, created_by=1, deck_registration_phases=True,
+                            is_champion_arena=True, include_in_statistics=True)
+                    for current in stages:
+                        if current == 8 and mode == "full_64":
+                            self.register_qualified(tid, "best8")
+                        if current == 2:
+                            self.register_qualified(tid, "final")
+                        self.persist(tid, self.request(tid, current))
+                    original = self.request(tid, stage, slots={1}, include_saved=True)["matches"][0]
+                    winner_change = self.request(tid, stage, slots={1}, reverse=True, include_saved=True)
+                    affected_keys = [f"{remaining}:1" for remaining in stages[index + 1:]]
+                    with self.sessions() as db:
+                        tournament = db.get(self.models.Tournament, tid)
+                        old = self.arena.context(tournament, db)[1]
+                        phases = [phase for phase in self.arena.ANALYSIS_STAGES if self.arena.analysis_applicable(tournament, phase)]
+                        def trends_rounds():
+                            return sum(row["total_matches"] for phase in phases
+                                for row in self.main._trends_stats([tid], db, phase, "all")["team_usage"])
+                        before = trends_rounds()
+                    affected = {key: old[key]["revision_id"] for key in affected_keys}
+                    winner_change["invalidated_results"] = affected
+                    if index % 2:
+                        self.persist(tid, winner_change)
+                    else:
+                        with self.sessions() as db:
+                            self.individual(tid, winner_change["matches"][0], db, affected)
+                    with self.sessions() as db:
+                        tournament = db.get(self.models.Tournament, tid)
+                        _, nodes, qualifications, _ = self.arena.context(tournament, db)
+                        self.assertEqual([key for key in nodes if nodes[key]["result_needs_reregistration"]], affected_keys)
+                        self.assertEqual(before - trends_rounds(), 10 * len(affected))
+                        relevant = {match.id for match in self.arena.effective_matches(db, [tid])}
+                        self.assertTrue({-version for version in affected.values()}.isdisjoint(relevant))
+                        self.assertTrue(all(nodes[key]["revision_id"] == row["revision_id"] for key, row in old.items()
+                                            if key not in affected and key != original["match_key"]))
+                        if stage in (16, 4):
+                            entry = nodes[affected_keys[0]]
+                            phase = "best8" if stage == 16 else "final"
+                            new_winner = winner_change["matches"][0]["winner_id"]
+                            self.assertNotIn((original["winner_id"], phase), qualifications)
+                            self.assertIn((new_winner, phase), qualifications)
+                            self.assertIsNone(entry["registration_ids"][0])
+                            self.assertEqual(entry["registration_ids"][1], old[entry["key"]]["registration_ids"][1])
+                            self.arena.save_registration(tournament, new_winner, phase, {
+                                "qualification": qualifications[(new_winner, phase)], "revision_id": None,
+                                "teams": self.teams(1),
+                            }, db)
+                    if stage in (16, 4):
+                        self.persist(tid, self.request(tid, stage // 2, slots={1}))
+                        with self.sessions() as db:
+                            repaired = self.arena.context(db.get(self.models.Tournament, tid), db)[1][affected_keys[0]]
+                            self.assertFalse(repaired["result_needs_reregistration"])
+                            self.assertEqual(repaired["result_registration_ids"], repaired["registration_ids"])
+                            self.assertNotEqual(repaired["result_registration_ids"][0], old[repaired["key"]]["registration_ids"][0])
 
     def test_legacy_forms_and_unversioned_decks_are_excluded(self):
         tid = self.fixture()
@@ -398,7 +576,7 @@ class BulkMatchPostgresTest(unittest.TestCase):
                     first,second=self.pair(tid,save,other) if bulk_first else self.pair(tid,other,save)
                     if bulk_first:
                         self.assertEqual(first[0],200)
-                        self.assertEqual(second[0],409 if kind in ("bulk","individual","bulk_decks","deletion") else 200)
+                        self.assertEqual(second[0],409 if kind in ("bulk","individual","bulk_decks","deletion","upstream") else 200)
                     else:
                         self.assertEqual(first[0],409 if kind=="deletion" else 200)
                         self.assertEqual(second[0],200 if kind=="deletion" else 409)

@@ -229,7 +229,7 @@ class BulkReleasePostgresTest(unittest.TestCase):
                     before = self.history(tid)
                     bulk = lambda db: self.bulk(tid, request, db)
                     result = self.synchronized(tid, bulk, edit) if bulk_first else self.synchronized(tid, edit, bulk)
-                    expected = ((409, 200) if bulk_first else (200, 409)) if other == "subsequent" else (
+                    expected = (200, 200) if other == "subsequent" else (
                         (200, 200) if other == "correction" and bulk_first else (200, 409))
                     self.assertEqual(tuple(row[0] for row in result), expected)
                     after = self.history(tid)

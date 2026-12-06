@@ -3360,9 +3360,16 @@ def save_champion_teams(
         if missing:
             raise HTTPException(status_code=422, detail=f"Unknown character IDs: {missing}")
         if phase_initial:
-            arena_phases.append_registration(tournament, player.id, "initial", "initial", [
+            teams = [
                 {"team_number":number,"characters":[{"id":cid,"collection_level":level} for cid,level in zip(ids,collections)]}
-                for number,ids,collections,_ in normalized], db)
+                for number,ids,collections,_ in normalized]
+            latest = db.query(models.ArenaDeckRegistration).filter_by(
+                tournament_id=tournament_id, player_id=player.id, phase="initial"
+            ).order_by(models.ArenaDeckRegistration.id.desc()).first()
+            _, nodes, _, _ = arena_phases.context(tournament, db)
+            if latest is None or latest.teams != teams:
+                latest = arena_phases.append_registration(tournament, player.id, "initial", "initial", teams, db)
+            arena_phases.relink_registration_results(tournament, nodes, [latest], db)
         else:
             for extra_set in existing_sets[1:]:
                 db.delete(extra_set)
@@ -3452,7 +3459,7 @@ def champion_bracket_context(tournament_id: int, db: Session):
     tournament = db.query(models.Tournament).filter_by(id=tournament_id).one()
     if tournament.deck_registration_phases:
         players, nodes, _, _ = arena_phases.context(tournament, db)
-        matches = arena_phases.effective_matches(db, [tournament_id])
+        matches = arena_phases.effective_matches(db, [tournament_id], include_deck_reviews=True)
         stage = {8:"quarterfinal",4:"semifinal",2:"final"}
         return ({p.id:p for p in players}, {p.champion_slot:p.id for p in players},
             {(m.bracket_stage,m.bracket_slot):m for m in matches},
@@ -4375,7 +4382,7 @@ def get_tournament_bracket(
     # 全プレイヤーと試合結果を取得
     players = db.query(models.Player).filter(models.Player.tournament_id == tournament_id).all()
     player_by_seed = {p.seed_number: p for p in players}
-    matches = arena_phases.effective_matches(db, [tournament_id])
+    matches = arena_phases.effective_matches(db, [tournament_id], include_deck_reviews=True)
     
     def get_winner(p1_id, p2_id):
         if not p1_id or not p2_id:
@@ -6843,6 +6850,7 @@ def get_arena_phases(tournament_id: int, db: Session = Depends(get_db), current_
     players, nodes, _, _ = context_data
     state = arena_phases.state(tournament, db, context_data=context_data)
     state["bulk_result_revisions"] = bulk_match_results.scope_revisions(tournament, players, nodes)
+    state["bulk_result_overwrite_keys"] = sorted(bulk_match_results.overwriteable_matches(nodes))
     return state
 
 
@@ -6963,7 +6971,8 @@ def save_initial_arena_registration(tournament, player, teams, db, actor):
 def result_revision_payload(node, rounds, expected):
     if not isinstance(expected, dict):
         raise HTTPException(409, "Reload the bracket before saving a phase-aware match")
-    return {"rounds": rounds, "upstream": expected.get("upstream"), "registration_ids": expected.get("registration_ids"), "revision_id": expected.get("revision_id")}
+    return {"rounds": rounds, "upstream": expected.get("upstream"), "registration_ids": expected.get("registration_ids"),
+            "revision_id": expected.get("revision_id"), "invalidated_results": expected.get("invalidated_results")}
 
 
 @app.get("/api/tournaments/{tournament_id}/private-player-names")

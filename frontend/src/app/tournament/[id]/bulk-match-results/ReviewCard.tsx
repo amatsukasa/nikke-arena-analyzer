@@ -6,6 +6,7 @@ import MatchRoundRow from "@/components/MatchRoundRow";
 import { useI18n } from "@/i18n/I18nProvider";
 import { majorityOfRows } from "@/lib/bulkMatchAssignment";
 import { editReviewDraft, type ReviewDraft, type reviewEligibility } from "@/lib/bulkMatchReview";
+import { correctionWarning } from "@/lib/resultCorrection";
 import { createMatchPreview, type MatchPreviewRegion } from "@/lib/bulkMatchImage";
 import type { BracketSnapshot, CardFeatures, ImageSide } from "@/lib/bulkMatchTypes";
 
@@ -91,11 +92,14 @@ export default function ReviewCard({entry,row,title,roster,disabled,onUpdate,onP
         {editable && majority && majority!==draft.overall && <button className={button} type="button"
           onClick={()=>onUpdate(current=>editReviewDraft(current,{overall:majority}))}>{t("bulkMatch.recompute")}</button>}
         {row.winnerConflict && <p className="rounded-lg bg-warning-surface p-2 text-sm text-warning-emphasis">{t("bulkMatch.winnerConflict")}</p>}
+        {Object.keys(row.invalidatedResults).length>0 && <p className="whitespace-pre-line rounded-lg bg-warning-surface p-2 text-sm text-warning-emphasis">
+          {correctionWarning(Object.keys(row.invalidatedResults),t)}
+        </p>}
         {row.assignmentConflict && <p className="rounded-lg bg-warning-surface p-2 text-sm text-warning-emphasis">{t("bulkMatch.participantsConflict")}</p>}
         <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
           <input type="checkbox" checked={draft.confirmed} disabled={disabled || !!row.blocking.length}
             onChange={event=>{const confirmed=event.target.checked;onUpdate(current=>({...current,confirmed}));}} />
-          {t("bulkMatch.confirmRounds")}
+          {t(row.node?.canOverwrite ? "bulkMatch.confirmOverwriteRounds" : "bulkMatch.confirmRounds")}
         </label>
       </div>
     </div>
