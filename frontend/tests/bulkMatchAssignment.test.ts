@@ -7,7 +7,7 @@ import { DIGIT_BANK_VERSION } from "../src/lib/bulkMatchDigitBank.ts";
 import { applyRoundAnalysis, assignReviewCard, availableResultMatches, editReviewDraft, minimumResultImages, newReviewDraft, placeReviewCard, placeUnmatchedBySelectionOrder, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal } from "../src/lib/bulkMatchReview.ts";
 import {
   MATCH_PROFILE_ALGORITHM, REFERENCE_FORMAT, confirmedDeckProfiles, type BracketNode, type BracketSnapshot, type CardFeatures,
-  type MatchReference, type ScannedMatch,
+  type MatchReference, type RoundWins, type ScannedMatch,
 } from "../src/lib/bulkMatchTypes.ts";
 
 function vector(length: number, seed: number) {
@@ -250,6 +250,17 @@ test("manual image assignment maps left and right wins to the bracket order", ()
   const preview=reviewPayload(draft,node,snapshot.tournamentId);
   assert.deepEqual([preview?.attackerId,preview?.defenderId,preview?.winnerId],[1,2,2]);
   assert.deepEqual(preview?.rounds.map(row=>row.winnerId),[2,2,1,2,1]);
+});
+
+test("a missing or invalid round winner blocks a confirmed bulk result even with a majority", () => {
+  const assignment=assignReviewCard(newReviewDraft(proposeMatch(bracketOrderImage,snapshot,filter,[])),node.key);
+  for (const invalid of [null,"invalid" as unknown as RoundWins[4]]) {
+    const draft={...assignment,confirmed:true,rounds:["left","left","left","right",invalid] as RoundWins};
+    const [review]=reviewEligibility([draft],snapshot,filter,false).rows;
+    assert.equal(review.ready,false);
+    assert.ok(review.blocking.includes("rounds"));
+    assert.equal(reviewPayload(draft,node,snapshot.tournamentId),null);
+  }
 });
 
 test("a detected reversed player order blocks analysis and the payload", () => {

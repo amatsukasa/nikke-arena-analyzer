@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { matchEditorResultKey, normalizeChampionMatchAnalysis, normalizeFull64MatchAnalysis, selectMatchResultImage, validateMatchEditorResult } from "../src/lib/matchRegistration.ts";
+import { championMatchPayload, full64MatchPayload, matchEditorResultKey, normalizeChampionMatchAnalysis, normalizeFull64MatchAnalysis, normalizeRoundSelection, selectMatchResultImage, validateMatchEditorResult } from "../src/lib/matchRegistration.ts";
 
 const file = (name: string, size: number) => new File([new Uint8Array(size)], name, { type: "image/png" });
 
@@ -93,4 +93,19 @@ test("the editor preserves saved state through analysis errors and blocks duplic
   assert.match(editor, /if\(!preparedImage\|\|analysisInFlight\.current\)return/);
   assert.match(editor, /finally\{analysisInFlight\.current=false;\}/);
   assert.match(editor, /解析結果を反映しました。保存するまで確定されません。/);
+});
+
+test("an empty or invalid round selection cannot be saved by either individual editor", () => {
+  assert.equal(normalizeRoundSelection("left"), "left");
+  assert.equal(normalizeRoundSelection("right"), "right");
+  for (const raw of ["", "incorrect", "123"]) {
+    const result = {
+      rounds: ["left", "left", "left", "right", raw].map((value, index) =>
+        ({ roundNumber: index + 1, winner: normalizeRoundSelection(value) })),
+      issues: [],
+    };
+    assert.equal(result.rounds[4].winner, null);
+    assert.throws(() => championMatchPayload(result, 10, 20), /未判定/);
+    assert.throws(() => full64MatchPayload(result, 1, "Best 64", 1, 2), /未判定/);
+  }
 });

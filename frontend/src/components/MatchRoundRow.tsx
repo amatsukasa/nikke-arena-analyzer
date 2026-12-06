@@ -1,4 +1,4 @@
-import type { MatchEditorRound, MatchSide } from "../lib/matchRegistration";
+import { normalizeRoundSelection, type MatchEditorRound, type MatchSide } from "../lib/matchRegistration";
 
 export default function MatchRoundRow({round,label,leftWin,rightWin,unknown,busy,onChange}: {
   round:MatchEditorRound;label:string;leftWin:string;rightWin:string;unknown:string;busy?:boolean;
@@ -11,7 +11,7 @@ export default function MatchRoundRow({round,label,leftWin,rightWin,unknown,busy
     <b>R{round.roundNumber}</b>
     <span className={`rounded-md px-1 py-1 text-xs font-black tracking-wide ${tone("left")}`}>{choice("left")}</span>
     {onChange ? <select aria-label={label} disabled={busy} value={round.winner??""}
-      onChange={event=>onChange(event.target.value==="left" || event.target.value==="right" ? event.target.value : null)}
+      onChange={event=>onChange(normalizeRoundSelection(event.target.value))}
       className="theme-field w-full min-w-0 rounded-md p-2 text-xs">
       <option value="">{unknown}</option><option value="left">{leftWin}</option><option value="right">{rightWin}</option>
     </select> : <span className="min-w-0 break-words text-xs text-muted">{round.winner==="left"?leftWin:round.winner==="right"?rightWin:unknown}</span>}

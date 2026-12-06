@@ -24,6 +24,9 @@ export function decodeDigitBank(payload: unknown): DigitBank | null {
 
 /** Shared read-only deployment asset. No image or user data is included in this request. */
 export function loadMatchDigitBank() {
+  if (process.env.NEXT_PUBLIC_BULK_MATCH_DIGIT_BANK_DISABLED === "1") {
+    return Promise.resolve(null);
+  }
   cached ??= fetch(ASSET,{cache:"force-cache",credentials:"same-origin"})
     .then(async response => response.ok ? decodeDigitBank(await response.json()) : null)
     .catch(()=>null);
