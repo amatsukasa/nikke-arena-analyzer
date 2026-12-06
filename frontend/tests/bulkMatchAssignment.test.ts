@@ -153,6 +153,17 @@ test("a detected reversed player order blocks analysis and the payload", () => {
   assert.equal(reviewPayload(draft,node,snapshot.tournamentId),null);
 });
 
+test("a manual move to a different inferred pair can continue but needs individual confirmation",()=>{
+  const drafts=placeReviewCard(quarterfinalDrafts,1,"8:2",null);
+  const rows=reviewEligibility(drafts,quarterfinalSnapshot,quarterfinal,false).rows;
+  assert.equal(rows[0].assignmentConflict,true);
+  assert.equal(rows[1].assignmentConflict,true);
+  assert.deepEqual(rows[0].assignmentBlocking,[]);
+  const withoutReference=newReviewDraft({...quarterfinalDrafts[3].proposal,imagePlayers:null});
+  const assigned=assignReviewCard(withoutReference,"8:4");
+  assert.equal(reviewEligibility([assigned],quarterfinalSnapshot,quarterfinal,false).rows[0].assignmentConflict,false);
+});
+
 test("publishing, stale brackets, registered results and duplicate inputs block confirmed drafts", () => {
   const auto=newReviewDraft(proposeMatch(bracketOrderImage,snapshot,filter,refs));
   const draft={...auto,confirmed:true};

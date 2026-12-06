@@ -35,7 +35,9 @@ export function nodeGroup(stage: MatchStage, slot: number): number | null {
   return stage >= 16 ? Math.floor((slot-1)/(stage/16))+1 : null;
 }
 
-export function phaseBracket(tournamentId: number, published: boolean, payload: { players: ApiPlayer[]; matches: ApiNode[] }): BracketSnapshot {
+export function phaseBracket(tournamentId: number, published: boolean, payload: {
+  players: ApiPlayer[]; matches: ApiNode[]; bulk_result_revisions?: Record<string,string>;
+}): BracketSnapshot {
   if (!Array.isArray(payload.players) || !Array.isArray(payload.matches)) throw new Error("Invalid phase bracket");
   const nodes = payload.matches.map((match): BracketNode => {
     if (!MATCH_STAGES.includes(match.remaining) || !positiveId(match.slot)
@@ -56,7 +58,7 @@ export function phaseBracket(tournamentId: number, published: boolean, payload: 
       upstream: match.upstream,
     };
   });
-  return { tournamentId, published, roster: rosterOf(payload.players), nodes };
+  return { tournamentId, published, roster: rosterOf(payload.players), nodes, bulkResultRevisions:payload.bulk_result_revisions };
 }
 
 function rosterOf(players: ApiPlayer[]) {
@@ -119,5 +121,6 @@ export function expectedNodeCount({stage,group}: MatchFilter) {
 
 export function bracketFingerprint(snapshot: BracketSnapshot, filter: MatchFilter) {
   return JSON.stringify([snapshot.tournamentId,snapshot.registrationScope,snapshot.published,filter,
-    scopedNodes(snapshot,filter).toSorted((a,b)=>a.key.localeCompare(b.key))]);
+    scopedNodes(snapshot,filter).toSorted((a,b)=>a.key.localeCompare(b.key)),
+    snapshot.bulkResultRevisions?.[`${filter.stage}:${filter.group ?? 0}`] ?? null]);
 }

@@ -89,7 +89,12 @@ export function reviewEligibility(drafts:ReviewDraft[], snapshot:BracketSnapshot
     const proposedWinner=draft.proposal.nodeKey===draft.nodeKey && ["candidate","likely"].includes(draft.proposal.status)
       ? draft.proposal.candidates[0]?.playerId : null;
     const winnerConflict=!!observedWinner && !!proposedWinner && observedWinner!==proposedWinner;
-    return {draft,node,assignmentBlocking,blocking,winnerConflict,ready:!!node && draft.confirmed && blocking.length===0};
+    const inferredPlayers=draft.proposal.imagePlayers;
+    const assignmentConflict=!!node && draft.manuallyAssigned && (
+      (inferredPlayers!==null && inferredPlayers.some(id=>!node.players.includes(id))) ||
+      (["candidate","likely"].includes(draft.proposal.status) && draft.proposal.nodeKey!==node.key)
+    );
+    return {draft,node,assignmentBlocking,blocking,winnerConflict,assignmentConflict,ready:!!node && draft.confirmed && blocking.length===0};
   });
   const assigned=new Set(drafts.map(draft=>draft.nodeKey));
   return { rows,missing:nodes.filter(node=>node.status!=="complete" && !assigned.has(node.key)) };

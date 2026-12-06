@@ -131,7 +131,8 @@ async function storeConfirmed(session: ReferenceSession, tournamentId: number, i
     const { snapshotRevision: _snapshot, ...identity } = source;
     const unbound=identity.kind==="bulk-deck" && !identity.evidence;
     return {
-      id: await digest([session.accountId, tournamentId, playerId, MATCH_PROFILE_ALGORITHM, identity, unbound ? null : features]),
+      id: await digest([session.accountId, tournamentId, playerId, MATCH_PROFILE_ALGORITHM, identity,
+        unbound || identity.kind==="saved-result" ? null : features]),
       format: REFERENCE_FORMAT, algorithm: MATCH_PROFILE_ALGORITHM, accountId: session.accountId,
       tournamentId, playerId, source, features, createdAt: now, expiresAt: now + REFERENCE_TTL,
     };

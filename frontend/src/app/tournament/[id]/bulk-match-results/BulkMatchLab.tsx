@@ -12,14 +12,17 @@ import { proposeMatch } from "@/lib/bulkMatchAssignment";
 import { createMatchPreview, readMatchRounds, scanMatchAssignment, MATCH_IMAGE_TYPES } from "@/lib/bulkMatchImage";
 import { loadMatchDigitBank } from "@/lib/bulkMatchDigitBank";
 import { listMatchReferences, referenceSession, type ReferenceSession } from "@/lib/bulkMatchStorage";
+import { BulkSaveRejected, makeSavePlan, requestBulkSave, resultScopeRevision,
+  storeBulkResultReferences, type SavedResults, type SavePlan } from "@/lib/bulkMatchSave";
 import { applyRoundAnalysis, availableResultMatches, newReviewDraft, placeReviewCard, reviewEligibility, reviewPayload, suggestRemainingQuarterfinal, type ReviewDraft } from "@/lib/bulkMatchReview";
-import type { BracketSnapshot, MatchReference, MatchStage } from "@/lib/bulkMatchTypes";
+import { BULK_MATCH_SAVE_ENABLED, type BracketSnapshot, type MatchReference, type MatchStage } from "@/lib/bulkMatchTypes";
 import ReviewCard, { ImagePreview, type ImageEntry } from "./ReviewCard";
 import AssignmentBoard, { matchNumber } from "./AssignmentBoard";
 
 const control="bulk-deck-button control-focus";
 const blank:MatchFilter={stage:64,group:null};
 type Status = "loadFailed" | "limit" | "replacementLimit" | "scopeChanged" | "cancelled" | "refreshed";
+type SaveNotice = "saving"|"verifying"|"saveFailed"|"saveUnknown"|"verifiedNotSaved"|"saveConflict";
 class PermissionLost extends Error {}
 
 function defaultMatchGroup(snapshot:BracketSnapshot,stage:MatchStage,preferred:number|null) {
@@ -75,6 +78,11 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const [reviewOnly,setReviewOnly]=useState(false);
   const [preview,setPreview]=useState<ImageEntry|null>(null);
   const [payload,setPayload]=useState<string|null>(null);
+  const [pendingSave,setPendingSave]=useState<SavePlan|null>(null);
+  const [savedResults,setSavedResults]=useState<SavedResults|null>(null);
+  const [saveNotice,setSaveNotice]=useState<SaveNotice|null>(null);
+  const [conflicts,setConflicts]=useState<string[]>([]);
+  const saveLocked=busy || pendingSave!==null;
   const controller=useRef<AbortController|null>(null), analyzed=useRef(""), nextIndex=useRef(0);
   const listRef=useRef<HTMLElement>(null);
   const replacementFiles=useRef<HTMLInputElement>(null);
@@ -93,9 +101,10 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
 
   const clearWorkspace=useCallback(()=>{
     setExpired(true);setImages([]);setPayload(null);setPreview(null);setStep("assignment");
+    setPendingSave(null);setSavedResults(null);setSaveNotice(null);setConflicts([]);
   },[]);
 
-  const fromApi=useCallback(async (signal?:AbortSignal) => {
+  const fromApi=useCallback(async (signal?:AbortSignal,afterSave=false) => {
     if (!session.active()) throw new Error("Session ended");
     try {
       const path=`/api/tournaments/${tournamentId}`;
@@ -110,7 +119,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       if (!session.active()) throw new PermissionLost();
       return {...result,registrationScope:detail.registration_scope};
     } catch(error) {
-      if (error instanceof PermissionLost && !signal?.aborted) clearWorkspace();
+      if (error instanceof PermissionLost && !signal?.aborted && !afterSave) clearWorkspace();
       throw error;
     }
   },[admin,clearWorkspace,session,tournamentId]);
@@ -147,7 +156,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   },[clearWorkspace,fromApi,session,tournamentId,initialGroup,initialStage]);
 
   useEffect(()=>{
-    if (!images.length || stale || busy) return;
+    if (!images.length || stale || busy || pendingSave) return;
     const recheck=async ()=>{
       if (document.visibilityState!=="visible" || source.current) return;
       const pending=new AbortController();
@@ -169,7 +178,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
       window.removeEventListener("focus",recheck);
       document.removeEventListener("visibilitychange",recheck);
     };
-  },[busy,filter,fromApi,images.length,stale]);
+  },[busy,filter,fromApi,images.length,pendingSave,stale]);
 
   async function scan(files:File[], replaceIndex?:number, restart=false) {
     if (!snapshot || !session.active() || controller.current || !files.length) return;
@@ -210,7 +219,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         const thumbnail=image.format==="result" ? await createMatchPreview(file,"modal",true) : null;
         if (operation.signal.aborted || !session.active()) break;
         const draft=newReviewDraft(proposeMatch(image,current,filter,available));
-        const entry={index,file,draft,thumbnail};
+        const entry={index,file,draft,thumbnail,winnerFeatures:BULK_MATCH_SAVE_ENABLED && image.format==="result" ? image.winner : undefined};
         if (restart) replacements.push(entry);
         else setImages(previous=>replaceIndex===undefined ? [...previous,entry]
           : previous.map(item=>item.index===replaceIndex ? entry : item));
@@ -255,7 +264,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         if(operation.signal.aborted || !session.active()) return;
         const evidence=await readMatchRounds(entry.file);
         if(operation.signal.aborted || !session.active()) return;
-        completed.push({...entry,draft:applyRoundAnalysis(entry.draft,evidence)});
+        completed.push({...entry,draft:applyRoundAnalysis(entry.draft,evidence),observedOverall:evidence?.overall});
         setProgress({done:completed.length,total:images.length});
       }
       const latest=await fromApi(operation.signal);
@@ -274,7 +283,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   }
 
   async function refresh(previewPayload=false) {
-    if (controller.current) return;
+    if (controller.current || pendingSave) return;
     const operation=new AbortController();
     controller.current=operation;
     setBusy(true); setStatus(null); setPayload(null);
@@ -299,6 +308,57 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
     }
   }
 
+  async function save(verify=false) {
+    if (!snapshot || controller.current || (verify ? !pendingSave : !!pendingSave || stale || eligible!==images.length || !eligible)) return;
+    if (!verify && !window.confirm(t("bulkMatch.saveConfirm",{matches:eligible,rounds:eligible*5}))) return;
+    const operation=new AbortController();
+    controller.current=operation;
+    setBusy(true);setStatus(null);setConflicts([]);setSaveNotice(verify ? "verifying" : "saving");
+    let plan=pendingSave;
+    let posted=false;
+    try {
+      if (!verify) {
+        const [current,available]=await Promise.all([fromApi(operation.signal),localRefs()]);
+        if (operation.signal.aborted || !session.active()) return;
+        setSnapshot(current);
+        if (bracketFingerprint(current,filter)!==analyzed.current || referenceFingerprint(available)!==analyzedRefs.current) {
+          setSaveNotice(null);setStatus("scopeChanged");setStale(true);return;
+        }
+        plan=makeSavePlan(images,current,filter);
+        if (!plan || plan.body.matches.length!==eligible) {
+          setSaveNotice("saveFailed");return;
+        }
+      }
+      if (!plan || !session.active() || operation.signal.aborted) return;
+      posted=true;
+      const saved=await requestBulkSave(plan,verify,operation.signal);
+      if (operation.signal.aborted || !session.active()) return;
+      setPendingSave(null);
+      if (saved==="not_saved") {
+        setSaveNotice("verifiedNotSaved");return;
+      }
+      setSavedResults(saved);setSaveNotice(null);setImages([]);setPreview(null);setProgress(null);
+      const [fresh]=await Promise.allSettled([fromApi(operation.signal,true),storeBulkResultReferences(session,plan,saved)]);
+      if(fresh.status==="fulfilled" && session.active() && !operation.signal.aborted) setSnapshot(fresh.value);
+    } catch(error) {
+      if (operation.signal.aborted || !session.active()) return;
+      if (error instanceof BulkSaveRejected) {
+        setConflicts(error.matchKeys);
+        if (verify && error.status!==409 && error.status!==422) {
+          setSaveNotice("saveUnknown");
+        } else {
+          setPendingSave(null);
+          setSaveNotice(error.status===409 ? "saveConflict" : "saveFailed");
+          if(error.status===409) setStale(true);
+        }
+      } else if (posted && plan) {
+        setPendingSave(plan);setSaveNotice("saveUnknown");
+      } else setSaveNotice("saveFailed");
+    } finally {
+      if (controller.current===operation) {controller.current=null;setBusy(false);}
+    }
+  }
+
   function changeFilter(value:MatchFilter) {
     if (images.length && !window.confirm(t("bulkMatch.discardScope"))) return;
     analyzed.current=""; analyzedRefs.current=""; lastReview.current=null;
@@ -307,6 +367,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   }
 
   function update(index:number, callback:(draft:ReviewDraft)=>ReviewDraft) {
+    if (controller.current || pendingSave) return;
     setPayload(null);
     setImages(previous=>previous.map(entry=>entry.index===index ? {...entry,draft:callback(entry.draft)} : entry));
   }
@@ -329,7 +390,10 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const unassigned=images.filter(entry=>!entry.draft.nodeKey && entry.index!==remaining?.imageIndex).length;
   const visible=checks?.rows.filter(row=>!reviewOnly || !row.ready) ?? [];
   const assigned=checks?.rows.filter(row=>row.assignmentBlocking.length===0).length ?? 0;
-  const canConfirmAll=checks?.rows.some(row=>!row.draft.confirmed && row.blocking.length===0 && !row.winnerConflict);
+  const canConfirmAll=checks?.rows.some(row=>!row.draft.confirmed && row.blocking.length===0 && !row.winnerConflict && !row.assignmentConflict);
+  const canSaveScope=!!snapshot && !!resultScopeRevision(snapshot,filter) &&
+    !checks?.rows.some(row=>row.node && row.node.deckVersions.some(id=>!id));
+  const backHref=`/tournament/${tournamentId}${filter.group ? "?tab="+filter.group : filter.stage<=8 || initialStage===8 ? "?tab=champion" : ""}`;
   const roundOrder=new Map(nodes.map((node,index)=>[node.key,index]));
   const nextReview=()=> {
     const targets=Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-open-review]") ?? []);
@@ -337,9 +401,16 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
     const next=targets[(current+1)%targets.length];
     if (next) {lastReview.current=next.dataset.openReview ?? null;next.focus();}
   };
+  if(savedResults) return <main className="mx-auto max-w-3xl space-y-4 p-5 md:p-8">
+    <h1 className="text-2xl font-bold">{t("bulkMatch.title")}</h1>
+    <p role="status" className="rounded-lg bg-success-surface p-4 text-success-bright">
+      {t(savedResults.status==="saved" ? "bulkMatch.saveComplete" : "bulkMatch.alreadySaved",
+        {matches:savedResults.matches.length,rounds:savedResults.matches.length*5})}
+    </p>
+    <Link href={backHref} className="text-info-bright underline">{t("bulkMatch.back")}</Link>
+  </main>;
   return <main className="mx-auto max-w-7xl space-y-5 p-4 pb-20 md:p-8">
-    <Link href={`/tournament/${tournamentId}${initialGroup ? "?tab="+initialGroup : initialStage===8 ? "?tab=champion" : ""}`}
-      className="text-info-bright underline">{t("bulkMatch.back")}</Link>
+    {!saveLocked && <Link href={backHref} className="text-info-bright underline">{t("bulkMatch.back")}</Link>}
     <header>
       <h1 className="text-2xl font-bold md:text-3xl">{t("bulkMatch.title")}</h1>
     </header>
@@ -372,7 +443,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
             {[1,2,3,4,5,6,7,8].map(group=><option key={group}>{group}</option>)}
           </select>
         </label>}
-        <button className={`${control} inline-flex items-center gap-2`} disabled={busy} aria-describedby="bulk-match-refresh-help" onClick={()=>void refresh()}>
+        <button className={`${control} inline-flex items-center gap-2`} disabled={saveLocked} aria-describedby="bulk-match-refresh-help" onClick={()=>void refresh()}>
           <RefreshCw size={15} aria-hidden="true"/> {t("bulkMatch.refresh")}
         </button>
       </div>
@@ -450,7 +521,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
           <p aria-live="polite" className="text-sm text-muted">{t("bulkMatch.confirmed")} {eligible}/{images.length}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button className={`${control} inline-flex items-center gap-2`} disabled={busy} onClick={()=>{setPayload(null);setStep("assignment");}}>
+          <button className={`${control} inline-flex items-center gap-2`} disabled={saveLocked} onClick={()=>{setPayload(null);setStep("assignment");}}>
             <ArrowLeft size={15}/> {t("bulkMatch.backToAssignments")}
           </button>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={reviewOnly} onChange={event=>setReviewOnly(event.target.checked)}/>{t("bulkMatch.reviewOnly")}</label>
@@ -461,18 +532,28 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
         const entry=images.find(item=>item.index===row.draft.proposal.index);
         if(!entry) return null;
         return <ReviewCard key={entry.index} entry={entry} row={row} title={nodeLabel(row.draft.nodeKey ?? "")}
-          roster={roster} disabled={busy} onUpdate={callback=>update(entry.index,callback)}
+          roster={roster} disabled={saveLocked} onUpdate={callback=>update(entry.index,callback)}
           onPreview={()=>setPreview(entry)} />;
       })}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className={`${control} inline-flex items-center gap-2`} disabled={!canConfirmAll || busy || stale} onClick={()=>{
-          const candidates=new Set(checks.rows.filter(row=>row.blocking.length===0 && !row.winnerConflict).map(row=>row.draft.proposal.index));
+        <button type="button" className={`${control} inline-flex items-center gap-2`} disabled={!canConfirmAll || saveLocked || stale} onClick={()=>{
+          const candidates=new Set(checks.rows.filter(row=>row.blocking.length===0 && !row.winnerConflict && !row.assignmentConflict).map(row=>row.draft.proposal.index));
           setPayload(null);
           setImages(previous=>previous.map(entry=>candidates.has(entry.index) ? {...entry,draft:{...entry.draft,confirmed:true}} : entry));
         }}><CheckCheck size={16}/> {t("bulkMatch.confirmAll")}</button>
-        <button type="button" className={control} disabled={eligible!==images.length || eligible===0 || busy || stale}
-          onClick={()=>void refresh(true)}>{t("bulkMatch.payload")}</button>
+        {BULK_MATCH_SAVE_ENABLED ? <>
+          <p className="self-center text-sm text-muted">{t("bulkMatch.saveCount",{matches:eligible,rounds:eligible*5})}</p>
+          <button type="button" className={control} disabled={!canSaveScope || eligible!==images.length || !eligible || saveLocked || stale}
+            onClick={()=>void save()}>{t("bulkMatch.save")}</button>
+        </> : <button type="button" className={control} disabled={eligible!==images.length || eligible===0 || busy || stale}
+          onClick={()=>void refresh(true)}>{t("bulkMatch.payload")}</button>}
       </div>
+      {BULK_MATCH_SAVE_ENABLED && !canSaveScope && <p className="text-sm text-warning-emphasis">{t("bulkMatch.saveUnsupported")}</p>}
+      {saveNotice && <div role="status" className="space-y-2 rounded-lg border border-line bg-surface-raised p-3">
+        <p>{t("bulkMatch."+saveNotice)}</p>
+        {!!conflicts.length && <ul>{conflicts.map(key=><li key={key}>{nodeLabel(key)}</li>)}</ul>}
+        {pendingSave && <button type="button" className={control} disabled={busy} onClick={()=>void save(true)}>{t("bulkMatch.verifySave")}</button>}
+      </div>}
       {payload && <section aria-label={t("bulkMatch.payload")} className="space-y-2 rounded-lg border border-line p-3">
         <h3 className="font-bold">{t("bulkMatch.payload")}</h3>
         <pre className="max-h-80 overflow-auto rounded bg-surface-inset p-3 text-xs">{payload}</pre>

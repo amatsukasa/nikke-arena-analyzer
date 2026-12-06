@@ -1,6 +1,7 @@
 import type { BulkDeckPhase } from "./bulkDeckScope";
 
 export const BULK_MATCH_ENABLED = process.env.NEXT_PUBLIC_BULK_MATCH_LAB === "1";
+export const BULK_MATCH_SAVE_ENABLED = process.env.NEXT_PUBLIC_BULK_MATCH_SAVE === "1";
 export const REFERENCE_FORMAT = 1;
 export const MATCH_PROFILE_ALGORITHM = "nikke-card-ja-v1";
 export const REFERENCE_TTL = 30 * 24 * 60 * 60 * 1000;
@@ -77,6 +78,7 @@ export type BracketSnapshot = {
   published: boolean;
   roster: { id: number; label: string; iconUrl?: string | null }[];
   nodes: BracketNode[];
+  bulkResultRevisions?: Record<string,string>;
 };
 
 export type RoundWins = [ImageSide | null, ImageSide | null, ImageSide | null, ImageSide | null, ImageSide | null];
