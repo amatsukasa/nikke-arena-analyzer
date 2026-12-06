@@ -256,7 +256,7 @@ from services.champion_bracket import (
     participant_ids,
 )
 from services.champion_result import normalize_champion_result
-from services import arena_phases
+from services import arena_phases, bulk_match_results
 from services.champion_publication import validate_champion_publication
 from copy import deepcopy
 from services import composition_analytics, cross_analytics, registration_adoption, team_statistics_display
@@ -6835,7 +6835,55 @@ def arena_access(tournament_id, db, current_user, write=False):
 
 @app.get("/api/tournaments/{tournament_id}/arena-phases")
 def get_arena_phases(tournament_id: int, db: Session = Depends(get_db), current_user: models.AppUser | None = Depends(auth_module.get_current_user_optional)):
-    return arena_phases.state(arena_access(tournament_id, db, current_user), db)
+    tournament = arena_access(tournament_id, db, current_user)
+    if not bulk_match_results.enabled() or not current_user or (
+            current_user.role != "admin" and tournament.created_by != current_user.id):
+        return arena_phases.state(tournament, db)
+    context_data = arena_phases.context(tournament, db)
+    players, nodes, _, _ = context_data
+    state = arena_phases.state(tournament, db, context_data=context_data)
+    state["bulk_result_revisions"] = bulk_match_results.scope_revisions(tournament, players, nodes)
+    return state
+
+
+@app.post("/api/tournaments/{tournament_id}/arena-phases/bulk-results")
+async def post_arena_bulk_results(tournament_id: int, request: Request, db: Session = Depends(get_db),
+                                  current_user: models.AppUser = Depends(auth_module.get_current_user)):
+    if not bulk_match_results.enabled():
+        raise HTTPException(404, "Not found")
+    batch = await bulk_match_results.read_batch(request)
+    return await run_in_threadpool(persist_arena_bulk_results, tournament_id, batch, db, current_user)
+
+
+@app.post("/api/tournaments/{tournament_id}/arena-phases/bulk-results/verify")
+async def verify_arena_bulk_results(tournament_id: int, request: Request, db: Session = Depends(get_db),
+                                    current_user: models.AppUser = Depends(auth_module.get_current_user)):
+    if not bulk_match_results.enabled():
+        raise HTTPException(404, "Not found")
+    batch = await bulk_match_results.read_batch(request)
+    return await run_in_threadpool(persist_arena_bulk_results, tournament_id, batch, db, current_user, verify_only=True)
+
+
+def persist_arena_bulk_results(tournament_id, batch, db, current_user, *, verify_only=False):
+    if not bulk_match_results.enabled():
+        raise HTTPException(404, "Not found")
+    try:
+        tournament = require_tournament_manager(tournament_id, db, current_user, lock=True)
+        if not arena_phases.supported(tournament) or tournament.registration_scope not in ("full_64", "champion_8"):
+            raise HTTPException(409, {"code": "unsupported_format"})
+        if not verify_only:
+            require_unpublished_champion_edit(tournament)
+        response = bulk_match_results.process_batch(tournament, batch, db, verify_only=verify_only)
+        if response["status"] == "saved":
+            db.commit()
+        else:
+            db.rollback()
+    except Exception:
+        db.rollback()
+        raise
+    if response["status"] == "saved":
+        invalidate_dashboard_cache_safely(tournament_id)
+    return response
 
 
 @app.put("/api/tournaments/{tournament_id}/arena-phases/players/{player_id}/{phase}")

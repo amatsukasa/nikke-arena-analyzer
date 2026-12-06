@@ -281,8 +281,8 @@ def phase_statistics(phase, nodes, player_decks):
         "characters": [{"id": cid, "adoptions": adoption[cid], "wins": wins[cid], "played": played[cid]} for cid in sorted(set(adoption) | set(played))]}
 
 
-def state(tournament, db):
-    players, nodes, qualifications, registration = context(tournament, db)
+def state(tournament, db, *, context_data=None):
+    players, nodes, qualifications, registration = context(tournament, db) if context_data is None else context_data
     phases = ["initial", "final"] if tournament.registration_scope == "champion_8" else list(PHASES)
     deck_entries = []
     for player in players:
@@ -391,13 +391,20 @@ def save_result(tournament, key, payload, db):
     rounds = payload.get("rounds")
     if not isinstance(rounds, list) or len(rounds) != 5 or any(type(pid) is not int or pid not in participants for pid in rounds):
         raise HTTPException(422, "Exactly five participant round winners are required")
-    winner = participants[0] if rounds.count(participants[0]) >= 3 else participants[1]
-    db.add(models.ArenaMatchRevision(tournament_id=tournament.id, match_key=key, phase=node["phase"], upstream=node["upstream"],
-        attacker_id=participants[0], defender_id=participants[1], winner_id=winner,
-        attacker_registration_id=node["registration_ids"][0], defender_registration_id=node["registration_ids"][1],
-        attacker_teams=node["teams"][0], defender_teams=node["teams"][1], rounds=rounds))
+    append_result(tournament, node, rounds, db)
     db.commit()
     return state(tournament, db)
+
+
+def append_result(tournament, node, rounds, db):
+    participants = node["participants"]
+    winner = participants[0] if rounds.count(participants[0]) >= 3 else participants[1]
+    result = models.ArenaMatchRevision(tournament_id=tournament.id, match_key=node["key"], phase=node["phase"], upstream=node["upstream"],
+        attacker_id=participants[0], defender_id=participants[1], winner_id=winner,
+        attacker_registration_id=node["registration_ids"][0], defender_registration_id=node["registration_ids"][1],
+        attacker_teams=node["teams"][0], defender_teams=node["teams"][1], rounds=rounds)
+    db.add(result)
+    return result
 
 
 def history(tournament, db):
