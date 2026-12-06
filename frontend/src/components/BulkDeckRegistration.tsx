@@ -12,6 +12,8 @@ import { BULK_DECK_CALIBRATION } from "../lib/bulkDeckProfile";
 import { useBulkDeckAnalysis, type BulkDeckAssignment } from "../hooks/useBulkDeckAnalysis";
 import BulkDeckResults from "./BulkDeckResults";
 import { bulkDeckPhaseLabel, bulkDeckQuery, type BulkDeckPhase } from "../lib/bulkDeckScope";
+import { useAuth } from "../context/AuthContext";
+import { BULK_MATCH_ENABLED, confirmedDeckProfiles } from "../lib/bulkMatchTypes";
 
 const ROUNDS = [1, 2, 3, 4, 5] as const;
 const ACCEPT = "image/png,image/jpeg,image/webp";
@@ -71,6 +73,7 @@ function Inspect({ item, characters, close }: { item: Item; characters: string[]
 export function BulkDeckReview({ tournamentId, group, targets, champion, phase, revision, back }: {
   tournamentId: number; group: number; targets: RegisteredDeckTarget[]; champion: boolean; phase: BulkDeckPhase; revision: string; back: string;
 }) {
+  const { user, token } = useAuth();
   const playerCount = targets.length;
   const imageCount = playerCount * ROUNDS.length;
   const [items, setItems] = useState<Item[]>([]);
@@ -89,6 +92,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
   const analysis = useBulkDeckAnalysis(tournamentId, group, phase, revision, imageCount);
   const locked = analysis.batch.length > 0;
   const [saved, setSaved] = useState(false);
+  const [referenceNotice, setReferenceNotice] = useState("");
   const [reviewBusy, setReviewBusy] = useState(false);
   const reviewBusyRef = useRef(false);
   const [recheckBusy, setRecheckBusy] = useState(false);
@@ -125,6 +129,23 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
     setRowMoveNotice("");
   }
 
+  async function localCapture() {
+    if (!BULK_MATCH_ENABLED || !user || !token) return undefined;
+    try {
+      const [{ extractMatchProfile }, storage, {loadMatchDigitBank}] = await Promise.all([
+        import("../lib/bulkMatchImage"), import("../lib/bulkMatchStorage"), import("../lib/bulkMatchDigitBank"),
+      ]);
+      const session = storage.referenceSession(user.id, token);
+      if (!session.active()) return undefined;
+      const bank = await loadMatchDigitBank();
+      if (!session.active()) return undefined;
+      return (bitmap: Parameters<typeof extractMatchProfile>[0], geometry: Parameters<typeof extractMatchProfile>[1]) =>
+        extractMatchProfile(bitmap, geometry, bank?.templates ?? [], bank?.version);
+    } catch {
+      return undefined;
+    }
+  }
+
   async function choose(files: File[]) {
     if (running.current || locked) return;
     if (files.length !== imageCount) {
@@ -137,9 +158,10 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
     setLoading(true); setProgress(0); setMessage(""); setSelection(null); setInspection(null); invalidate();
     try {
       const batch: Item[] = [];
+      const capture = await localCapture();
       for (const [index, file] of files.entries()) {
         if (!mounted.current) return;
-        batch.push({ file, frame: await scanDeckFile(file, index) });
+        batch.push({ file, frame: await scanDeckFile(file, index, capture) });
         if (mounted.current) setProgress(index + 1);
       }
       if (!mounted.current) return;
@@ -163,7 +185,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
     running.current = true;
     setLoading(true); setMessage(""); invalidate();
     try {
-      const frame = await scanDeckFile(file, index);
+      const frame = await scanDeckFile(file, index, await localCapture());
       if (!mounted.current) return;
       const nextItems = items.map(item => item.frame.index === index ? { file, frame } : item);
       const comparison = compareFrames(nextItems.map(item => item.frame));
@@ -186,7 +208,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
     if (index == null || !entry || analysis.busy || running.current) return false;
     running.current = true;
     try {
-      const frame = await scanDeckFile(file, index);
+      const frame = await scanDeckFile(file, index, await localCapture());
       if (!mounted.current) return false;
       if (frame.status !== "valid") throw new Error("画像を差し替えられません。 " + frame.issues.join("、"));
       if (frame.round != null && frame.round !== entry.round) throw new Error(caption(entry.round) + " の画像を選択してください。");
@@ -212,7 +234,24 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
     }
   }
 
-  function completeSave() {
+  function completeSave(receipt: { saved: number; players: readonly { player_id: number; teams: unknown }[] }) {
+    if (BULK_MATCH_ENABLED && user && token) {
+      // The assignment uses the final confirmed batch, including its latest
+      // file replacements. Keep only compact feature arrays in the async job.
+      const confirmed = confirmedDeckProfiles(analysis.batch,items);
+      const scope = {tournamentId,group,phase,requestRevision:revision,saved:receipt.saved,
+        expected:imageCount,players:receipt.players};
+      const accountId=user.id, sessionToken=token;
+      void import("../lib/bulkMatchStorage").then(storage =>
+        storage.retainSavedDeckReferences(storage.referenceSession(accountId,sessionToken),scope,confirmed))
+        .then(count => {
+          if (mounted.current) setReferenceNotice(count ? `このブラウザに照合参照を ${count} 件追加しました。`
+            : "追加する照合参照はありませんでした。");
+        })
+        .catch(() => {
+          if (mounted.current) setReferenceNotice("照合参照の端末保存に失敗しました。編成は登録済みです。");
+        });
+    }
     setSaved(true);
     setInspection(null);
     analysis.clear();
@@ -312,6 +351,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
   }
 
   if (saved) return <section role="status" className="space-y-3 rounded-xl border border-emerald-600 bg-success-surface p-4 text-success-emphasis">
+    {referenceNotice && <p>{referenceNotice}</p>}
     <p className="font-bold">{playerCount}人分の{bulkDeckPhaseLabel(phase, champion)}編成{imageCount}件を保存しました。</p>
     <a href={back} className="control-focus inline-block rounded underline">大会・タブへ戻る</a>
   </section>;

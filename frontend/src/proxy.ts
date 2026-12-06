@@ -36,6 +36,11 @@ export function proxy(request: NextRequest) {
   requestHeaders.set("x-nikke-locale", pathLocale);
   requestHeaders.set("x-nikke-pathname", pathname);
 
+  // The private bulk review has a native locale-prefixed route.
+  if (isLocale(firstSegment) && /^\/tournament\/[1-9]\d*\/bulk-match-results\/?$/.test(pathname.slice(firstSegment.length + 1))) {
+    return NextResponse.next({ request: { headers: requestHeaders } });
+  }
+
   // 静的ファイル・公開ルートはスキップ
   const publicPaths = ["/secret-login", "/secret-register", "/approve-registration"];
   if (publicPaths.some((p) => unprefixedPath.startsWith(p))) {

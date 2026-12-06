@@ -10,3 +10,4 @@ out
 .vscode
 Dockerfile
 docker-compose.yml
+public/bulk-match-assets

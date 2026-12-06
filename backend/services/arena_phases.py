@@ -181,12 +181,18 @@ def context(tournament, db):
         db.query(models.Match).options(selectinload(models.Match.round_results)).filter(models.Match.tournament_id == tournament.id).order_by(models.Match.id).all())
     revisions = ([r for r in scope["revisions"] if r.tournament_id == tournament.id] if scope is not None else
         db.query(models.ArenaMatchRevision).filter(models.ArenaMatchRevision.tournament_id == tournament.id).order_by(models.ArenaMatchRevision.id).all())
-    latest = {r.match_key: r for r in revisions}
+    latest, content_revisions = {}, {}
+    for row in revisions:
+        previous = latest.get(row.match_key)
+        if previous is None or (previous.attacker_id, previous.defender_id, previous.rounds) != (
+                row.attacker_id, row.defender_id, row.rounds):
+            content_revisions[row.match_key] = row.id
+        latest[row.match_key] = row
     registrations = ([r for r in scope["registrations"] if r.tournament_id == tournament.id] if scope is not None else
         db.query(models.ArenaDeckRegistration).filter(models.ArenaDeckRegistration.tournament_id == tournament.id).order_by(models.ArenaDeckRegistration.id).all())
     latest_registration = {(r.player_id, r.phase): r for r in registrations}
     legacy_by_player = legacy_teams_by_player(players, db)
-    nodes = {}
+    nodes, advancement_changes = {}, {}
     qualifications = {(p.id, "initial"): "initial" for p in players}
 
     def registration(pid, phase):
@@ -230,18 +236,39 @@ def context(tournament, db):
                     legacy_match = match
         winner_id = active.winner_id if active else legacy_match.winner_id if legacy_match else None
         ready = all(participants) and participants[0] != participants[1] and all(complete(t[0]) for t in teams)
+        result_teams = [active.attacker_teams, active.defender_teams] if active else [
+            legacy_by_player.get(legacy_match.attacker_id, []), legacy_by_player.get(legacy_match.defender_id, [])
+        ] if legacy_match else []
+        result_participants = [active.attacker_id, active.defender_id] if active else [
+            legacy_match.attacker_id, legacy_match.defender_id
+        ] if legacy_match else []
+        result_registration_ids = [active.attacker_registration_id, active.defender_registration_id] if active else [None, None]
+        deck_review_required = bool(active and active.phase == phase and any(
+            current_id is not None and current_id != saved_id
+            for (_, current_id), saved_id in zip(teams, result_registration_ids)))
+        upstream_change = max((advancement_changes[key] for key in sources), default=0)
+        advancement_changes[definition["key"]] = max(upstream_change,
+            content_revisions[definition["key"]] if active else 0)
         node = {**definition, "participants": participants, "upstream": upstream,
             "winner_id": winner_id, "can_register": bool(ready), "status": "complete" if winner_id else "ready" if ready else "locked",
+            "deck_review_required": deck_review_required,
+            "result_needs_reregistration": stored is not None and active is None,
+            "result_needs_review": active is not None and upstream_change > active.id,
             "teams": [t[0] for t in teams], "registration_ids": [t[1] for t in teams],
             "revision_id": active.id if active else None, "legacy_match_id": legacy_match.id if legacy_match else None,
             "result_phase": active.phase if active else "initial" if legacy_match else phase,
-            "result_registration_ids": [active.attacker_registration_id, active.defender_registration_id] if active else [None, None],
+            "result_registration_ids": result_registration_ids,
             "rounds": active.rounds if active else [r.winner_id for r in sorted(legacy_match.round_results, key=lambda r: r.round_number)] if legacy_match else [],
-            "result_teams": [active.attacker_teams, active.defender_teams] if active else [legacy_by_player.get(legacy_match.attacker_id, []), legacy_by_player.get(legacy_match.defender_id, [])] if legacy_match else [],
-            "result_participants": [active.attacker_id, active.defender_id] if active else [legacy_match.attacker_id, legacy_match.defender_id] if legacy_match else [],
+            "result_teams": result_teams, "result_participants": result_participants,
             "legacy_lineage": stored is None and all(nodes[k]["legacy_lineage"] for k in sources),
-            "advancement": fingerprint([definition["key"], active.id if active else f"legacy:{legacy_match.id}" if legacy_match else None, winner_id])}
+            "advancement": result_advancement(definition["key"], active.id if active else f"legacy:{legacy_match.id}" if legacy_match else None, winner_id)}
         nodes[definition["key"]] = node
+    for node in reversed(list(nodes.values())):
+        downstream = node.setdefault("dependent_results", {})
+        if node["winner_id"] is not None:
+            revision = node["revision_id"] or -node["legacy_match_id"]
+            for source in node["sources"]:
+                nodes[source]["dependent_results"] = {node["key"]: revision, **downstream}
     result = (players, nodes, qualifications, registration)
     if scope is not None:
         scope["contexts"][tournament.id] = result
@@ -259,7 +286,7 @@ def phase_statistics(phase, nodes, player_decks):
     wins, played = Counter(), Counter()
     matches = 0
     for node in nodes.values():
-        if not node["winner_id"] or node["result_phase"] != phase:
+        if not node["winner_id"] or node["deck_review_required"] or node["result_phase"] != phase:
             continue
         matches += 1
         for pid, teams in zip(node["result_participants"], node["result_teams"]):
@@ -281,8 +308,8 @@ def phase_statistics(phase, nodes, player_decks):
         "characters": [{"id": cid, "adoptions": adoption[cid], "wins": wins[cid], "played": played[cid]} for cid in sorted(set(adoption) | set(played))]}
 
 
-def state(tournament, db):
-    players, nodes, qualifications, registration = context(tournament, db)
+def state(tournament, db, *, context_data=None):
+    players, nodes, qualifications, registration = context(tournament, db) if context_data is None else context_data
     phases = ["initial", "final"] if tournament.registration_scope == "champion_8" else list(PHASES)
     deck_entries = []
     for player in players:
@@ -339,8 +366,48 @@ def append_registration(tournament, player_id, phase, qualification, teams, db):
     return registration
 
 
+def relink_registration_results(tournament, nodes, registrations, db):
+    """Update active same-stage results without changing their wins or advancement."""
+    by_player_phase = {(row.player_id, row.phase): row for row in registrations}
+    if not by_player_phase:
+        return False
+    db.flush()
+
+    updates = {}
+    for node in nodes.values():
+        if node["revision_id"] is None or node["result_phase"] != node["phase"]:
+            continue
+        for side, player_id in enumerate(node["result_participants"]):
+            row = by_player_phase.get((player_id, node["result_phase"]))
+            if row is not None and (node["result_registration_ids"][side] != row.id or
+                                    node["result_teams"][side] != row.teams):
+                updates.setdefault(node["revision_id"], {})[side] = row
+    if updates:
+        results = db.query(models.ArenaMatchRevision).filter(
+            models.ArenaMatchRevision.tournament_id == tournament.id,
+            models.ArenaMatchRevision.id.in_(updates)
+        ).all()
+        for result in results:
+            sides = updates[result.id]
+            if 0 in sides:
+                result.attacker_registration_id = sides[0].id
+                result.attacker_teams = sides[0].teams
+            if 1 in sides:
+                result.defender_registration_id = sides[1].id
+                result.defender_teams = sides[1].teams
+
+    legacy_changed = False
+    if tournament.registration_scope == "full_64":
+        initial = {pid: row for (pid, phase), row in by_player_phase.items() if phase == "initial"}
+        if initial:
+            legacy_changed = relink_approved_legacy_results(db, tournament.id, nodes, initial)
+    if updates or legacy_changed:
+        db.flush()
+    return bool(updates or legacy_changed)
+
+
 def save_registration(tournament, player_id, phase, payload, db, *, commit=True, return_state=True):
-    _, nodes, qualifications, current_registration = context(tournament, db)
+    _, nodes, qualifications, _ = context(tournament, db)
     qualification = qualifications.get((player_id, phase))
     if qualification is None:
         raise HTTPException(409, "Player is not qualified for this registration phase")
@@ -350,29 +417,8 @@ def save_registration(tournament, player_id, phase, payload, db, *, commit=True,
     if payload.get("revision_id") != (latest.id if latest and latest.qualification == qualification else None):
         raise HTTPException(409, "Registration changed; reload before saving")
     teams = validate_teams(payload.get("teams"), db)
-    previous_teams, _ = current_registration(player_id, phase)
     registration = append_registration(tournament, player_id, phase, qualification, teams, db)
-    db.flush()
-    if supported(tournament) and tournament.registration_scope == "full_64" and previous_teams:
-        if phase == "initial":
-            relink_approved_legacy_results(db, tournament.id, nodes, registration)
-        # Use only active results with independently stored snapshots. Keep their
-        # IDs so the bracket and later registration qualifications stay valid.
-        revision_ids = {node["revision_id"] for node in nodes.values()
-            if node["revision_id"] is not None and node["result_phase"] == phase
-            and player_id in node["result_participants"]}
-        if revision_ids:
-            results = db.query(models.ArenaMatchRevision).filter(
-                models.ArenaMatchRevision.tournament_id == tournament.id,
-                models.ArenaMatchRevision.id.in_(revision_ids)).all()
-            for result in results:
-                if result.attacker_id == player_id:
-                    result.attacker_registration_id = registration.id
-                    result.attacker_teams = teams
-                else:
-                    result.defender_registration_id = registration.id
-                    result.defender_teams = teams
-            db.flush()
+    relink_registration_results(tournament, nodes, [registration], db)
     if commit:
         db.commit()
     return state(tournament, db) if return_state else registration
@@ -387,17 +433,76 @@ def save_result(tournament, key, payload, db):
         raise HTTPException(409, "Complete phase registrations are required")
     if payload.get("upstream") != node["upstream"] or payload.get("registration_ids") != node["registration_ids"] or payload.get("revision_id") != node["revision_id"]:
         raise HTTPException(409, "Match or registration changed; reload before saving")
+    if node["deck_review_required"]:
+        raise HTTPException(409, "編成を保存し直してから、試合結果を修正してください。")
     participants = node["participants"]
     rounds = payload.get("rounds")
     if not isinstance(rounds, list) or len(rounds) != 5 or any(type(pid) is not int or pid not in participants for pid in rounds):
         raise HTTPException(422, "Exactly five participant round winners are required")
-    winner = participants[0] if rounds.count(participants[0]) >= 3 else participants[1]
-    db.add(models.ArenaMatchRevision(tournament_id=tournament.id, match_key=key, phase=node["phase"], upstream=node["upstream"],
-        attacker_id=participants[0], defender_id=participants[1], winner_id=winner,
-        attacker_registration_id=node["registration_ids"][0], defender_registration_id=node["registration_ids"][1],
-        attacker_teams=node["teams"][0], defender_teams=node["teams"][1], rounds=rounds))
+    pending = [(node, rounds)]
+    require_result_correction_approval(pending, payload.get("invalidated_results"))
+    if not node["revision_id"] or node["rounds"] != rounds or node["result_needs_review"]:
+        save_result_revisions(tournament, nodes, pending, db)
     db.commit()
     return state(tournament, db)
+
+
+def round_winner(node, rounds):
+    participants = node["participants"]
+    return participants[0] if rounds.count(participants[0]) >= 3 else participants[1]
+
+
+def require_result_correction_approval(pending, accepted):
+    affected = {}
+    for node, rounds in pending:
+        if node["winner_id"] is not None and (not node["revision_id"] or round_winner(node, rounds) != node["winner_id"]):
+            affected.update(node["dependent_results"])
+    if affected != (accepted if accepted is not None else {}):
+        raise HTTPException(409, {"code": "result_impact_changed", "match_keys": list(affected)})
+    return affected
+
+
+def save_result_revisions(tournament, nodes, pending, db):
+    rows = [append_result(tournament, node, rounds, db) for node, rounds in pending]
+    db.flush()
+    changed_winners = {row.match_key for row in rows if row.winner_id != nodes[row.match_key]["winner_id"]}
+    same_winner = [row for row in rows if nodes[row.match_key]["revision_id"] is not None
+                   and row.match_key not in changed_winners]
+    preserve_result_advancement_links(nodes, same_winner, changed_winners, db)
+    return rows
+
+
+def append_result(tournament, node, rounds, db):
+    participants = node["participants"]
+    result = models.ArenaMatchRevision(tournament_id=tournament.id, match_key=node["key"], phase=node["phase"], upstream=node["upstream"],
+        attacker_id=participants[0], defender_id=participants[1], winner_id=round_winner(node, rounds),
+        attacker_registration_id=node["registration_ids"][0], defender_registration_id=node["registration_ids"][1],
+        attacker_teams=node["teams"][0], defender_teams=node["teams"][1], rounds=rounds)
+    db.add(result)
+    return result
+
+
+def result_advancement(key, revision_id, winner_id):
+    return fingerprint([key, revision_id, winner_id])
+
+
+def preserve_result_advancement_links(nodes, corrections, changed_winners, db):
+    """Carry direct links to new revisions of results whose winner is unchanged."""
+    if not corrections:
+        return
+    updated = {row.match_key: result_advancement(row.match_key, row.id, row.winner_id)
+               for row in corrections}
+    for node in nodes.values():
+        sources = node["sources"]
+        if not updated.keys() & set(sources):
+            continue
+        if node["revision_id"] is not None and changed_winners.isdisjoint(sources):
+            downstream = db.get(models.ArenaMatchRevision, node["revision_id"])
+            downstream.upstream = fingerprint([updated.get(key, nodes[key]["advancement"]) for key in sources])
+        for key, registration_id in zip(sources, node["registration_ids"]):
+            if key in updated and registration_id is not None and nodes[key]["phase"] != node["phase"]:
+                registration = db.get(models.ArenaDeckRegistration, registration_id)
+                registration.qualification = fingerprint([node["phase"], updated[key]])
 
 
 def history(tournament, db):
@@ -424,12 +529,16 @@ def publication_readiness(tournament, db):
     initial = [r for r in data["registrations"] if r["phase"] == "initial"]
     count = len(data["players"])
     complete_count = sum(r["complete"] for r in initial)
-    match_count = sum(n["status"] == "complete" for n in data["matches"])
+    review_count = sum(n["deck_review_required"] for n in data["matches"])
+    match_count = sum(n["status"] == "complete" for n in data["matches"]) - review_count
     issues = []
     if not count or complete_count != count:
         issues.append({"code": "incomplete_initial", "message": "Every player needs five complete initial teams"})
-    if tournament.registration_scope == "champion_8" and (count != 8 or match_count != 7):
+    if tournament.registration_scope == "champion_8" and (count != 8 or match_count + review_count != 7):
         issues.append({"code": "incomplete_bracket", "message": "Eight players and seven complete matches are required"})
+    if review_count:
+        issues.append({"code": "outdated_result_decks",
+                       "message": f"{review_count}試合の結果に編成の訂正が反映されていません。公開前に、対象の指揮官の編成を保存し直してください。"})
     return {"can_publish": not issues, "errors": issues, "warnings": [], "player_count": count,
         "complete_player_count": complete_count, "incomplete_player_count": count-complete_count,
         "unresolved_slot_count": sum(25 for r in initial if not r["complete"]), "match_count": match_count,
@@ -515,27 +624,32 @@ def approved_legacy_link(node, link):
     return link if live is not None and fingerprint(live) == fingerprint(link) else None
 
 
-def relink_approved_legacy_results(db, tournament_id, nodes, registration):
+def relink_approved_legacy_results(db, tournament_id, nodes, registrations):
     batch = db.get(models.ArenaLegacyLeagueLinkBatch, tournament_id)
-    if batch is None or exact_set_signature(registration.teams) is None:
-        return
+    if batch is None:
+        return False
+    registrations = {pid: row for pid, row in registrations.items() if exact_set_signature(row.teams) is not None}
     links = dict(batch.links)
     for key, link in batch.links.items():
         node = nodes.get(key)
-        if node is None or registration.player_id not in node["result_participants"] or not approved_legacy_link(node, link):
+        if node is None or not registrations.keys() & set(node["result_participants"]) or not approved_legacy_link(node, link):
             continue
-        side = link["participants"].index(registration.player_id)
         teams = list(link["teams"])
         ids = list(link.get("registration_ids", [None, None]))
-        teams[side] = registration.teams
-        ids[side] = registration.id
+        for side, player_id in enumerate(link["participants"]):
+            row = registrations.get(player_id)
+            if row is not None:
+                teams[side] = row.teams
+                ids[side] = row.id
         links[key] = {**link, "teams": teams, "registration_ids": ids}
-    if links != batch.links:
-        batch.links = links
-        db.flush()
+    if links == batch.links:
+        return False
+    batch.links = links
+    return True
 
 
-def effective_matches(db, tournament_ids):
+def effective_matches(db, tournament_ids, *, include_deck_reviews=False):
+    """Use confirmed results for statistics; bracket readers can include results awaiting correction."""
     from types import SimpleNamespace
     scope = db.info.get("arena_analysis_scope")
     tournaments = ([t for t in scope["tournaments"].values() if t.id in tournament_ids] if scope is not None else
@@ -552,7 +666,7 @@ def effective_matches(db, tournament_ids):
         players, nodes, _, _ = context(tournament, db)
         by_id = {p.id: p for p in players}
         for node in nodes.values():
-            if not node["winner_id"]:
+            if not node["winner_id"] or (node["deck_review_required"] and not include_deck_reviews):
                 continue
             pid1, pid2 = node["result_participants"]
             identity = -node["revision_id"] if node["revision_id"] else node["legacy_match_id"]

@@ -62,6 +62,10 @@ export function validChampionMatchSlot(stage: MatchStage, slot: number) {
   return Number.isInteger(slot) && slot >= 1 && slot <= (stage === "quarterfinal" ? 4 : stage === "semifinal" ? 2 : 1);
 }
 
+export function normalizeRoundSelection(value: string): MatchSide | null {
+  return value === "left" || value === "right" ? value : null;
+}
+
 export function majoritySide(rounds: MatchEditorRound[]): MatchSide | null {
   if (rounds.length !== 5 || rounds.some(round => round.winner !== "left" && round.winner !== "right")) return null;
   return rounds.filter(round => round.winner === "left").length >= 3 ? "left" : "right";

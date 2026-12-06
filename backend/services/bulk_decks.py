@@ -9,7 +9,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 import models
@@ -112,6 +112,13 @@ def load_snapshot(tournament, group, db, key, icon_root):
         [bulk_players.revision(player, tournament.id, group, slot, key, icon_root) for slot, player in roster.items()],
     ]
     state = [(pid, by_player[pid].legacy, [(row.id, row.phase, row.qualification, row.teams) for row in history[pid]]) for pid in ids]
+    if arena_phases.supported(tournament):
+        # Confirm results that appeared while the batch was being reviewed.
+        result_ids = db.scalars(select(models.ArenaMatchRevision.id).filter_by(
+            tournament_id=tournament.id, phase="initial"
+        ).where(or_(models.ArenaMatchRevision.attacker_id.in_(ids),
+                    models.ArenaMatchRevision.defender_id.in_(ids))).order_by(models.ArenaMatchRevision.id)).all()
+        state = [state, result_ids]
     revision = deck_revision(key, scope, state)
     return revision, numbers, roster, by_player
 
@@ -179,15 +186,12 @@ def phase_batch(tournament, group, phase, db, key, icon_root):
     if len(eligible) != required or len(registrations) != required:
         blocked = "ベスト8" if phase == "best8" else "決勝"
         blocked += f"の進出者が全員確定してから登録できます（{len(registrations)}/{required}人）。"
-    elif any(node["winner_id"] for node in first_round):
-        # The individual full_64 correction path can rewrite active snapshots.
-        # Bulk re-registration freezes this stage once its opening results exist.
-        blocked = "この段階の対戦結果が登録済みのため、一括再登録できません。"
     scope = [tournament.id, group, phase, tournament.registration_scope,
         [(bulk_players.revision(player, tournament.id, group, position, key, icon_root), registrations[player.id][0])
          for position, player in enumerate(eligible, 1)]]
     state = [
-        [(node["key"], node["upstream"], node["advancement"], node["result_registration_ids"]) for node in nodes.values()],
+        [(node["key"], node["upstream"], node["advancement"], node["result_registration_ids"])
+         for node in nodes.values() if node["phase"] == phase],
         registrations]
     revision = deck_revision(key, scope, state)
     return PhaseBatch(revision, eligible, registrations, required, blocked)
@@ -273,34 +277,44 @@ def persist(tournament, group, body, db, key, icon_root):
     changed = [item for item in proposed if states[item.player_id].current != teams_by_player[item.player_id]]
     if not changed:
         return {"saved": 40, "changed_players": 0, "replayed": True}
+    versioned = arena_phases.supported(tournament)
     if not hmac.compare_digest(body.revision, revision):
+        if versioned:
+            raise HTTPException(409, "編成・指揮官・対戦結果の情報が更新されました。大会を開き直してください。")
         raise HTTPException(409, "編成または指揮官が更新されました。大会を開き直してください。")
     if not body.overwrite and any(states[item.player_id].has_initial for item in changed):
         raise HTTPException(409, "登録済みの初回編成を変更するには上書きの確認が必要です。")
     require_known_characters(teams_by_player.values(), db)
     changed_ids = [item.player_id for item in changed]
-    if any(row.phase != "initial" for pid in changed_ids for row in states[pid].history):
+    if not versioned and any(row.phase != "initial" for pid in changed_ids for row in states[pid].history):
         raise HTTPException(409, "後続の編成登録履歴がある枠は一括保存で変更できません。")
-    # Legacy outcomes can derive their formations from the live initial decks.
-    # Keep both existing results and their interpretation intact.
-    if db.query(models.Match.id).filter(models.Match.tournament_id == tournament.id, or_(
-        models.Match.attacker_id.in_(changed_ids), models.Match.defender_id.in_(changed_ids)
-    )).first() or db.query(models.ArenaMatchRevision.id).filter(
-        models.ArenaMatchRevision.tournament_id == tournament.id,
-        or_(models.ArenaMatchRevision.attacker_id.in_(changed_ids), models.ArenaMatchRevision.defender_id.in_(changed_ids))
-    ).first():
-        raise HTTPException(409, "対戦結果が登録済みの枠は一括保存で変更できません。")
-    for item in changed:
-        teams = teams_by_player[item.player_id]
-        if tournament.deck_registration_phases:
-            arena_phases.append_registration(tournament, item.player_id, "initial", "initial", teams, db)
-            continue
-        for deck_set in states[item.player_id].sets:
-            db.delete(deck_set)
-        deck_set = models.DeckSet(player_id=item.player_id)
-        db.add(deck_set)
-        for team in teams:
-            add_legacy_team(db, deck_set, team["team_number"], [c["id"] for c in team["characters"]],
-                            [c["collection_level"] for c in team["characters"]])
-    db.flush()
+    if versioned:
+        _, nodes, _, _ = arena_phases.context(tournament, db)
+        legacy_nodes = [node for node in nodes.values() if node["legacy_match_id"] is not None and
+                        set(changed_ids).intersection(node["result_participants"])]
+        if legacy_nodes:
+            batch = db.get(models.ArenaLegacyLeagueLinkBatch, tournament.id) if tournament.registration_scope == "full_64" else None
+            if batch is None or any(not arena_phases.approved_legacy_link(node, batch.links.get(node["key"])) for node in legacy_nodes):
+                raise HTTPException(409, "過去の試合に使った編成を特定できないため、一括保存で変更できません。")
+        registrations = [arena_phases.append_registration(tournament, item.player_id, "initial", "initial",
+                            teams_by_player[item.player_id], db) for item in changed]
+        arena_phases.relink_registration_results(tournament, nodes, registrations, db)
+    else:
+        if db.query(models.Match.id).filter(models.Match.tournament_id == tournament.id, or_(
+            models.Match.attacker_id.in_(changed_ids), models.Match.defender_id.in_(changed_ids)
+        )).first() or db.query(models.ArenaMatchRevision.id).filter(
+            models.ArenaMatchRevision.tournament_id == tournament.id, or_(
+                models.ArenaMatchRevision.attacker_id.in_(changed_ids), models.ArenaMatchRevision.defender_id.in_(changed_ids)
+            )
+        ).first():
+            raise HTTPException(409, "対戦結果が登録済みの枠は一括保存で変更できません。")
+        for item in changed:
+            for deck_set in states[item.player_id].sets:
+                db.delete(deck_set)
+            deck_set = models.DeckSet(player_id=item.player_id)
+            db.add(deck_set)
+            for team in teams_by_player[item.player_id]:
+                add_legacy_team(db, deck_set, team["team_number"], [c["id"] for c in team["characters"]],
+                                [c["collection_level"] for c in team["characters"]])
+        db.flush()
     return {"saved": 40, "changed_players": len(changed), "replayed": False}

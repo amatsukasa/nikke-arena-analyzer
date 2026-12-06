@@ -5,6 +5,8 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ShieldAlert, Trophy, Swords, BarChart3 } from "lucide-react";
 import Link from "../../../components/LocalizedLink";
 import BulkDeckRegistrationLink from "../../../components/BulkDeckRegistration";
+import BulkMatchRegistrationLink from "@/components/BulkMatchRegistrationLink";
+import { BULK_MATCH_ENABLED } from "@/lib/bulkMatchTypes";
 import BulkPlayerRegistration from "../../../components/BulkPlayerRegistration";
 import ChampionTournamentRegistrationShell from "../../../components/ChampionTournamentRegistrationShell";
 import DeckRegistrationEditor from "../../../components/DeckRegistrationEditor";
@@ -17,6 +19,7 @@ import { analyzeRegistrationDecks, registrationErrorMessage, saveRegistrationDec
 import TournamentBracketViewport from "@/components/TournamentBracketViewport";
 import TournamentPlayerPill from "../../../components/TournamentPlayerPill";
 import MatchResultEditor from "../../../components/MatchResultEditor";
+import { resultAction, type InvalidatedResults } from "@/lib/resultCorrection";
 import { useAuth } from "../../../context/AuthContext";
 import { apiErrorMessage, normalizeTournament, TournamentSummary } from "../../../lib/tournaments";
 import { prepareAnalysisImage } from "../../../lib/deckImagePreparation";
@@ -116,6 +119,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
   const [matchStage, setMatchStage] = useState("Groups");
   const [full64MatchTeams,setFull64MatchTeams]=useState<{attacker:any[];defender:any[]}>({attacker:[],defender:[]});
   const [full64MatchDirty,setFull64MatchDirty]=useState(false);
+  const [full64MatchError,setFull64MatchError]=useState("");
 
   // フォーム用プレイヤー情報
   const privateNames = usePrivatePlayerNames(Number(id));
@@ -232,6 +236,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
   const handlePairClick = (s1: number, s2: number, stage: string) => {
     if (mode==="match"&&full64MatchDirty&&!window.confirm("未保存の勝敗入力を破棄して別の試合へ移動しますか？")) return;
     setFull64MatchDirty(false);
+    setFull64MatchError("");
     setMode("match");
     setAttackerSeed(s1);
     setDefenderSeed(s2);
@@ -338,8 +343,9 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
     const node = best8 ? bracketData?.phase_matches?.find((match:any)=>match.remaining===8&&match.participants.includes(player.id)) : null;
     const participantIndex = node?.participants.indexOf(player.id) ?? -1;
     const registered = best8 ? participantIndex>=0 && hasCompleteRegistrationStructure(node.teams[participantIndex]||[]) : Boolean(player.has_deck);
+    const registrationRequired = best8 && participantIndex>=0 && !registered && canEdit && !published;
     const phaseLabel = registrationPhases ? `${t(best8?"arenaPhases.championship":"arenaPhases.league")} · ` : "";
-    return <TournamentPlayerPill name={privateNames.name({id:player.id,seed:player.original_seed||player.seed})} eyebrow={`SEED ${player.original_seed||player.seed}`} registrationLabel={`${phaseLabel}${t(registered?"arenaPhases.complete":"arenaPhases.incomplete")}`} registered={registered} iconUrl={iconUrl} align={align} scale={scale} winner={isWinner} selected={!best8&&mode==="deck"&&(player.original_seed||player.seed)===seed} disabled={isUnknown||(best8&&!node)} onClick={()=>handlePlayerClick(player.original_seed||player.seed)}/>;
+    return <TournamentPlayerPill name={privateNames.name({id:player.id,seed:player.original_seed||player.seed})} eyebrow={`SEED ${player.original_seed||player.seed}`} registrationLabel={registrationRequired?t("resultCorrection.deckRequired"):`${phaseLabel}${t(registered?"arenaPhases.complete":"arenaPhases.incomplete")}`} registrationRequired={registrationRequired} registered={registered} iconUrl={iconUrl} align={align} scale={scale} winner={isWinner} selected={!best8&&mode==="deck"&&(player.original_seed||player.seed)===seed} disabled={isUnknown||(best8&&!node)} onClick={()=>handlePlayerClick(player.original_seed||player.seed)}/>;
   };
 
   const analyzeFull64Match = async (file: File): Promise<MatchEditorResult> => {
@@ -353,25 +359,40 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
     } finally { setIsUploading(false); }
   };
 
-  const saveFull64Match = async (result: MatchEditorResult) => {
+  const saveFull64Match = async (result: MatchEditorResult, invalidatedResults: InvalidatedResults) => {
     if (!tournamentId) return;
+    setFull64MatchError("");
     const payload=full64MatchPayload(result,tournamentId,matchStage,attackerSeed,defenderSeed);
-    const response=await fetch(`/api/tournaments/${tournamentId}/matches`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,...(registrationPhases ? {phase_context:phaseMatch} : {})})});
-    if(!response.ok)throw new Error("保存に失敗しました。両プレイヤーの編成が登録されている必要があります。");
-    window.alert("勝敗データを保存しました！"); await fetchBracket(); window.scrollTo({top:0,behavior:"smooth"});
+    try {
+      const response=await fetch(`/api/tournaments/${tournamentId}/matches`,{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({...payload,...(registrationPhases ? {phase_context:{...phaseMatch,invalidated_results:invalidatedResults}} : {})})});
+      if (!response.ok) {
+        if (response.status===409 && registrationPhases) await fetchBracket();
+        throw new Error(response.status===409 && registrationPhases?t("resultCorrection.stale"):"勝敗を保存できませんでした。");
+      }
+      await fetchBracket();
+      window.alert("勝敗データを保存しました！");
+      window.scrollTo({top:0,behavior:"smooth"});
+    } catch (error) {
+      setFull64MatchError(error instanceof Error ? error.message : "勝敗を保存できませんでした。");
+      throw error;
+    }
   };
 
-  const MatchCard = ({ p1, p2, winner, label, scale = 1, align = "left" }: { p1: any, p2: any, winner: any, label: string, scale?: number, align?: "left" | "right" | "center" }) => {
+  const MatchCard = ({ p1, p2, winner, label, slot, scale = 1, align = "left" }: { p1: any, p2: any, winner: any, label: string, slot:number, scale?: number, align?: "left" | "right" | "center" }) => {
     const pairKnown = Boolean(p1?.id && p2?.id);
     const cardRemaining = label.toUpperCase() === "FINAL" ? 2 : Number(label.match(/Best\s+(\d+)/i)?.[1]);
-    const currentMatch = registrationPhases ? bracketData?.phase_matches?.find((match:any)=>match.remaining===cardRemaining&&(cardRemaining===2||(pairKnown&&match.participants.includes(p1.id)&&match.participants.includes(p2.id)))) : null;
+    const globalSlot=typeof activeTab==="number" ? (activeTab-1)*(cardRemaining/16)+slot : slot;
+    const currentMatch = registrationPhases ? bracketData?.phase_matches?.find((match:any)=>match.key===`${cardRemaining}:${globalSlot}`) : null;
+    const action=canEdit&&!published ? resultAction(currentMatch) : null;
     const canOpen = pairKnown && (registrationPhases ? currentMatch?.can_register === true : true);
     const isResolved = !!winner?.id;
     const finalRegistration = registrationPhases && activeTab === "champion" && cardRemaining === 2;
     const finalistButton = (player:any) => {
       const index=currentMatch?.participants.indexOf(player?.id)??-1;
       const complete=index>=0&&hasCompleteRegistrationStructure(currentMatch.teams[index]||[]);
-      return <TournamentPlayerPill wide name={player?.id?privateNames.name({id:player.id,seed:player.original_seed||player.seed}):t("arenaPhases.pending")} eyebrow={t("arenaPhases.final")} registered={complete} registrationLabel={t(complete?"arenaPhases.complete":"arenaPhases.incomplete")} scale={.75} iconUrl={getPlayerIconUrl(player)} disabled={!player?.id} onClick={()=>{if((deckDirty||full64MatchDirty)&&!window.confirm(t("arenaPhases.discard")))return;router.push(`/tournament/${id}/registration/final?player=${player.id}&returnTab=champion`);}}/>;
+      const registrationRequired=Boolean(player?.id && !complete && canEdit && !published);
+      return <TournamentPlayerPill wide name={player?.id?privateNames.name({id:player.id,seed:player.original_seed||player.seed}):t("arenaPhases.pending")} eyebrow={t("arenaPhases.final")} registered={complete} registrationRequired={registrationRequired} registrationLabel={t(registrationRequired?"resultCorrection.deckRequired":complete?"arenaPhases.complete":"arenaPhases.incomplete")} scale={.75} iconUrl={getPlayerIconUrl(player)} disabled={!player?.id} onClick={()=>{if((deckDirty||full64MatchDirty)&&!window.confirm(t("arenaPhases.discard")))return;router.push(`/tournament/${id}/registration/final?player=${player.id}&returnTab=champion`);}}/>;
     };
     const iconUrl = isResolved ? getPlayerIconUrl(winner) : null;
 
@@ -384,7 +405,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
         }}
         role="button" aria-disabled={!canOpen} tabIndex={canOpen ? 0 : -1}
         onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if(canOpen) handlePairClick(p1.original_seed||p1.seed,p2.original_seed||p2.seed,label); } }}
-        className={`group relative z-30 flex items-center gap-2 p-1.5 rounded-full border transition-all backdrop-blur-md ${canOpen ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'} ${isResolved ? 'bg-surface/90 border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.3)]' : 'bg-surface/60 border-line border-dashed'} ${align === 'right' ? 'flex-row-reverse' : ''}`}
+        className={`group relative z-30 flex items-center gap-2 p-1.5 rounded-full border transition-all backdrop-blur-md ${canOpen ? 'cursor-pointer' : action ? 'cursor-not-allowed' : 'cursor-not-allowed opacity-50'} ${action ? 'border-warning bg-warning-surface ring-2 ring-warning/50' : isResolved ? 'bg-surface/90 border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.3)]' : 'bg-surface/60 border-line border-dashed'} ${align === 'right' ? 'flex-row-reverse' : ''}`}
         style={{ transform: `scale(${scale})` }}
       >
         <div className={`relative w-10 h-10 rounded-full shrink-0 border-2 overflow-hidden flex items-center justify-center ${isResolved ? 'border-amber-400 bg-surface-raised' : 'border-line bg-surface'}`}>
@@ -403,6 +424,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
         <div className={`flex flex-col justify-center px-2 min-w-[80px] max-w-[100px] ${align === 'right' ? 'items-end text-right' : 'items-start text-left'}`}>
           <div className="text-[10px] text-subtle font-bold tracking-wider">{isResolved ? `SEED ${winner.seed}` : label}</div>
           <div className={`text-xs font-black truncate w-full ${isResolved ? 'text-warning' : 'text-quiet italic'}`}>{isResolved ? winner.name : "未確定"}</div>
+          {action&&<span className="text-[10px] font-bold leading-tight text-warning-emphasis">{t(action)}</span>}
         </div>
 
         {canOpen && (
@@ -485,16 +507,16 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
         <div className="absolute -translate-x-1/2 -translate-y-1/2 z-20" style={{ left: `${RX}%`, top: `${Y3}%` }}><PlayerCard player={p7} align="right" scale={0.75} /></div>
         <div className="absolute -translate-x-1/2 -translate-y-1/2 z-20" style={{ left: `${RX}%`, top: `${Y4}%` }}><PlayerCard player={p8} align="right" scale={0.75} /></div>
 
-        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${MX}%`, top: `${YM1}%` }}><MatchCard p1={p1} p2={p2} winner={qw1} label={isChampion ? "Best 8" : "Best 64"} scale={0.85} align="left" /></div>
-        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${RMX}%`, top: `${YM1}%` }}><MatchCard p1={p3} p2={p4} winner={qw2} label={isChampion ? "Best 8" : "Best 64"} scale={0.85} align="right" /></div>
-        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${MX}%`, top: `${YM2}%` }}><MatchCard p1={p5} p2={p6} winner={qw3} label={isChampion ? "Best 8" : "Best 64"} scale={0.85} align="left" /></div>
-        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${RMX}%`, top: `${YM2}%` }}><MatchCard p1={p7} p2={p8} winner={qw4} label={isChampion ? "Best 8" : "Best 64"} scale={0.85} align="right" /></div>
-        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${CX}%`, top: `${YS1}%` }}><MatchCard p1={qw1} p2={qw2} winner={sw1} label={isChampion ? "Best 4" : "Best 32"} scale={1.0} align="left" /></div>
-        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${CX}%`, top: `${YS2}%` }}><MatchCard p1={qw3} p2={qw4} winner={sw2} label={isChampion ? "Best 4" : "Best 32"} scale={1.0} align="right" /></div>
+        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${MX}%`, top: `${YM1}%` }}><MatchCard slot={1} p1={p1} p2={p2} winner={qw1} label={isChampion ? "Best 8" : "Best 64"} scale={0.85} align="left" /></div>
+        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${RMX}%`, top: `${YM1}%` }}><MatchCard slot={2} p1={p3} p2={p4} winner={qw2} label={isChampion ? "Best 8" : "Best 64"} scale={0.85} align="right" /></div>
+        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${MX}%`, top: `${YM2}%` }}><MatchCard slot={3} p1={p5} p2={p6} winner={qw3} label={isChampion ? "Best 8" : "Best 64"} scale={0.85} align="left" /></div>
+        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${RMX}%`, top: `${YM2}%` }}><MatchCard slot={4} p1={p7} p2={p8} winner={qw4} label={isChampion ? "Best 8" : "Best 64"} scale={0.85} align="right" /></div>
+        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${CX}%`, top: `${YS1}%` }}><MatchCard slot={1} p1={qw1} p2={qw2} winner={sw1} label={isChampion ? "Best 4" : "Best 32"} scale={1.0} align="left" /></div>
+        <div className="absolute -translate-x-1/2 -translate-y-1/2 z-30" style={{ left: `${CX}%`, top: `${YS2}%` }}><MatchCard slot={2} p1={qw3} p2={qw4} winner={sw2} label={isChampion ? "Best 4" : "Best 32"} scale={1.0} align="right" /></div>
         <div className="absolute -translate-x-1/2 -translate-y-1/2 z-40" style={{ left: `${CX}%`, top: `${YF}%` }}>
           <div className="relative group">
             <div className="absolute inset-0 bg-amber-500 blur-2xl opacity-40 rounded-full animate-pulse"></div>
-            <MatchCard p1={sw1} p2={sw2} winner={fw} label={isChampion ? "FINAL" : "Best 16"} scale={1.2} align="center" />
+            <MatchCard slot={1} p1={sw1} p2={sw2} winner={fw} label={isChampion ? "FINAL" : "Best 16"} scale={1.2} align="center" />
           </div>
         </div>
       </div>
@@ -531,11 +553,15 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
         <div className="flex flex-wrap gap-2">
           <BulkPlayerRegistration tournamentId={tournamentId} group={activeTab} />
           {canBulkEdit && <BulkDeckRegistrationLink tournamentId={tournamentId} group={activeTab} />}
+          {canBulkEdit && <BulkMatchRegistrationLink tournamentId={tournamentId} group={activeTab} stage={64}
+            onClick={event=>{if ((deckDirty || full64MatchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault();}} />}
         </div>
       )}
-      {canBulkEdit && !published && registrationPhases && bulkReregistrationEnabled && tournamentId && activeTab === "champion" && (
+      {canBulkEdit && !published && (BULK_MATCH_ENABLED || (registrationPhases && bulkReregistrationEnabled)) && tournamentId && activeTab === "champion" && (
         <div className="flex flex-wrap gap-2">
-          {(["best8", "final"] as const).map(phase => <BulkDeckRegistrationLink key={phase} tournamentId={tournamentId} group={1} phase={phase}
+          <BulkMatchRegistrationLink tournamentId={tournamentId} stage={8}
+            onClick={event=>{if ((deckDirty || full64MatchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault();}} />
+          {registrationPhases && bulkReregistrationEnabled && (["best8", "final"] as const).map(phase => <BulkDeckRegistrationLink key={phase} tournamentId={tournamentId} group={1} phase={phase}
             onClick={event => { if ((deckDirty || full64MatchDirty) && !window.confirm(t("arenaPhases.discard"))) event.preventDefault(); }} />)}
         </div>
       )}
@@ -664,8 +690,10 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
             characters={characters}
             initialResult={registrationPhases ? phaseResult : undefined}
             existing={registrationPhases && Boolean(phaseMatch?.rounds.length)}
+            correctionState={phaseMatch}
             disabled={!canEdit || (registrationPhases && (published || !phaseMatch?.can_register))}
             busy={isUploading}
+            error={full64MatchError}
             onAnalyze={analyzeFull64Match}
             onSave={saveFull64Match}
             onDirtyChange={setFull64MatchDirty}

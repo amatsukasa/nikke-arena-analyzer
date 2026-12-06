@@ -48,10 +48,20 @@ class Phase6CFrontendContractTest(unittest.TestCase):
 
     def test_unresolved_select_is_normalized_to_null_and_blocks_save(self):
         editor=self.read("frontend/src/components/MatchResultEditor.tsx")
+        row=self.read("frontend/src/components/MatchRoundRow.tsx")
         contract=self.read("frontend/src/lib/matchRegistration.ts")
-        self.assertIn('e.target.value==="left"||e.target.value==="right"?e.target.value:null',editor)
+        bulk_card=self.read("frontend/src/app/tournament/[id]/bulk-match-results/ReviewCard.tsx")
+        bulk_editor=self.read("frontend/src/app/tournament/[id]/bulk-match-results/BulkMatchLab.tsx")
+        bulk_save=self.read("frontend/src/lib/bulkMatchSave.ts")
+        for caller in (editor, bulk_card):
+            self.assertIn("<MatchRoundRow",caller)
+        self.assertIn('onChange(normalizeRoundSelection(event.target.value))',row)
+        self.assertIn('value === "left" || value === "right" ? value : null',contract)
         self.assertGreaterEqual(contract.count('round.winner !== "left" && round.winner !== "right"'),2)
         self.assertIn('disabled={busy||issues.length>0||!winner}',editor)
+        self.assertIn('if (!result || busy || issues.length || !winner) return;',editor)
+        self.assertIn("plan=makeSavePlan(images,current,filter)",bulk_editor)
+        self.assertIn("if (!row.ready || !row.node) return null;",bulk_save)
 
     def test_publication_frontend_shows_champion_counts_and_structured_errors(self):
         manage=self.read("frontend/src/app/tournaments/manage/page.tsx")
