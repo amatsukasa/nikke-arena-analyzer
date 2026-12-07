@@ -7,7 +7,6 @@ import { serverLabels, summaryEndpoint, type PlayServer, type SummaryStatistics 
 import { PublishedArticleList, PublishedArticleView } from "./PublishedArticles";
 import SeasonStatistics from "./SeasonStatistics";
 
-type Championship = { id: number; label: string };
 type Character = { id: number; name: string; is_template_available: boolean; icon_url?: string };
 
 function useSummaryData<T>(url: string | null) {
@@ -29,12 +28,11 @@ function useSummaryData<T>(url: string | null) {
   return result?.url === url ? result.data : undefined;
 }
 
-export default function SeasonSummary({ championships, selectedId, onSelect, server, characters }: {
-  championships: Championship[]; selectedId: number; onSelect: (id: number) => void;
+export default function SeasonSummary({ championshipId, server, characters }: {
+  championshipId?: number;
   server: PlayServer; characters: Character[];
 }) {
   const { t } = useI18n();
-  const championshipId = championships.find(title => title.id === selectedId)?.id ?? championships[0]?.id;
   const statisticsUrl = championshipId ? summaryEndpoint(championshipId, server) : null;
   const statistics = useSummaryData<SummaryStatistics>(statisticsUrl);
   const articles = useSummaryData<SeasonArticles>(championshipId ? `/api/articles/season/${championshipId}` : null);
@@ -44,15 +42,6 @@ export default function SeasonSummary({ championships, selectedId, onSelect, ser
     <section aria-labelledby="summary-title" className="min-w-0 space-y-5 text-content">
       <div className="space-y-3 rounded-2xl border border-tint/10 bg-surface-inset/70 p-4 sm:p-6">
         <h2 id="summary-title" className="text-xl font-bold">{t("seasonSummary.scope")}</h2>
-        {championships.length > 1 && (
-          <label className="block max-w-full space-y-1 text-sm text-muted">
-            <span className="block">{t("articles.championship")}</span>
-            <select aria-label={t("articles.championship")} value={championshipId} onChange={event => onSelect(Number(event.target.value))}
-              className="min-h-11 max-w-full rounded-lg border border-control-line bg-surface-raised px-3">
-              {championships.map(title => <option key={title.id} value={title.id}>{title.label}</option>)}
-            </select>
-          </label>
-        )}
         {statistics && (
           <p className="font-medium" data-testid="summary-scope">
             {statistics.title} <span aria-hidden="true">｜</span> {serverName} <span aria-hidden="true">｜</span>{" "}

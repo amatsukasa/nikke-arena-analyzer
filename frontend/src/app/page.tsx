@@ -9,8 +9,8 @@ import {useTeamSearchUsage} from "@/hooks/useTeamSearchUsage";
 import { useTeamDetailsUrl } from "@/hooks/useTeamDetailsUrl";
 import { TeamRegistrationUsage, RegistrationPhaseLabel, CompositionBestResult, TeamBestResults } from "@/components/TeamStatisticsMeaning";
 export const dynamic = 'force-dynamic';
-import { useState, useEffect, useRef, Suspense } from "react";
-import { useParams, useSearchParams, useRouter } from "next/navigation";
+import { useState, useEffect, useMemo, useRef, Suspense } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
 import { ChevronDown, ChevronLeft, SlidersHorizontal, TrendingUp, Users, Swords, Search, X, Trophy, Globe } from "lucide-react";
 import Link from "../components/LocalizedLink";
 import SharedTeamDisplay from "../components/TeamDisplay";
@@ -23,6 +23,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { localizedTournamentResult } from "@/lib/tournamentResult";
 import { isPlayServer } from "@/lib/seasonSummary";
 import { readBrowserStorage, writeBrowserStorage } from "@/lib/browserStorage";
+import { championshipSeasonKey, restoreTournamentSeason, selectedSeasonTournamentIds, tournamentSeasonKey, tournamentSeasons, type TournamentSummary } from "@/lib/tournaments";
 
 const SERVER_LABELS: Record<string, string> = {
   KR: "server.kr",
@@ -68,7 +69,6 @@ function DashboardContent() {
   const requestedTab = searchParams.get("tab") as DashboardTab | null;
   const summaryChampionship = requestedTab === "summary" ? Number(searchParams.get("championship")) : 0;
   const summaryServerParam = requestedTab === "summary" ? searchParams.get("play_server") : null;
-  const [summaryTitle, setSummaryTitle] = useState(summaryChampionship || 0);
   const linkedDetailsTitle = requestedTab === "matchups" ? Number(searchParams.get("summary_championship")) : 0;
   const linkedDetailsServer = searchParams.get("summary_server");
   const [useSummaryDetails, setUseSummaryDetails] = useState(Boolean(linkedDetailsTitle && isPlayServer(linkedDetailsServer)));
@@ -93,12 +93,11 @@ function DashboardContent() {
   const [loading, setLoading] = useState(true);
 
   // 大会データとそのフィルタリング
-  const [allTournaments, setAllTournaments] = useState<any[]>([]);
+  const [allTournaments, setAllTournaments] = useState<TournamentSummary[]>([]);
   const [filterServer, setFilterServer] = useState<string>("JP");
-  const [filterSeason, setFilterSeason] = useState<string>("");
+  const [filterSeasonKey, setFilterSeasonKey] = useState("");
   const [isAllTournamentsSelected, setIsAllTournamentsSelected] = useState<boolean>(true);
   const [selectedSpecificTournamentIds, setSelectedSpecificTournamentIds] = useState<number[]>([]);
-  const [selectedTournamentIds, setSelectedTournamentIds] = useState<number[]>([]);
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   
   // The public top page exposes only aggregate analysis tabs.
@@ -172,7 +171,7 @@ function DashboardContent() {
           setLoading(false);
           return;
         }
-        const data: any[] = await res.json();
+        const data: TournamentSummary[] = await res.json();
         if (!Array.isArray(data)) {
           setLoading(false);
           return;
@@ -192,30 +191,25 @@ function DashboardContent() {
           const requestedServer = isPlayServer(summaryServerParam) ? summaryServerParam : null;
           const initialServer = requestedServer || (useSummaryDetails && linkedDetailsServer)
             || ((savedServer && availableServers.has(savedServer)) ? savedServer : (fallbackServer || ""));
-          const titleTournaments = requestedTitle ? data.filter(item => item.championship_id === requestedTitle) : [];
-          const summaryTournament = titleTournaments.find(item => item.play_server === initialServer) ?? titleTournaments[0];
           setFilterServer(initialServer);
 
           const serverTournaments = data.filter(t => t.play_server === initialServer);
-          const serverSeasons = new Set(serverTournaments.map(t => t.season || "β30").filter(Boolean));
-          
           const latest = serverTournaments.length > 0 ? serverTournaments.reduce((current, tournament) => {
             const currentTime = new Date(current.date || current.created_at || 0).getTime();
             const tournamentTime = new Date(tournament.date || tournament.created_at || 0).getTime();
             return tournamentTime > currentTime ? tournament : current;
           }) : null;
-          const initialSeasonFallback = latest?.season || "β30";
-
-          const initialSeason = (summaryTournament && (summaryTournament.season || "β30"))
-            || ((savedSeason && serverSeasons.has(savedSeason)) ? savedSeason : initialSeasonFallback);
-          setFilterSeason(initialSeason);
+          const seasons = tournamentSeasons(data, initialServer);
+          const restored = restoreTournamentSeason(seasons, savedSeason, latest ? tournamentSeasonKey(latest) : "");
+          setFilterSeasonKey(requestedTitle > 0 ? championshipSeasonKey(requestedTitle) : restored?.key ?? "");
 
           if (savedIsAll !== null) {
             setIsAllTournamentsSelected(savedIsAll === "true");
           }
           if (savedSpecificIdsStr) {
             try {
-              setSelectedSpecificTournamentIds(JSON.parse(savedSpecificIdsStr));
+              const saved: unknown = JSON.parse(savedSpecificIdsStr);
+              if (Array.isArray(saved)) setSelectedSpecificTournamentIds(saved.filter(Number.isSafeInteger));
             } catch (e) {}
           }
         } else {
@@ -232,15 +226,19 @@ function DashboardContent() {
     fetchTournaments();
   }, [isFirstLoad, user?.game_start_date]);
 
-  const seasonTournaments = allTournaments.filter(item => item.play_server === filterServer && (item.season || "β30") === filterSeason);
-  const summaryTitleIds = new Set<number>();
-  if (activeTab === "summary") {
-    const matchingSeason = allTournaments.filter(item => (item.season || "β30") === filterSeason);
-    for (const item of [...seasonTournaments, ...matchingSeason]) {
-      if (item.championship_id) summaryTitleIds.add(item.championship_id);
-    }
-    if (summaryTitle > 0) summaryTitleIds.add(summaryTitle);
-  }
+  const seasonOptions = useMemo(() => tournamentSeasons(allTournaments, filterServer), [allTournaments, filterServer]);
+  const selectedSeason = seasonOptions.find(season => season.key === filterSeasonKey);
+  const linkedTitle = summaryChampionship || (useSummaryDetails ? linkedDetailsTitle : 0);
+  const selectedChampionshipId = selectedSeason?.championshipId
+    ?? (linkedTitle > 0 && filterSeasonKey === championshipSeasonKey(linkedTitle) ? linkedTitle : undefined);
+  const seasonLabel = selectedSeason?.label ?? (selectedChampionshipId
+    ? allTournaments.find(item => item.championship_id === selectedChampionshipId)?.championship_name || `#${selectedChampionshipId}`
+    : "");
+  const seasonTournaments = selectedSeason?.tournaments ?? [];
+  const selectedTournamentIds = useMemo(
+    () => selectedSeasonTournamentIds(selectedSeason, isAllTournamentsSelected ? null : selectedSpecificTournamentIds),
+    [selectedSeason, isAllTournamentsSelected, selectedSpecificTournamentIds],
+  );
   const summaryServer = isPlayServer(summaryServerParam) && !allTournaments.length ? summaryServerParam
     : isPlayServer(filterServer) ? filterServer : "JP";
   const hasFormal = seasonTournaments.some(item => item.deck_registration_phases);
@@ -254,37 +252,23 @@ function DashboardContent() {
     if (!hasFormal && registrationPhase !== "legacy") changeRegistrationPhase("legacy");
     else if (hasFormal && registrationPhase === "legacy") changeRegistrationPhase("championship");
   },[hasFormal,seasonTournaments.length]);
-  const selectedChampionshipId = seasonTournaments[0]?.championship_id;
-  const hasSelectedFormal = allTournaments.some(item=>selectedTournamentIds.includes(item.id) && Boolean(item.deck_registration_phases));
-  const analysisKey = allTournaments.length > 0 && selectedChampionshipId && selectedTournamentIds.length > 0
-    ? [registrationPhase, filterServer, filterSeason, selectedChampionshipId, [...selectedTournamentIds].sort((a, b) => a - b).join(",")].join("|")
+  const hasSelectedFormal = seasonTournaments.some(item=>selectedTournamentIds.includes(item.id) && Boolean(item.deck_registration_phases));
+  const analysisKey = filterSeasonKey && selectedTournamentIds.length > 0
+    ? [registrationPhase, filterServer, filterSeasonKey, [...selectedTournamentIds].sort((a, b) => a - b).join(",")].join("|")
     : null;
   useResetSynergyOnAnalysisChange(analysisKey, () => {
     setIncludedCharacterIds([]);
     setExcludedCharacterIds([]);
   });
 
-  // フィルタ状態から selectedTournamentIds を計算
-  useEffect(() => {
-    if (allTournaments.length === 0) return;
-    let filtered = allTournaments.filter(t => (t.play_server || "") === filterServer && (t.season || "β30") === filterSeason);
-    
-    if (isAllTournamentsSelected) {
-      setSelectedTournamentIds(filtered.map(t => t.id));
-    } else {
-      const validSpecificIds = selectedSpecificTournamentIds.filter(id => filtered.some(t => t.id === id));
-      setSelectedTournamentIds(validSpecificIds.length > 0 ? validSpecificIds : filtered.map(t => t.id));
-    }
-  }, [filterServer, filterSeason, isAllTournamentsSelected, selectedSpecificTournamentIds, allTournaments, registrationPhase]);
-
   // フィルタ状態を localStorage に保存
   useEffect(() => {
     if (isFirstLoad || allTournaments.length === 0) return;
     writeBrowserStorage('nikke_filter_server', filterServer);
-    writeBrowserStorage('nikke_filter_season', filterSeason);
+    writeBrowserStorage('nikke_filter_season', filterSeasonKey);
     writeBrowserStorage('nikke_filter_is_all', isAllTournamentsSelected.toString());
     writeBrowserStorage('nikke_filter_specific_ids', JSON.stringify(selectedSpecificTournamentIds));
-  }, [filterServer, filterSeason, isAllTournamentsSelected, selectedSpecificTournamentIds, allTournaments, isFirstLoad]);
+  }, [filterServer, filterSeasonKey, isAllTournamentsSelected, selectedSpecificTournamentIds, allTournaments, isFirstLoad]);
 
   useEffect(() => {
     if (!selectedCharId || selectedTournamentIds.length === 0) {
@@ -366,10 +350,9 @@ function DashboardContent() {
     </div>
   );
 
-  if (allTournaments.length === 0 && activeTab === "summary" && summaryTitle > 0) {
+  if (allTournaments.length === 0 && activeTab === "summary" && summaryChampionship > 0) {
     return <main className="mx-auto max-w-5xl bg-surface-inset px-4 py-8"><SeasonSummary
-      selectedId={summaryTitle} onSelect={setSummaryTitle} championships={[{ id: summaryTitle, label: String(summaryTitle) }]}
-      server={summaryServer} characters={allCharacters} /></main>;
+      championshipId={summaryChampionship} server={summaryServer} characters={allCharacters} /></main>;
   }
 
   if (allTournaments.length === 0) {
@@ -442,7 +425,6 @@ function DashboardContent() {
   const detailsScopes = useSummaryDetails ? Object.fromEntries(linkedTournaments
     .filter(item => item.deck_registration_phases).map(item => [item.id, item.registration_scope])) : registrationScopeByTournamentId;
 
-  const seasons = Array.from(new Set(allTournaments.map(t => t.season || "β30")));
   const playServers = Object.keys(SERVER_LABELS);
   const availableServers = new Set(allTournaments.map(t => t.play_server).filter(Boolean));
   const gameStartDates = Array.from(new Set(
@@ -469,7 +451,7 @@ function DashboardContent() {
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-bold text-content">{t('filter.title')}</span>
               <span className="block truncate text-xs text-subtle">
-                {t('filter.analysisTarget', { server: SERVER_LABELS[filterServer] ? t(SERVER_LABELS[filterServer]) : filterServer, season: filterSeason, tournaments: isAllTournamentsSelected ? t('filter.allTournaments', { count: allTournaments.filter(item => item.play_server === filterServer && (item.season || "β30") === filterSeason).length }) : t('filter.tournamentCount', { count: selectedTournamentIds.length }) })}
+                {t('filter.analysisTarget', { server: SERVER_LABELS[filterServer] ? t(SERVER_LABELS[filterServer]) : filterServer, season: seasonLabel, tournaments: t(isAllTournamentsSelected ? 'filter.allTournaments' : 'filter.tournamentCount', { count: selectedTournamentIds.length }) })}
               </span>
             </span>
             <span className="shrink-0 rounded bg-blue-500/15 px-2 py-1 text-xs font-bold text-info-bright">
@@ -497,12 +479,10 @@ function DashboardContent() {
                     const newServer = e.target.value;
                     if (newServer === filterServer) return;
                     setUseSummaryDetails(false);
-                    if (activeTab === "summary" && !summaryTitle) setSummaryTitle(summaryTitleIds.values().next().value ?? 0);
                     setFilterServer(newServer);
-                    const newServerTournaments = allTournaments.filter(t => t.play_server === newServer);
-                    const newServerSeasons = Array.from(new Set(newServerTournaments.map(t => t.season || "β30").filter(Boolean)));
-                    if (newServerSeasons.length > 0 && !newServerSeasons.includes(filterSeason)) {
-                      setFilterSeason(newServerSeasons[0] as string);
+                    const newServerSeasons = tournamentSeasons(allTournaments, newServer);
+                    if (!newServerSeasons.some(season => season.key === filterSeasonKey)) {
+                      setFilterSeasonKey(newServerSeasons[0]?.key ?? "");
                     }
                     setIsAllTournamentsSelected(true);
                     setSelectedSpecificTournamentIds([]);
@@ -522,20 +502,23 @@ function DashboardContent() {
               <div>
                 <div className="text-xs font-bold text-subtle mb-3 uppercase tracking-wider">{t('filter.season')}</div>
                 <select
-                  value={filterSeason}
+                  value={filterSeasonKey}
                   onChange={(e) => {
                     const newSeason = e.target.value;
-                    if (newSeason === filterSeason) return;
+                    if (newSeason === filterSeasonKey) return;
                     setUseSummaryDetails(false);
-                    setSummaryTitle(0);
-                    setFilterSeason(newSeason);
+                    setFilterSeasonKey(newSeason);
                     setIsAllTournamentsSelected(true);
                     setSelectedSpecificTournamentIds([]);
                   }}
                   className="w-full bg-surface-raised text-content-soft text-sm rounded-lg border border-control-line px-3 py-2 outline-none focus:border-focus focus:ring-1 focus:ring-focus"
                 >
-                  {Array.from(new Set(allTournaments.filter(t => t.play_server === filterServer).map(t => t.season || "β30").filter(Boolean))).map((s: any) => (
-                    <option key={s} value={s}>{s}</option>
+                  {!selectedSeason && <option value={filterSeasonKey} disabled>{seasonLabel || "—"}</option>}
+                  {seasonOptions.map(season => (
+                    <option key={season.key} value={season.key}>
+                      {season.label}{season.championshipId && seasonOptions.some(other => other.key !== season.key && other.label === season.label)
+                        ? ` (#${season.championshipId})` : ""}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -565,9 +548,8 @@ function DashboardContent() {
                 
                 {!isAllTournamentsSelected && (
                   <div className="space-y-2.5 max-h-48 overflow-y-auto pr-2 custom-scrollbar mt-2 bg-surface-inset/30 p-2 rounded-lg ring-1 ring-tint/5">
-                    {allTournaments
-                      .filter(t => (t.play_server || "") === filterServer && (t.season || "β30") === filterSeason)
-                      .sort((a, b) => new Date(a.provider_game_start_date || 0).getTime() - new Date(b.provider_game_start_date || 0).getTime())
+                    {seasonTournaments
+                      .toSorted((a, b) => new Date(a.provider_game_start_date || 0).getTime() - new Date(b.provider_game_start_date || 0).getTime())
                       .map(tournament => (
                       <label key={tournament.id} className="flex items-center space-x-3 cursor-pointer group">
                         <input type="checkbox" checked={selectedSpecificTournamentIds.includes(tournament.id)}
@@ -649,10 +631,7 @@ function DashboardContent() {
           {/* Content */}
           <div className="bg-surface/80 backdrop-blur-xl ring-1 ring-tint/10 p-3 sm:p-4 md:p-8 rounded-lg sm:rounded-xl md:rounded-3xl shadow-2xl min-h-[500px]">
         {activeTab === "summary" && (
-          <SeasonSummary selectedId={summaryTitle} onSelect={setSummaryTitle} server={summaryServer}
-            characters={allCharacters} championships={Array.from(summaryTitleIds, id => ({
-              id, label: `${allTournaments.find(item => item.championship_id === id)?.season || "—"} (#${id})`,
-            }))} />
+          <SeasonSummary championshipId={selectedChampionshipId} server={summaryServer} characters={allCharacters} />
         )}
 
         {/* OVERVIEW TAB */}
