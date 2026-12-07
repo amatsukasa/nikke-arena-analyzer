@@ -13,6 +13,9 @@ export interface TournamentSummary {
   start_date?: string | null;
   owner_name?: string | null;
   championship_id?: number | null;
+  championship_name?: string | null;
+  season?: string | null;
+  play_server?: string | null;
   creator_email?: string | null;
   created_by?: number | null;
   created_at?: string;
@@ -26,6 +29,56 @@ export interface TournamentSummary {
   bulk_deck_reregistration_enabled?: boolean;
   is_champion_arena: boolean;
   has_match_data: boolean;
+}
+
+export interface TournamentSeason {
+  key: string;
+  label: string;
+  championshipId?: number;
+  tournaments: TournamentSummary[];
+}
+
+export const championshipSeasonKey = (id: number) => `championship:${id}`;
+
+export function tournamentSeasonKey(tournament: TournamentSummary) {
+  return tournament.championship_id
+    ? championshipSeasonKey(tournament.championship_id)
+    : `legacy:${tournament.season || "β30"}`;
+}
+
+export function tournamentSeasons(tournaments: TournamentSummary[], server: string): TournamentSeason[] {
+  const seasons = new Map<string, TournamentSeason>();
+  for (const tournament of tournaments) {
+    if (tournament.play_server !== server) continue;
+    const key = tournamentSeasonKey(tournament);
+    const existing = seasons.get(key);
+    if (existing) {
+      existing.tournaments.push(tournament);
+      continue;
+    }
+    const championshipId = tournament.championship_id ?? undefined;
+    const label = championshipId
+      ? tournament.championship_name || tournament.name || `#${championshipId}`
+      : tournament.season || "β30";
+    seasons.set(key, { key, label, championshipId, tournaments: [tournament] });
+  }
+  return Array.from(seasons.values());
+}
+
+export function restoreTournamentSeason(seasons: TournamentSeason[], saved: string | null, fallback: string) {
+  return seasons.find(season => season.key === saved)
+    ?? seasons.find(season => !season.championshipId && season.label === saved)
+    ?? seasons.find(season => season.label === saved)
+    ?? seasons.find(season => season.key === fallback)
+    ?? seasons[0];
+}
+
+export function selectedSeasonTournamentIds(season: TournamentSeason | undefined, specificIds: number[] | null) {
+  const ids = Array.from(new Set(season?.tournaments.map(tournament => tournament.id)));
+  if (!specificIds) return ids;
+  const selected = new Set(specificIds);
+  const eligible = ids.filter(id => selected.has(id));
+  return eligible.length ? eligible : ids;
 }
 
 export const REGISTRATION_SCOPE_LABELS: Record<RegistrationScope, string> = {

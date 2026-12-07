@@ -37,10 +37,10 @@ class ChampionshipSettingsTest(unittest.TestCase):
         main.app.dependency_overrides.clear()
         self.db.close()
 
-    def title(self, **settings):
+    def title(self, name="Shared title", **settings):
         values = dict(deck_registration_phases=True, is_champion_arena=True, include_in_statistics=True)
         values.update(settings)
-        result = main.create_championship(schemas.ChampionshipCreate(name="Shared title", date=date(2026, 11, 17), **values), db=self.db, current_user=self.admin)
+        result = main.create_championship(schemas.ChampionshipCreate(name=name, date=date(2026, 11, 17), **values), db=self.db, current_user=self.admin)
         return self.db.get(models.Championship, result["id"])
 
     def tournament(self, title, scope="full_64"):
@@ -93,6 +93,44 @@ class ChampionshipSettingsTest(unittest.TestCase):
         self.assertEqual(main.get_tournaments(False, self.db, None), [])
         self.assertEqual(main.get_published_tournament_ids([first.id, second.id], self.db), [])
         self.assertTrue(all(row.publication_status == "published" and row.date == date(2025, 1, 2) for row in (first, second)))
+
+    def test_championship_controls_season_on_create_reassignment_and_rename(self):
+        beta, season_two, season_three = (self.title(name) for name in ("β30", "Season 2", "Season 3"))
+        for scope in ("full_64", "champion_8"):
+            with self.subTest(scope=scope):
+                row = main.create_tournament(schemas.TournamentBase(
+                    name="Dataset", date=beta.date, championship_id=beta.id,
+                    registration_scope=scope, season="Caller’s old season",
+                ), self.db, self.owner)
+                self.assertEqual((row.championship_id, row.season), (beta.id, beta.name))
+                for title in (season_two, season_three):
+                    row = main.update_tournament(row.id, schemas.TournamentUpdate(championship_id=title.id), self.db, self.owner)
+                    result = schemas.Tournament.model_validate(row)
+                    self.assertEqual((result.championship_id, result.season, result.championship_name), (title.id, title.name, title.name))
+                    self.assertEqual(result.registration_scope, scope)
+        legacy = main.create_tournament(schemas.TournamentBase(
+            name="Unlinked", date=beta.date, season="β30",
+        ), self.db, self.owner)
+        main.update_championship(season_three.id, schemas.ChampionshipCreate(name="Season 3 renamed"), self.db, self.admin)
+        linked = championship_settings.children(self.db, season_three.id)
+        self.assertEqual({row.season for row in linked}, {"Season 3 renamed"})
+        self.assertEqual({row.registration_scope for row in linked}, {"full_64", "champion_8"})
+        self.assertEqual((legacy.championship_id, legacy.season), (None, "β30"))
+
+    def test_title_reassignment_rolls_back_the_title_and_season_together(self):
+        beta = self.title("β30")
+        season_two = self.title("Season 2")
+        row = self.tournament(beta)
+        row_id = row.id
+
+        def fail_commit():
+            self.db.flush()
+            raise RuntimeError("Test commit failure")
+
+        with patch.object(self.db, "commit", side_effect=fail_commit), self.assertRaisesRegex(RuntimeError, "Test commit failure"):
+            main.update_tournament(row_id, schemas.TournamentUpdate(championship_id=season_two.id), self.db, self.owner)
+        saved = self.db.get(models.Tournament, row_id)
+        self.assertEqual((saved.championship_id, saved.season), (beta.id, beta.name))
 
     def test_provider_cannot_write_either_title_or_legacy_settings(self):
         title = self.title()

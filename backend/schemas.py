@@ -117,6 +117,7 @@ class Tournament(TournamentBase):
     published_by: Optional[int] = None
     play_server: Optional[str] = None
     provider_game_start_date: Optional[date_type] = None
+    championship_name: Optional[str] = None
     game_start_date: Optional[date_type] = None
     display_order: Optional[int] = None
     is_champion_arena: bool = False
