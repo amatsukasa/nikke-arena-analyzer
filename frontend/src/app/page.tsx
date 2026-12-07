@@ -548,8 +548,8 @@ function DashboardContent() {
                 
                 {!isAllTournamentsSelected && (
                   <div className="space-y-2.5 max-h-48 overflow-y-auto pr-2 custom-scrollbar mt-2 bg-surface-inset/30 p-2 rounded-lg ring-1 ring-tint/5">
-                    {seasonTournaments
-                      .toSorted((a, b) => new Date(a.provider_game_start_date || 0).getTime() - new Date(b.provider_game_start_date || 0).getTime())
+                    {[...seasonTournaments]
+                      .sort((a, b) => new Date(a.provider_game_start_date || 0).getTime() - new Date(b.provider_game_start_date || 0).getTime())
                       .map(tournament => (
                       <label key={tournament.id} className="flex items-center space-x-3 cursor-pointer group">
                         <input type="checkbox" checked={selectedSpecificTournamentIds.includes(tournament.id)}
