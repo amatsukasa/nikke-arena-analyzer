@@ -177,6 +177,10 @@ class Tournament(Base):
     def play_server(self):
         return self.creator.play_server if self.creator else None
 
+    @property
+    def championship_name(self):
+        return self.championship.name if self.championship else None
+
 
     @hybrid_property
     def deck_registration_phases(self):

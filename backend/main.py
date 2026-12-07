@@ -1607,6 +1607,7 @@ def create_tournament(
             raise HTTPException(404, "Championship not found")
         championship_settings.require_resolved(championship, championship_settings.children(db, championship.id))
         data["name"] = championship.name
+        data["season"] = championship.name
         data["date"] = championship.date or tournament.date
     # Legacy callers without a title retain the old defaults; the UI requires a title.
 
@@ -2092,10 +2093,15 @@ def update_tournament(
         if "provider_game_start_date" in changes:
             db_tournament.provider_game_start_date = tournament.provider_game_start_date
         if current_user.role == "admin":
-            for field in ("date", "season", "owner_name"):
+            for field in ("date", "owner_name"):
                 if field in changes:
                     setattr(db_tournament, field, changes[field])
             apply_tournament_admin_settings(db_tournament, changes, db)
+        title = titles.get(db_tournament.championship_id)
+        if title is not None:
+            db_tournament.season = title.name
+        elif current_user.role == "admin" and "season" in changes:
+            db_tournament.season = tournament.season
 
         db.commit()
         db.refresh(db_tournament)
@@ -2327,6 +2333,7 @@ def update_championship(
     try:
         affected = championship_settings.save(db, title, championship, tournaments)
         previous_date = title.date
+        previous_name = title.name
         changes = championship.model_dump(exclude_unset=True)
         if "debut_character_ids" in changes:
             if championship.settings_revision is not None and not (championship_settings.FIELDS & championship.model_fields_set):
@@ -2336,6 +2343,11 @@ def update_championship(
         for field in ("name", "date", "start_date", "owner_name", "display_order", "arena_results_enabled"):
             if field in changes:
                 setattr(title, field, changes[field])
+        if title.name != previous_name:
+            for row in tournaments:
+                if row.season != title.name:
+                    row.season = title.name
+                    affected.append(row.id)
         result_legacy_ids = link_arena_result_tournaments(db, title, championship.arena_result_legacy_tournament_ids)
         if "date" in changes and championship.date is not None and championship.date != previous_date:
             for row in tournaments:
