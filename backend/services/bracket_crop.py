@@ -65,7 +65,7 @@ def _find_avatar(gray, estimate, radius):
     return best[1:4]
 
 
-def refine_card(rgb, position, side, row, icon):
+def refine_card(rgb, position, side, row, icon, *, icon_size):
     height, width = rgb.shape[:2]
     center_x = (icon[0]+icon[2])/2
     center_y = (icon[1]+icon[3])/2
@@ -88,16 +88,16 @@ def refine_card(rgb, position, side, row, icon):
         local_center = gray.shape[1]-1-local_center
     estimate = local_center, round((center_y-y1)*scale)
     detected = _find_avatar(gray, estimate, 24)
-    local_x, local_y, radius = detected or (*estimate, 24)
-
-    def source_box(box):
-        left, top, right, bottom = box
-        if flipped:
-            left, right = gray.shape[1]-right, gray.shape[1]-left
-        return rectangle(x1+left/scale, y1+top/scale, x1+right/scale, y1+bottom/scale, width, height)
 
     if detected:
-        # A small padding retains frames without introducing the neighbouring card.
-        half = radius + 1
-        icon = source_box((local_x-half, local_y-half, local_x+half, local_y+half))
+        local_x, local_y, _ = detected
+        if flipped:
+            local_x = gray.shape[1] - local_x
+        center_x = x1 + local_x / scale
+        center_y = y1 + local_y / scale
+
+    # Round the origin once and keep the whole square inside the screenshot.
+    left = min(width - icon_size, max(0, round(center_x - icon_size / 2)))
+    top = min(height - icon_size, max(0, round(center_y - icon_size / 2)))
+    icon = (left, top, left + icon_size, top + icon_size)
     return CardCrop(position, side, row, icon, bool(detected))

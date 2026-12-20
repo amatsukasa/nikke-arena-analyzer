@@ -173,7 +173,9 @@ def refined_regions(rgb):
     fit = geometry(rgb)
     if fit is None:
         raise BracketImageError()
-    return [refine_card(rgb, *slot) for slot in outer_regions(rgb, fit=fit)]
+    # Leave room for decorated frames on the pre-match board.
+    icon_size = round(fit[0] * .142)
+    return [refine_card(rgb, *slot, icon_size=icon_size) for slot in outer_regions(rgb, fit=fit)]
 
 
 def crop(rgb, box):

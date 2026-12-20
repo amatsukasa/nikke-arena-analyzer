@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -36,6 +37,23 @@ class BracketCropTest(unittest.TestCase):
         refinements = refined_regions(pixels)
         self.assertEqual(anchors, [(r.position, r.side, r.row) for r in refinements])
         self.assertEqual(list(range(1, 9)), [r.position for r in refinements])
+
+    def test_detected_radii_and_fallback_share_one_square_size(self):
+        pixels = load_screenshot(screenshot(), "image/png")
+
+        radii = iter([17, 31, None] * 2 + [17, 31])
+
+        def detect(_gray, estimate, _prior_radius):
+            radius = next(radii)
+            return None if radius is None else (*estimate, radius)
+
+        with patch("services.bracket_crop._find_avatar", side_effect=detect):
+            regions = refined_regions(pixels)
+        self.assertEqual([r.icon_detected for r in regions], [True, True, False] * 2 + [True, True])
+        size = round(800 * .142)
+        for region in regions:
+            x1, y1, x2, y2 = region.icon
+            self.assertEqual((x2 - x1, y2 - y1), (size, size))
 
     def test_dark_portrait_finds_outer_avatars_at_different_scales_and_heights(self):
         order = [("left", 1), ("left", 2), ("right", 1), ("right", 2),
@@ -87,16 +105,18 @@ class BracketCropTest(unittest.TestCase):
         old_icon = (47, 72, 95, 120)
         for side in ("left", "right"):
             width = image.shape[1]
-            result = refine_card(image, 1, side, 1, old_icon)
+            result = refine_card(image, 1, side, 1, old_icon, icon_size=49)
             self.assertTrue(result.icon_detected)
+            x1, y1, x2, y2 = result.icon
+            self.assertEqual((x2 - x1, y2 - y1), (49, 49))
             self.assertLess(abs((result.icon[1] + result.icon[3])/2 - 109), 4)
             self.assertLess(abs((result.icon[0] + result.icon[2])/2 - (77 if side == "left" else width-77)), 5)
             image = cv2.flip(image, 1)
             old_icon = (width-old_icon[2], old_icon[1], width-old_icon[0], old_icon[3])
 
-    def test_missing_geometry_reports_review_and_keeps_previous_boxes(self):
+    def test_missing_geometry_reports_review_and_keeps_anchor_center(self):
         icon = (25, 40, 65, 80)
         rgb = np.full((200, 250, 3), 192, dtype=np.uint8)
-        result = refine_card(rgb, 1, "left", 1, icon)
+        result = refine_card(rgb, 1, "left", 1, icon, icon_size=48)
         self.assertFalse(result.icon_detected)
-        self.assertEqual(result.icon, icon)
+        self.assertEqual(result.icon, (21, 36, 69, 84))
