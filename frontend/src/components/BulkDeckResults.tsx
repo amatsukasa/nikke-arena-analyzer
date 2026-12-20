@@ -1,5 +1,6 @@
 "use client";
 
+import CommanderAvatarImage from "@/components/CommanderAvatarImage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -10,6 +11,7 @@ import type { RegistrationCharacter } from "./DeckRegistrationEditor";
 import type { RegisteredDeckTarget } from "./BulkDeckRegistration";
 import { AnalysisPaused, bulkDeckError, bulkDeckRoundPath, recheckBulkDeckSlots, type BulkDeckAssignment, type BulkDeckAnalysisResult } from "../hooks/useBulkDeckAnalysis";
 import { useCharacterCatalog } from "../hooks/useCharacterCatalog";
+import { useCommanderAvatars } from "@/hooks/useCommanderAvatars";
 import { useAuth } from "../context/AuthContext";
 import { applyRecheck, EMPTY_SLOT, normalizeSlot, recheckTargets, resultSlots, unresolved, type BulkDeckReview, type SlotEdit, type SlotEdits } from "../lib/bulkDeckDraft";
 import { collectionBadgeClass, collectionSelectClass, COLLECTION_OPTIONS } from "../lib/collectionPresentation";
@@ -36,6 +38,7 @@ export default function BulkDeckResults({
   onRecheckChange: (active: boolean) => void;
 }) {
   const { user } = useAuth();
+  const avatars=useCommanderAvatars(tournamentId);
   const { characters, refreshCharacters } = useCharacterCatalog<RegistrationCharacter>();
   const byId = useMemo(() => new Map(characters.map(character => [character.id, character])), [characters]);
   const known = useMemo(() => new Set(byId.keys()), [byId]);
@@ -381,7 +384,7 @@ export default function BulkDeckResults({
       if (!visible.length) return null;
       return <section key={target.id} className="min-w-0 space-y-2 rounded-xl border border-line p-3">
         <div className="flex min-w-0 items-center gap-2">
-          {target.icon_url && <img src={target.icon_url} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />}
+          {avatars.resolve(target.id,target.icon_url) && <CommanderAvatarImage src={avatars.resolve(target.id,target.icon_url)} fallback={target.icon_url} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />}
           <h3 className="font-bold">{label(target.number)}</h3>
           {target.private_name && <p dir="auto" className="min-w-0 break-all text-sm">{target.private_name}</p>}
         </div>

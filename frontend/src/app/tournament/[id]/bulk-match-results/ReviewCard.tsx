@@ -1,5 +1,6 @@
 "use client";
 
+import CommanderAvatarImage from "@/components/CommanderAvatarImage";
 import { useEffect, useRef, useState } from "react";
 import { Check, ImageIcon, UserRound } from "lucide-react";
 import MatchRoundRow from "@/components/MatchRoundRow";
@@ -27,7 +28,7 @@ export function PlayerPair({players,roster,labels}: {
       const name=player?.label ?? (id===null ? t("bulkMatch.unknown") : String(id));
       return <div key={index} className={`flex min-w-0 items-center gap-1.5 rounded-lg bg-surface-inset p-2 ${index===1 ? "col-start-3 row-start-1 flex-row-reverse text-right" : ""}`}>
         <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-surface-raised text-muted sm:h-10 sm:w-10">
-          {icon && /^\/(?![\/\\])/.test(icon) ? <img src={icon} width={40} height={40} alt="" className="h-full w-full object-cover" />
+          {icon && (/^\/(?![\/\\])/.test(icon) || icon.startsWith("blob:")) ? <CommanderAvatarImage src={icon} width={40} height={40} alt="" className="h-full w-full object-cover" />
             : <UserRound size={17} aria-hidden="true" />}
         </span>
         <span className="min-w-0"><span className="block text-[11px] leading-tight text-muted">{labels[index]}</span>

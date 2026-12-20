@@ -617,5 +617,16 @@
   "bulkMatch.acceptRemaining": "この試合に割り当てる",
   "bulkMatch.needsReview": "要確認",
   "bulkMatch.remainingCandidate": "画像と試合が1つずつ残ったため、ここに表示しています。この試合の画像か確認してください。",
-  "bulkMatch.swapMatch": "{match} と画像を入れ替え"
+  "bulkMatch.swapMatch": "{match} と画像を入れ替え",
+  "commanderAvatars.notice": "アイコンはこのブラウザ内に保存されます。別の端末には引き継がれません。",
+  "commanderAvatars.restore": "アイコンのみ再取得",
+  "commanderAvatars.saved": "端末内のアイコンを保存しました。",
+  "commanderAvatars.changed": "登録状況が変わりました。画面を開き直してください。",
+  "commanderAvatars.missingPlayers": "8人の指揮官を登録してからアイコンを再取得してください。",
+  "commanderAvatars.registrationSavedWarning": "指揮官は登録済みですが、端末内にアイコンを保存できませんでした。",
+  "commanderAvatars.failed": "端末内のアイコンを処理できませんでした。",
+  "commanderAvatars.confirmDelete": "このブラウザ内の対象アイコンを削除しますか？ サーバーの画像と大会データは変更されません。",
+  "commanderAvatars.deleted": "端末内の対象アイコンを削除しました。",
+  "commanderAvatars.deleteAll": "端末内の全アイコンを削除",
+  "commanderAvatars.deleteTournament": "この大会の端末内アイコンを削除"
 }

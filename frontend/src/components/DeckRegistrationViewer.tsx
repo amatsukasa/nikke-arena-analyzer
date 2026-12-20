@@ -1,5 +1,6 @@
 "use client";
 
+import CommanderAvatarImage from "@/components/CommanderAvatarImage";
 import TeamDisplay from "./TeamDisplay";
 
 interface ViewerCharacter {
@@ -56,7 +57,7 @@ export default function DeckRegistrationViewer({
             {notice && <p className="mt-1 text-xs font-bold text-warning-bright">{notice}</p>}
           </div>
           {playerIconUrl && (
-            <img
+            <CommanderAvatarImage
               src={playerIconUrl}
               alt={`${playerName}のPlayer画像`}
               className="h-16 w-16 rounded-full object-cover ring-2 ring-blue-500/50"

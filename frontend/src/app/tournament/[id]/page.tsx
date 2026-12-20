@@ -1,4 +1,6 @@
 "use client";
+import CommanderAvatarImage from "@/components/CommanderAvatarImage";
+import { useCommanderAvatars } from "@/hooks/useCommanderAvatars";
 export const dynamic = 'force-dynamic';
 import { useState, useRef, useEffect } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -124,6 +126,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
   // フォーム用プレイヤー情報
   const privateNames = usePrivatePlayerNames(Number(id));
   const [formPlayerIcon, setFormPlayerIcon] = useState("");
+  const [formPlayerId, setFormPlayerId] = useState<{tournamentId:number; seed:number; id:number} | null>(null);
   const [registeredDecks, setRegisteredDecks] = useState<any[]>([]);
   const [isLoadingRegisteredDecks, setIsLoadingRegisteredDecks] = useState(false);
   const [deckScreen, setDeckScreen] = useState<"view" | "edit">("edit");
@@ -146,6 +149,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
 
 
   const [tournamentId, setTournamentId] = useState<number | null>(null);
+  const avatars = useCommanderAvatars(canEdit ? tournamentId ?? undefined : undefined);
 
   useEffect(() => { if (search.get("tab") === "champion") setActiveTab("champion"); }, [search]);
 
@@ -175,6 +179,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
       const response = await fetch(`/api/tournaments/${tournamentId}/players/${targetSeed}/details`);
       const data = await response.json();
       const iconUrl = data.player?.icon_url;
+      setFormPlayerId(data.player?.id ? {tournamentId, seed: targetSeed, id: data.player.id} : null);
       setFormPlayerIcon(playerIconUrl(iconUrl, iconRevisionOverride) ?? "");
       const savedTeams = normalizeSavedRegistrationTeams(data);
       setRegisteredDecks(data.decks || []);
@@ -182,7 +187,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
       setDeckScreen(hasCompleteRegistrationStructure(savedTeams) ? "view" : "edit");
       setDeckDirty(false);
     } catch {
-      setFormPlayerIcon("");
+      setFormPlayerIcon(""); setFormPlayerId(null);
       setRegisteredDecks([]);
       setSelectedTeams([]);
       setDeckScreen("edit");
@@ -268,7 +273,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
     if (!tournamentId) return;
     try {
       const data = await saveRegistrationDecks(`/api/tournaments/${tournamentId}/teams`, "POST", selectedTeams, {
-        seed_number: seed, player_icon_url: formPlayerIcon ? formPlayerIcon.split("?")[0] : null,
+        seed_number: seed, player_icon_url: null,
       }, fetch, t);
       {
         const catalogUpdated = await refreshCharacters();
@@ -299,18 +304,16 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
     if (!tournamentId) throw new Error("大会IDが確定していません。");
     setIsUploadingIcon(true);
     try {
-      const formData = new FormData();
-      formData.append("image", file, "avatar.png");
-      formData.append("tournament_id", String(tournamentId));
-      formData.append("seed_number", String(seed));
-      const response = await fetch("/api/upload/player-icon", { method: "POST", body: formData, credentials: "include" });
+      const response = await fetch(`/api/tournaments/${tournamentId}/players/${seed}`, {
+        method: "POST", headers: {"Content-Type":"application/json"}, body: "{}",
+      });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(registrationErrorMessage(data, `アップロードに失敗しました (HTTP ${response.status})`, t));
-      const revision = Date.now();
-      setPlayerIconRevision(revision);
-      setFormPlayerIcon(playerIconUrl(data.url, revision) ?? "");
-      await loadPlayerDetails(seed, revision);
+      if (!response.ok) throw new Error(registrationErrorMessage(data, "Player registration failed", t));
+      setFormPlayerId({tournamentId, seed, id:data.id});
+      try { await avatars.save([{playerId: data.id, source: file}]); }
+      catch { alert(t("commanderAvatars.registrationSavedWarning")); }
       await fetchBracket();
+
     } finally {
       setIsUploadingIcon(false);
     }
@@ -323,7 +326,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
   // プレイヤーのアイコンURLを取得
   const getPlayerIconUrl = (player: any) => {
     if (!player) return null;
-    return playerIconUrl(player.icon_url, playerIconRevision);
+    return avatars.resolve(player.id, playerIconUrl(player.icon_url, playerIconRevision));
   };
 
   const getPlayerBySeed = (seedNum: number) => {
@@ -410,7 +413,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
       >
         <div className={`relative w-10 h-10 rounded-full shrink-0 border-2 overflow-hidden flex items-center justify-center ${isResolved ? 'border-amber-400 bg-surface-raised' : 'border-line bg-surface'}`}>
           {iconUrl ? (
-            <img src={iconUrl} alt="icon" className="w-full h-full object-cover" />
+            <CommanderAvatarImage src={iconUrl} alt="icon" className="w-full h-full object-cover" />
           ) : (
             <span className="text-[10px] font-black text-info italic">VS</span>
           )}
@@ -549,6 +552,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
         </div>
       </div>
 
+      {canEdit && published && tournamentId && typeof activeTab === "number" && <BulkPlayerRegistration tournamentId={tournamentId} group={activeTab} published />}
       {canEdit && !published && tournamentId && typeof activeTab === "number" && (
         <div className="flex flex-wrap gap-2">
           <BulkPlayerRegistration tournamentId={tournamentId} group={activeTab} />
@@ -647,7 +651,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
                 <DeckRegistrationViewer
                   playerName={privateNames.name({seed})}
                   playerDetail={`シード ${seed} / 編成登録完了`}
-                  playerIconUrl={formPlayerIcon || null}
+                  playerIconUrl={avatars.resolve(formPlayerId?.seed === seed && formPlayerId.tournamentId === tournamentId ? formPlayerId.id : null, formPlayerId?.seed === seed && formPlayerId.tournamentId === tournamentId ? (formPlayerIcon || null) : null)}
                   teams={selectedTeams}
                   characters={characters}
                   canEdit={canEdit && !published}
@@ -660,7 +664,7 @@ function Full64TournamentDetail({ canEdit, canBulkEdit, registrationPhases, bulk
                     await privateNames.refresh();
                     if (created) void fetchBracket().catch(() => {});
                   }}/>
-                  <PlayerIconEditor key={`full64-icon-${tournamentId}-${seed}`} iconUrl={formPlayerIcon||null} disabled={!canEdit || published} busy={isUploadingIcon} onUpload={uploadFull64PlayerIcon} cropSettings={playerIconCropSettings} onCropSettingsChange={setPlayerIconCropSettings} />
+                  <PlayerIconEditor key={`full64-icon-${tournamentId}-${seed}`} iconUrl={avatars.resolve(formPlayerId?.seed === seed && formPlayerId.tournamentId === tournamentId ? formPlayerId.id : null, formPlayerId?.seed === seed && formPlayerId.tournamentId === tournamentId ? (formPlayerIcon || null) : null)} disabled={!canEdit || published} busy={isUploadingIcon} onUpload={uploadFull64PlayerIcon} cropSettings={playerIconCropSettings} onCropSettingsChange={setPlayerIconCropSettings} />
                   <DeckRegistrationEditor
                     key={`full64-${tournamentId}-${seed}`}
                     teams={selectedTeams}

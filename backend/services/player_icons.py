@@ -19,6 +19,11 @@ IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 _LOCK = threading.RLock()
 
 
+def server_icon_storage_enabled():
+    """Explicit opt-in for legacy server avatar persistence."""
+    return os.environ.get("PLAYER_ICON_SERVER_STORAGE_ENABLED") == "1"
+
+
 class InvalidIcon(ValueError):
     pass
 

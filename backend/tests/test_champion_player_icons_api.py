@@ -37,6 +37,7 @@ class ChampionPlayerIconApiTest(unittest.TestCase):
         Base.metadata.drop_all(bind=engine)
 
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"PLAYER_ICON_SERVER_STORAGE_ENABLED": "1"}))
         Base.metadata.drop_all(bind=engine)
         Base.metadata.create_all(bind=engine)
         main._dashboard_cache.clear()
@@ -107,6 +108,20 @@ class ChampionPlayerIconApiTest(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             function(*args)
         self.assertEqual(raised.exception.status_code, status)
+
+    def test_disabled_storage_old_client_preserves_existing_file(self):
+        old = self._put()
+        path, _ = main.champion_player_icon_location(self.champion.id, self.player.id)
+        original = path.read_bytes()
+        with patch.dict(os.environ, {"PLAYER_ICON_SERVER_STORAGE_ENABLED": "0"}):
+            self.assertEqual(self._put(data=self._image_bytes(".png", 180))["icon_url"], old["icon_url"])
+            self.assertIsNone(self._put(player=self.second_player)["icon_url"])
+            self._assert_status(409, main.delete_champion_player_icon, self.champion.id, self.player.id, self.db, self.owner)
+            response = asyncio.run(main.upload_player_icon(self._upload(self._image_bytes(".png"), "image/png"),
+                self.full.id, 1, self.db, self.owner))
+            self.assertIsNone(response["url"])
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(list(main.PLAYER_ICONS_DIR.rglob("*.webp")), [path])
 
     def test_upload_accepts_jpeg_png_webp_and_normalizes_to_player_id_webp(self):
         formats = ((".jpg", "image/jpeg"), (".png", "image/png"), (".webp", "image/webp"))
