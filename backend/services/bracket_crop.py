@@ -1,4 +1,4 @@
-"""Refine card crops inside the search window of a first-round slot."""
+"""Locate portrait centers inside first-round slot search windows."""
 
 from dataclasses import dataclass
 
@@ -6,6 +6,14 @@ import cv2
 import numpy as np
 
 Box = tuple[int, int, int, int]
+
+# The level badge has a pale border and dark margins on both sides of the
+# digits. Ignore the digits so the same template works for every player.
+BADGE_TEMPLATE = np.full((22, 50), 70, dtype=np.float32)
+BADGE_TEMPLATE[[0, -1], :] = 210
+BADGE_TEMPLATE[:, [0, -1]] = 210
+BADGE_MASK = np.ones(BADGE_TEMPLATE.shape, dtype=np.uint8)
+BADGE_MASK[1:-1, 10:-10] = 0
 
 
 @dataclass(frozen=True)
@@ -65,7 +73,7 @@ def _find_avatar(gray, estimate, radius):
     return best[1:4]
 
 
-def refine_card(rgb, position, side, row, icon):
+def avatar_center(rgb, side, icon):
     height, width = rgb.shape[:2]
     center_x = (icon[0]+icon[2])/2
     center_y = (icon[1]+icon[3])/2
@@ -88,16 +96,36 @@ def refine_card(rgb, position, side, row, icon):
         local_center = gray.shape[1]-1-local_center
     estimate = local_center, round((center_y-y1)*scale)
     detected = _find_avatar(gray, estimate, 24)
-    local_x, local_y, radius = detected or (*estimate, 24)
 
-    def source_box(box):
-        left, top, right, bottom = box
-        if flipped:
-            left, right = gray.shape[1]-right, gray.shape[1]-left
-        return rectangle(x1+left/scale, y1+top/scale, x1+right/scale, y1+bottom/scale, width, height)
+    if detected is None:
+        return None
+    local_x, local_y, _ = detected
+    if flipped:
+        local_x = gray.shape[1] - local_x
+    return x1 + local_x / scale, y1 + local_y / scale
 
-    if detected:
-        # A small padding retains frames without introducing the neighbouring card.
-        half = radius + 1
-        icon = source_box((local_x-half, local_y-half, local_x+half, local_y+half))
-    return CardCrop(position, side, row, icon, bool(detected))
+
+def badge_center(rgb, icon, unit):
+    """Use the badge border as an optional landmark for the portrait above it."""
+    height, width = rgb.shape[:2]
+    cx = (icon[0] + icon[2]) / 2
+    cy = (icon[1] + icon[3]) / 2
+    x1, y1 = round(cx - .068 * unit), round(cy - .010 * unit)
+    x2, y2 = round(cx + .068 * unit), round(cy + .112 * unit)
+    if x1 < 0 or y1 < 0 or x2 > width or y2 > height:
+        return None
+    # Normalize to a 1000 px board before comparing the badge shape.
+    gray = cv2.cvtColor(rgb[y1:y2, x1:x2], cv2.COLOR_RGB2GRAY)
+    patch = cv2.resize(gray, (136, 122), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+    scores = cv2.matchTemplate(patch, BADGE_TEMPLATE, cv2.TM_SQDIFF, mask=BADGE_MASK)
+    error, _, (x, y), _ = cv2.minMaxLoc(scores)
+    if error > 55**2 * BADGE_MASK.sum():
+        return None
+    return x1 + (x + 25) * (x2 - x1) / 136, y1 + y * (y2 - y1) / 122 - .034 * unit
+
+
+def square_crop(center_x, center_y, icon_size, width, height):
+    # Round the origin once and keep the whole square inside the screenshot.
+    left = min(width - icon_size, max(0, round(center_x - icon_size / 2)))
+    top = min(height - icon_size, max(0, round(center_y - icon_size / 2)))
+    return left, top, left + icon_size, top + icon_size

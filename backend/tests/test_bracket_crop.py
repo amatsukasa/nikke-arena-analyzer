@@ -1,10 +1,11 @@
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
-from services.bracket_crop import refine_card
-from services.bracket_image import BracketImageError, load_screenshot, outer_regions, refined_regions
+from services.bracket_crop import avatar_center, square_crop
+from services.bracket_image import BracketImageError, geometry, load_screenshot, outer_regions, refined_regions
 from test_bulk_players import screenshot
 
 
@@ -36,6 +37,23 @@ class BracketCropTest(unittest.TestCase):
         refinements = refined_regions(pixels)
         self.assertEqual(anchors, [(r.position, r.side, r.row) for r in refinements])
         self.assertEqual(list(range(1, 9)), [r.position for r in refinements])
+
+    def test_detected_radii_and_fallback_share_one_square_size(self):
+        pixels = load_screenshot(screenshot(), "image/png")
+
+        radii = iter([17, 31, None] * 2 + [17, 31])
+
+        def detect(_gray, estimate, _prior_radius):
+            radius = next(radii)
+            return None if radius is None else (*estimate, radius)
+
+        with patch("services.bracket_crop._find_avatar", side_effect=detect):
+            regions = refined_regions(pixels)
+        self.assertEqual([r.icon_detected for r in regions], [True, True, False] * 2 + [True, True])
+        size = round(800 * .142)
+        for region in regions:
+            x1, y1, x2, y2 = region.icon
+            self.assertEqual((x2 - x1, y2 - y1), (size, size))
 
     def test_dark_portrait_finds_outer_avatars_at_different_scales_and_heights(self):
         order = [("left", 1), ("left", 2), ("right", 1), ("right", 2),
@@ -87,16 +105,62 @@ class BracketCropTest(unittest.TestCase):
         old_icon = (47, 72, 95, 120)
         for side in ("left", "right"):
             width = image.shape[1]
-            result = refine_card(image, 1, side, 1, old_icon)
-            self.assertTrue(result.icon_detected)
-            self.assertLess(abs((result.icon[1] + result.icon[3])/2 - 109), 4)
-            self.assertLess(abs((result.icon[0] + result.icon[2])/2 - (77 if side == "left" else width-77)), 5)
+            center = avatar_center(image, side, old_icon)
+            self.assertIsNotNone(center)
+            x, y = center
+            self.assertAlmostEqual(y, 109, delta=4)
+            self.assertAlmostEqual(x, 77 if side == "left" else width - 77, delta=5)
             image = cv2.flip(image, 1)
             old_icon = (width-old_icon[2], old_icon[1], width-old_icon[0], old_icon[3])
 
-    def test_missing_geometry_reports_review_and_keeps_previous_boxes(self):
-        icon = (25, 40, 65, 80)
-        rgb = np.full((200, 250, 3), 192, dtype=np.uint8)
-        result = refine_card(rgb, 1, "left", 1, icon)
-        self.assertFalse(result.icon_detected)
-        self.assertEqual(result.icon, icon)
+    def test_grid_recovers_a_missed_row_and_rejects_a_shifted_center(self):
+        pixels = load_screenshot(screenshot(), "image/png")
+        # Columns intentionally have different offsets from geometry. The
+        # second right candidate is an outlier and neither side sees row 3.
+        candidates = [
+            (81, 640), (81, 817), (722, 640), (756, 850),
+            None, (81, 1348), None, (722, 1348),
+        ]
+        with patch("services.bracket_image.badge_center", return_value=None), patch(
+            "services.bracket_image.avatar_center", side_effect=candidates
+        ):
+            regions = refined_regions(pixels)
+        self.assertEqual([r.icon_detected for r in regions], [True, True, True, True, False, True, False, True])
+        for region in regions:
+            left, top, right, bottom = region.icon
+            self.assertEqual(((left + right) / 2, (top + bottom) / 2),
+                             (81 if region.side == "left" else 722, [640, 817, 1171, 1348][region.row - 1]))
+
+    def test_sparse_centers_keep_geometry_grid(self):
+        pixels = load_screenshot(screenshot(), "image/png")
+        height, width = pixels.shape[:2]
+        unit, left, rows, _ = geometry(pixels)
+        for candidates in (
+            [(81, 640), (81, 817)] + [None] * 6,
+            [(81, 640), (81, 817), None, None, (81, 1171), (81, 1348), None, None],
+        ):
+            with self.subTest(candidates=candidates), patch(
+                "services.bracket_image.badge_center", return_value=None
+            ), patch("services.bracket_image.avatar_center", side_effect=candidates):
+                regions = refined_regions(pixels)
+                for region in regions:
+                    center_x = left if region.side == "left" else width - left
+                    expected = square_crop(center_x, rows[region.row - 1] - unit * .018,
+                                           round(unit * .142), width, height)
+                    self.assertEqual(region.icon, expected)
+
+    def test_consistent_badges_set_the_grid_even_with_a_missing_contour(self):
+        pixels = load_screenshot(screenshot(), "image/png")
+        badges = [(79, 640), (79, 815), None, (721, 815), (79, 1160), (79, 1335), (721, 1160), (721, 1335)]
+        with patch("services.bracket_image.badge_center", side_effect=badges), patch(
+            "services.bracket_image.avatar_center", side_effect=[None] + [(76, 650)] * 7
+        ):
+            regions = refined_regions(pixels)
+        self.assertFalse(regions[0].icon_detected)
+        for region in regions:
+            left, top, right, bottom = region.icon
+            self.assertEqual(((left + right) / 2, (top + bottom) / 2),
+                             (79 if region.side == "left" else 721, [640, 815, 1160, 1335][region.row - 1]))
+
+    def test_odd_square_is_kept_inside_the_image(self):
+        self.assertEqual(square_crop(12, 185, 49, 400, 200), (0, 151, 49, 200))
