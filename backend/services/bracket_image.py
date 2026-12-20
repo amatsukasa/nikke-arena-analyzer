@@ -2,13 +2,14 @@
 
 from base64 import b64encode
 from io import BytesIO
+from itertools import combinations
 import warnings
 
 import cv2
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
-from services.bracket_crop import refine_card
+from services.bracket_crop import CardCrop, avatar_center, badge_center, square_crop
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 12_000_000
@@ -169,13 +170,76 @@ def outer_regions(rgb, *, fit=None):
         yield position, "right" if right else "left", row + 1, tuple(map(round, icon))
 
 
+def _fit_center_grid(slots, centers, unit, prior_x, prior_y):
+    # Keep the columns independent. The row model uses the expected 1:2:1
+    # spacing to reject outliers or fill in a row with missing detections.
+    points = [(side, row - 1, *center) for (_, side, row, _), center in zip(slots, centers)
+              if center is not None]
+    row_samples = {row: [y for _, r, _, y in points if r == row] for row in range(4)}
+    row_medians = [(row, np.median(values)) for row, values in row_samples.items() if values]
+    if len(points) < 4 or len(row_medians) < 3:
+        return None
+
+    prior_pitch = (prior_y[-1] - prior_y[0]) / FIRST_ROUND_ROWS[-1]
+    best = None
+    for (first, y1), (last, y2) in combinations(row_medians, 2):
+        pitch = (y2 - y1) / (FIRST_ROUND_ROWS[last] - FIRST_ROUND_ROWS[first])
+        predicted = y1 + pitch * (FIRST_ROUND_ROWS - FIRST_ROUND_ROWS[first])
+        if abs(pitch - prior_pitch) > .035 * unit or np.max(abs(predicted - prior_y)) > .070 * unit:
+            continue
+        inliers = [point for point in points if abs(point[3] - predicted[point[1]]) <= .016 * unit]
+        supported_rows = len({row for _, row, _, _ in inliers})
+        supported_sides = len({side for side, _, _, _ in inliers})
+        if len(inliers) < 4 or supported_rows < 3 or supported_sides < 2:
+            continue
+        error = sum(abs(y - predicted[row]) for _, row, _, y in inliers)
+        score = supported_rows, len(inliers), -error
+        if best is None or score > best[0]:
+            best = score, predicted, inliers
+    if best is None:
+        return None
+
+    _, rows, inliers = best
+    for row in range(4):
+        values = [y for _, r, _, y in inliers if r == row]
+        if values:
+            # Keep small real deviations from the nominal spacing.
+            rows[row] = np.median(values)
+
+    columns = prior_x.copy()
+    for side, prior in prior_x.items():
+        values = np.array([x for col, _, x, _ in inliers if col == side])
+        if len(values) >= 2:
+            values = values[abs(values - np.median(values)) <= .018 * unit]
+            if len(values) >= 2 and abs(np.median(values) - prior) <= .035 * unit:
+                columns[side] = np.median(values)
+    return columns, rows
+
+
 def refined_regions(rgb):
     fit = geometry(rgb)
     if fit is None:
         raise BracketImageError()
-    # Leave room for decorated frames on the pre-match board.
-    icon_size = round(fit[0] * .142)
-    return [refine_card(rgb, *slot, icon_size=icon_size) for slot in outer_regions(rgb, fit=fit)]
+    unit, left, estimated_rows, _ = fit
+    height, width = rgb.shape[:2]
+    slots = list(outer_regions(rgb, fit=fit))
+    contours = [avatar_center(rgb, side, icon) for _, side, _, icon in slots]
+    badges = [badge_center(rgb, icon, unit) for _, _, _, icon in slots]
+    prior_x = {"left": left, "right": width - left}
+    prior_y = estimated_rows - unit * .018
+    # Use the badge layout only when it agrees across the board. Keep the
+    # contour detection flag per slot for the existing review and save flow.
+    columns, rows = (
+        _fit_center_grid(slots, badges, unit, prior_x, prior_y)
+        or _fit_center_grid(slots, contours, unit, prior_x, prior_y)
+        or (prior_x, prior_y)
+    )
+    icon_size = round(unit * .142)
+    return [
+        CardCrop(position, side, row, square_crop(columns[side], rows[row - 1], icon_size, width, height),
+                 contour is not None)
+        for (position, side, row, _), contour in zip(slots, contours)
+    ]
 
 
 def crop(rgb, box):
