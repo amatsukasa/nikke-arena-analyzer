@@ -1,8 +1,11 @@
 "use client";
 
+import CommanderAvatarImage from "@/components/CommanderAvatarImage";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/I18nProvider";
 import { localizePath } from "../i18n/config";
+import { useCommanderAvatars } from "@/hooks/useCommanderAvatars";
+import CommanderAvatarControls from "./CommanderAvatarControls";
 import PlayerIconEditor from "./PlayerIconEditor";
 import { usePlayerIconCropSettings } from "../hooks/usePlayerIconCropSettings";
 
@@ -88,11 +91,14 @@ function BulkIconCorrection({ optionalFile, icon, disabled, onSet }: {
     confirmLabel="この切り出しを適用" onUpload={async file => onSet(await iconForSave(file))} />;
 }
 
-export function BulkPlayerReview({ tournamentId, group, champion, close }: {
+export function BulkPlayerReview({ tournamentId, group, champion, close, iconsOnly = false }: {
   tournamentId: number; group: number; champion: boolean;
-  close: () => void;
+  close: () => void; iconsOnly?: boolean;
 }) {
+  const avatars = useCommanderAvatars(tournamentId);
+  const {t} = useI18n();
   const base = "/api/tournaments/" + tournamentId + "/bulk-players/" + group;
+  const scopeQuery = iconsOnly ? "?icons_only=1" : "";
   const [targets, setTargets] = useState<Target[]>([]);
   const [analysis, setAnalysis] = useState<(Analysis & { namePreviews: string[] }) | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -112,11 +118,11 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(base, { signal: controller.signal, cache: "no-store" })
+    fetch(base + scopeQuery, { signal: controller.signal, cache: "no-store" })
       .then(body<{ targets: Target[] }>).then(data => setTargets(data.targets))
       .catch(caught => { if (!controller.signal.aborted) setError(caught.message); });
     return () => { controller.abort(); active.current?.abort(); };
-  }, [base]);
+  }, [base, scopeQuery]);
 
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -143,14 +149,14 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
     active.current = controller;
     setError(""); setBusy("analysis"); setVerify(false);
     try {
-      const result = await body<Analysis>(await fetch(base + "/analyze", {
+      const result = await body<Analysis>(await fetch(base + "/analyze" + scopeQuery, {
         method: "POST", headers: { "Content-Type": file.type }, body: file, signal: controller.signal,
       }));
       const namePreviews = await cropNamePreviews(file, result).catch(() => []);
       if (controller.signal.aborted) return;
       setAnalysis({ ...result, namePreviews });
       setReviews(previous => previous.length ? previous : result.slots.map(slot => ({
-        target: slot.position, name: null, useIcon: false,
+        target: slot.position, name: null, useIcon: true,
       })));
     } catch (caught) {
       if (!controller.signal.aborted) setError((caught as Error).message);
@@ -189,8 +195,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
   }
 
   const canBulkSelectIcon = reviews.map((row, index) =>
-    Boolean(row.customIcon || analysis?.slots[index]?.icon_detected)
-    && !targets.find(target => target.position === row.target)?.player?.icon_url);
+    Boolean(row.customIcon || analysis?.slots[index]?.icon));
   const selectedIconCount = reviews.filter(row => row.useIcon).length;
 
   function setBulkIconSelection(enabled: boolean) {
@@ -211,13 +216,34 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
       return {
         position: target.position, expected: target.expected,
         private_name: row.name ?? target.player?.private_name ?? null,
-        icon: row.useIcon ? (row.customIcon ?? analysis.slots[i].icon) : null,
+        icon: null,
       };
     });
     try {
-      await body(await fetch(base, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ players }),
-      }));
+      let ids: number[];
+      if (iconsOnly) {
+        const latest = await body<{targets: Target[]}>(await fetch(base + scopeQuery, {cache: "no-store"}));
+        if (latest.targets.length !== 8 || targets.some(target => !target.player || !latest.targets.some(current =>
+          current.position === target.position && current.expected === target.expected && current.player?.id === target.player?.id)))
+          throw new Error(t("commanderAvatars.changed"));
+        ids = Array.from({length: 8}, (_, i) => targets.find(target => target.position === i+1)!.player!.id);
+      } else {
+        const receipt = await body<{player_ids: number[]}>(await fetch(base, {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ players }),
+        }));
+        committed.current = true;
+        ids = receipt.player_ids;
+      }
+      try {
+        if (!Array.isArray(ids) || ids.length !== 8 || new Set(ids).size !== 8 || ids.some(id => !Number.isSafeInteger(id) || id <= 0)
+          || targets.some(target => target.player && ids[target.position-1] !== target.player.id))
+          throw new Error("Invalid player receipt");
+        const images = reviews.flatMap((row, i) => row.useIcon ? [{playerId: ids[row.target-1], source: row.customIcon ?? analysis.slots[i].icon}] : []);
+        if (images.length) await avatars.save(images);
+      } catch (caught) {
+        if (iconsOnly) throw caught;
+        setError(t("commanderAvatars.registrationSavedWarning"));
+      }
       committed.current = true;
       setSaved(true); setAnalysis(null); setFile(null); setReviews([]); setTargets([]);
     } catch (caught) {
@@ -237,11 +263,11 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
     className="fixed inset-0 m-auto max-h-[92dvh] w-[min(96vw,72rem)] max-w-none overflow-auto rounded-2xl border border-line bg-surface-inset p-5 text-content backdrop:bg-scrim/75"
     aria-labelledby="bulk-player-title">
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <h2 id="bulk-player-title" className="text-xl font-bold">指揮官一括登録 · {champion ? "チャンピオン対抗戦" : "タブ " + String(group).padStart(2, "0")}</h2>
+      <h2 id="bulk-player-title" className="text-xl font-bold">{iconsOnly ? t("commanderAvatars.restore") : "指揮官一括登録"} · {champion ? "チャンピオン対抗戦" : "タブ " + String(group).padStart(2, "0")}</h2>
       <button type="button" className={controls} disabled={busy === "save"} onClick={dismiss}>閉じる</button>
     </header>
     {error && <p role="alert" className="my-3 rounded-lg bg-danger-surface p-3">{error}</p>}
-    {saved && <p role="status" className="rounded-lg bg-success-surface p-3">指揮官8人を保存しました。</p>}
+    {saved && <p role="status" className="rounded-lg bg-success-surface p-3">{iconsOnly ? t("commanderAvatars.saved") : "指揮官8人を保存しました。"}</p>}
     {!saved && <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files); }}
@@ -250,11 +276,11 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
           <input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp"
             onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} />
         </label>
-        <button type="button" className={controls} disabled={!file || targets.length !== 8 || Boolean(busy)} onClick={() => void analyze()}>
+        <button type="button" className={controls} disabled={!file || targets.length !== 8 || (iconsOnly && !targets.every(target => target.player)) || Boolean(busy)} onClick={() => void analyze()}>
           {busy === "analysis" ? "8枠を読み取り中…" : analysis ? "画像を読み取り直す" : "画像を読み取る"}
         </button>
       </div>
-      <p className="text-sm text-subtle">非公開ネームは任意入力です。</p>
+      <p className="text-sm text-subtle">{t("commanderAvatars.notice")}</p>{iconsOnly && targets.length === 8 && !targets.every(target => target.player) && <p role="alert">{t("commanderAvatars.missingPlayers")}</p>}
       {file && <p role="status" className="break-all text-sm text-highlight-emphasis">
         {busy === "analysis" ? "読み取り中" : analysis ? "読み取り済み" : "選択済み"} · {file.name}
       </p>}
@@ -276,13 +302,13 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
         <div className="flex flex-wrap gap-2">
           <button type="button" className={controls} onClick={() => setBulkIconSelection(true)}
             disabled={!canBulkSelectIcon.some((eligible, index) => eligible && !reviews[index].useIcon)}>
-            未登録アイコンを一括でオン
+            すべてオン
           </button>
           <button type="button" className={controls} onClick={() => setBulkIconSelection(false)} disabled={selectedIconCount === 0}>
             すべてオフ
           </button>
         </div>
-        <p className="text-subtle">既存アイコンの変更や輪郭を検出できなかったアイコンの登録は、各枠で選択できます。</p>
+        <p className="text-subtle">輪郭を検出できなかったアイコンは、各枠のプレビューをご確認ください。</p>
       </div>}
       {analysis && <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {analysis.slots.map((slot, index) => {
@@ -294,7 +320,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-bold">{slot.side === "left" ? "左" : "右"}側・上から{slot.row}番目</h3>
               <label className="text-sm">{numberLabel} <select className={controls} value={row.target}
-                onChange={event => update(index, { target: Number(event.target.value), name: null, useIcon: false, customIcon: undefined })}>
+                onChange={event => update(index, { target: Number(event.target.value), name: null, useIcon: true, customIcon: undefined })}>
                 {targets.map(item => <option value={item.position} key={item.position}>{item.number}</option>)}
               </select></label>
             </div>
@@ -302,7 +328,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
               {target.player ? "既存 ID " + target.player.id + (champion ? " · 元シード " + (target.player.seed_number ?? "不明") : "") : "新規作成" + (champion ? " · 元シード不明" : "")}
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              {target.player?.icon_url && <img src={target.player.icon_url} alt="既存アイコン" className="h-12 w-12 rounded-full object-cover" />}
+              {avatars.resolve(target.player?.id, target.player?.icon_url) && <CommanderAvatarImage src={avatars.resolve(target.player?.id, target.player?.icon_url)} fallback={target.player?.icon_url} alt="既存アイコン" className="h-12 w-12 rounded-full object-cover" />}
               <img src={png(icon)} alt="切り出した指揮官アイコン" className="h-14 w-14 rounded-full object-cover" />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -318,10 +344,10 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
               <figcaption className="text-muted">画像上の指揮官名</figcaption>
               <img src={analysis.namePreviews[index]} alt="トーナメント画像の指揮官名" className="block w-full max-w-xs rounded" />
             </figure> : <p className="mt-3 text-sm text-subtle">名前部分を表示できませんでした。元画像をご確認ください。</p>}
-            <label className="mt-2 grid gap-1 text-sm">非公開ネーム（任意）
+            {!iconsOnly && <label className="mt-2 grid gap-1 text-sm">非公開ネーム（任意）
               <input className={controls} dir="auto" value={row.name ?? oldName}
                 onChange={event => { if (Array.from(event.target.value).length <= 50) update(index, { name: event.target.value }); }} />
-            </label>
+            </label>}
             {target.player && row.name !== null && row.name.trim() !== oldName &&
               <p className="mt-1 break-all text-sm text-warning-emphasis">変更前の非公開ネーム · {oldName || "空欄"}</p>}
           </section>;
@@ -332,18 +358,19 @@ export function BulkPlayerReview({ tournamentId, group, champion, close }: {
         <label className="block"><input type="checkbox" checked={verify} onChange={event => setVerify(event.target.checked)} />
           {" "}画像のタブ・8枠の割り当て・名前とアイコンの変更内容を確認しました
         </label>
-        <button type="button" onClick={() => void save()} disabled={!completeMapping || !verify || Boolean(busy)}
-          className="rounded-lg bg-action px-5 py-2 font-bold disabled:opacity-40">{busy === "save" ? "確定中…" : "8人分を確定保存"}</button>
+        <button type="button" onClick={() => void save()} disabled={!completeMapping || !verify || Boolean(busy) || (iconsOnly && (!targets.every(target => target.player) || !selectedIconCount))}
+          className="rounded-lg bg-action px-5 py-2 font-bold disabled:opacity-40">{busy === "save" ? "確定中…" : iconsOnly ? t("commanderAvatars.restore") : "8人分を確定保存"}</button>
       </footer>}
     </fieldset>}
   </dialog>;
 }
 
-export default function BulkPlayerRegistration({ tournamentId, group }: { tournamentId: number; group: number }) {
-  const { locale } = useI18n();
+export default function BulkPlayerRegistration({ tournamentId, group, published = false }: { tournamentId: number; group: number; published?: boolean }) {
+  const { locale, t } = useI18n();
   const pathname = localizePath("/tournament/" + tournamentId + "/bulk-players", locale);
-  return <a href={pathname + "?group=" + group}
+  return <div className="flex flex-wrap items-center gap-2">{!published && <a href={pathname + "?group=" + group}
     className="inline-block rounded-lg bg-action px-4 py-2 text-sm font-bold text-on-action">
     指揮官一括登録
-  </a>;
+  </a>}<a href={pathname + "?group=" + group + "&icons=1"} className={controls}>{t("commanderAvatars.restore")}</a>
+  <CommanderAvatarControls tournamentId={tournamentId}/></div>;
 }

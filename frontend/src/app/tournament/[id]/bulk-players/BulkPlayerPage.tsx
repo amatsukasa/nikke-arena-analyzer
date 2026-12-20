@@ -8,7 +8,8 @@ import { localizePath } from "@/i18n/config";
 
 export default function BulkPlayerPage() {
   const { id } = useParams<{ id: string }>();
-  const rawGroup = useSearchParams().get("group") ?? "";
+  const search = useSearchParams();
+  const rawGroup = search.get("group") ?? "";
   const group = Number(rawGroup);
   const { locale } = useI18n();
   const [champion, setChampion] = useState<boolean | null>(null);
@@ -32,7 +33,7 @@ export default function BulkPlayerPage() {
     <a href={back} className="text-info-bright underline">大会画面に戻る</a>
     {!valid || error ? <p role="alert">{error || "対象の大会とタブを指定してください。"}</p>
       : champion === null ? <p role="status">大会情報を取得中…</p>
-      : <BulkPlayerReview tournamentId={Number(id)} group={group} champion={champion}
+      : <BulkPlayerReview key={id+":"+group+":"+search.get("icons")} tournamentId={Number(id)} group={group} champion={champion} iconsOnly={search.get("icons") === "1"}
           close={() => window.location.assign(back)} />}
   </main>;
 }
