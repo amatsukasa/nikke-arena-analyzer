@@ -622,6 +622,7 @@
   "commanderAvatars.restore": "Récupérer uniquement les icônes",
   "commanderAvatars.saved": "Icônes locales enregistrées.",
   "commanderAvatars.changed": "L’inscription a changé. Rouvrez la page.",
+  "commanderAvatars.register": "Inscrire les commandants en groupe",
   "commanderAvatars.missingPlayers": "Inscrivez les huit commandants avant de récupérer les icônes.",
   "commanderAvatars.registrationSavedWarning": "Les commandants ont été inscrits, mais les icônes n’ont pas pu être enregistrées dans ce navigateur.",
   "commanderAvatars.failed": "Impossible de traiter les icônes locales.",

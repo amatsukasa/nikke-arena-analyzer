@@ -622,6 +622,7 @@
   "commanderAvatars.restore": "仅重新获取头像",
   "commanderAvatars.saved": "本地头像已保存。",
   "commanderAvatars.changed": "注册状态已更改，请重新打开页面。",
+  "commanderAvatars.register": "前往批量注册指挥官",
   "commanderAvatars.missingPlayers": "请先注册全部8名指挥官，再重新获取头像。",
   "commanderAvatars.registrationSavedWarning": "指挥官已注册，但无法在此浏览器中保存头像。",
   "commanderAvatars.failed": "无法处理本地头像。",

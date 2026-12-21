@@ -622,6 +622,7 @@
   "commanderAvatars.restore": "Restore icons only",
   "commanderAvatars.saved": "Local icons saved.",
   "commanderAvatars.changed": "Registration changed. Please reopen the page.",
+  "commanderAvatars.register": "Go to bulk commander registration",
   "commanderAvatars.missingPlayers": "Register all eight commanders before restoring icons.",
   "commanderAvatars.registrationSavedWarning": "Commanders were registered, but icons could not be saved in this browser.",
   "commanderAvatars.failed": "Could not process local icons.",

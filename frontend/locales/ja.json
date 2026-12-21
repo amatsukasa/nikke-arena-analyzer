@@ -622,6 +622,7 @@
   "commanderAvatars.restore": "アイコンのみ再取得",
   "commanderAvatars.saved": "端末内のアイコンを保存しました。",
   "commanderAvatars.changed": "登録状況が変わりました。画面を開き直してください。",
+  "commanderAvatars.register": "指揮官一括登録へ",
   "commanderAvatars.missingPlayers": "8人の指揮官を登録してからアイコンを再取得してください。",
   "commanderAvatars.registrationSavedWarning": "指揮官は登録済みですが、端末内にアイコンを保存できませんでした。",
   "commanderAvatars.failed": "端末内のアイコンを処理できませんでした。",

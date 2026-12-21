@@ -1,7 +1,7 @@
 "use client";
 
 import CommanderAvatarImage from "@/components/CommanderAvatarImage";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/I18nProvider";
 import { localizePath } from "../i18n/config";
 import { useCommanderAvatars } from "@/hooks/useCommanderAvatars";
@@ -91,8 +91,8 @@ function BulkIconCorrection({ optionalFile, icon, disabled, onSet }: {
     confirmLabel="この切り出しを適用" onUpload={async file => onSet(await iconForSave(file))} />;
 }
 
-export function BulkPlayerReview({ tournamentId, group, champion, close, iconsOnly = false }: {
-  tournamentId: number; group: number; champion: boolean;
+export function BulkPlayerReview({ tournamentId, group, champion, draft, close, iconsOnly = false }: {
+  tournamentId: number; group: number; champion: boolean; draft: boolean;
   close: () => void; iconsOnly?: boolean;
 }) {
   const avatars = useCommanderAvatars(tournamentId);
@@ -116,13 +116,26 @@ export function BulkPlayerReview({ tournamentId, group, champion, close, iconsOn
   const committed = useRef(false);
   const [saved, setSaved] = useState(false);
 
+  const [missingPlayers, setMissingPlayers] = useState(false);
+  const canSelectImage = !iconsOnly || (!missingPlayers && targets.length === 8);
+  const request = useCallback(async <T,>(url: string, init: RequestInit) => {
+    const response = await fetch(url, init);
+    // Restore requests return 409 if any of the eight players is missing.
+    if (iconsOnly && response.status === 409 && !init.signal?.aborted) setMissingPlayers(true);
+    return body<T>(response);
+  }, [iconsOnly]);
+
   useEffect(() => {
     const controller = new AbortController();
-    fetch(base + scopeQuery, { signal: controller.signal, cache: "no-store" })
-      .then(body<{ targets: Target[] }>).then(data => setTargets(data.targets))
+    request<{ targets: Target[] }>(base + scopeQuery, { signal: controller.signal, cache: "no-store" })
+      .then(({ targets }) => {
+        if (controller.signal.aborted) return;
+        if (iconsOnly && (targets.length !== 8 || targets.some(target => !target.player))) setMissingPlayers(true);
+        else setTargets(targets);
+      })
       .catch(caught => { if (!controller.signal.aborted) setError(caught.message); });
     return () => { controller.abort(); active.current?.abort(); };
-  }, [base, scopeQuery]);
+  }, [base, scopeQuery, iconsOnly, request]);
 
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -133,7 +146,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close, iconsOn
   }, [file]);
 
   function choose(files: FileList | null) {
-    if (running.current || saved || !files?.length) return;
+    if (!canSelectImage || running.current || saved || !files?.length) return;
     if (files.length !== 1) { setError("トーナメント画像は1枚ずつ選択してください。"); return; }
     const selected = files[0];
     if (selected.size > MAX_BYTES || !["image/png", "image/jpeg", "image/webp"].includes(selected.type)) {
@@ -149,9 +162,9 @@ export function BulkPlayerReview({ tournamentId, group, champion, close, iconsOn
     active.current = controller;
     setError(""); setBusy("analysis"); setVerify(false);
     try {
-      const result = await body<Analysis>(await fetch(base + "/analyze" + scopeQuery, {
+      const result = await request<Analysis>(base + "/analyze" + scopeQuery, {
         method: "POST", headers: { "Content-Type": file.type }, body: file, signal: controller.signal,
-      }));
+      });
       const namePreviews = await cropNamePreviews(file, result).catch(() => []);
       if (controller.signal.aborted) return;
       setAnalysis({ ...result, namePreviews });
@@ -222,7 +235,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, close, iconsOn
     try {
       let ids: number[];
       if (iconsOnly) {
-        const latest = await body<{targets: Target[]}>(await fetch(base + scopeQuery, {cache: "no-store"}));
+        const latest = await request<{targets: Target[]}>(base + scopeQuery, {cache: "no-store"});
         if (latest.targets.length !== 8 || targets.some(target => !target.player || !latest.targets.some(current =>
           current.position === target.position && current.expected === target.expected && current.player?.id === target.player?.id)))
           throw new Error(t("commanderAvatars.changed"));
@@ -259,28 +272,35 @@ export function BulkPlayerReview({ tournamentId, group, champion, close, iconsOn
     close();
   }
 
-  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); dismiss(); }}
+  return <dialog ref={dialog} onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}
+    onCancel={event => { event.preventDefault(); dismiss(); }}
     className="fixed inset-0 m-auto max-h-[92dvh] w-[min(96vw,72rem)] max-w-none overflow-auto rounded-2xl border border-line bg-surface-inset p-5 text-content backdrop:bg-scrim/75"
     aria-labelledby="bulk-player-title">
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <h2 id="bulk-player-title" className="text-xl font-bold">{iconsOnly ? t("commanderAvatars.restore") : "指揮官一括登録"} · {champion ? "チャンピオン対抗戦" : "タブ " + String(group).padStart(2, "0")}</h2>
       <button type="button" className={controls} disabled={busy === "save"} onClick={dismiss}>閉じる</button>
     </header>
-    {error && <p role="alert" className="my-3 rounded-lg bg-danger-surface p-3">{error}</p>}
+    {missingPlayers ? <div className="space-y-4">
+      <p role="alert">{t("commanderAvatars.missingPlayers")}</p>
+      {draft && <a href={"?group=" + group} className="inline-block rounded-lg bg-action px-4 py-2 font-bold text-on-action">
+        {t("commanderAvatars.register")}
+      </a>}
+    </div> : error ? <p role="alert" className="my-3 rounded-lg bg-danger-surface p-3">{error}</p>
+      : !saved && !canSelectImage && <p role="status">{t("common.loading")}</p>}
     {saved && <p role="status" className="rounded-lg bg-success-surface p-3">{iconsOnly ? t("commanderAvatars.saved") : "指揮官8人を保存しました。"}</p>}
-    {!saved && <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-4">
+    {!saved && canSelectImage && <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <label onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files); }}
+        <label onDrop={event => choose(event.dataTransfer.files)}
           className="block cursor-pointer rounded-xl border-2 border-dashed border-control-line p-4 focus-within:ring-2 focus-within:ring-focus">
           {file ? "別のトーナメント画像を選択・ドロップ" : "トーナメント画像を選択・ドロップ"}
           <input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp"
             onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} />
         </label>
-        <button type="button" className={controls} disabled={!file || targets.length !== 8 || (iconsOnly && !targets.every(target => target.player)) || Boolean(busy)} onClick={() => void analyze()}>
+        <button type="button" className={controls} disabled={!file || targets.length !== 8 || Boolean(busy)} onClick={() => void analyze()}>
           {busy === "analysis" ? "8枠を読み取り中…" : analysis ? "画像を読み取り直す" : "画像を読み取る"}
         </button>
       </div>
-      <p className="text-sm text-subtle">{t("commanderAvatars.notice")}</p>{iconsOnly && targets.length === 8 && !targets.every(target => target.player) && <p role="alert">{t("commanderAvatars.missingPlayers")}</p>}
+      <p className="text-sm text-subtle">{t("commanderAvatars.notice")}</p>
       {file && <p role="status" className="break-all text-sm text-highlight-emphasis">
         {busy === "analysis" ? "読み取り中" : analysis ? "読み取り済み" : "選択済み"} · {file.name}
       </p>}
