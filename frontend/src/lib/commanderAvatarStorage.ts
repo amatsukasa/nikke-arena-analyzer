@@ -12,7 +12,7 @@ async function open(factory: IDBFactory): Promise<IDBDatabase> {
     const request = factory.open(DB, 1);
     let blocked = false;
     request.onblocked = () => { blocked = true; reject(new Error("Avatar database blocked")); };
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error ?? new Error("Avatar database open failed"));
     request.onupgradeneeded = () => {
       const store = request.result.createObjectStore(STORE, {keyPath: ["accountId", "tournamentId", "playerId"]});
       store.createIndex("account", "accountId");
@@ -36,9 +36,12 @@ async function transaction<T>(session: ReferenceSession, mode: IDBTransactionMod
       let result: T;
       tx.oncomplete = () => { if (session.active()) resolve(result); else reject(new Error("Avatar session ended")); };
       tx.onabort = () => reject(tx.error ?? new Error("Avatar transaction aborted"));
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = event => {
+        const request = event.target as IDBRequest | null;
+        reject(request?.error ?? tx.error ?? new Error("Avatar transaction failed"));
+      };
       try { operation(tx.objectStore(STORE), value => { result = value; }, tx); }
-      catch (error) { tx.abort(); reject(error); }
+      catch (error) { tx.abort(); reject(error ?? new Error("Avatar operation failed")); }
     });
   } finally { db.close(); }
 }

@@ -621,6 +621,7 @@
   "commanderAvatars.notice": "头像保存在此浏览器中，不会同步到其他设备。",
   "commanderAvatars.restore": "仅重新获取头像",
   "commanderAvatars.saved": "本地头像已保存。",
+  "commanderAvatars.sessionChanged": "登录状态已更改，请刷新页面。",
   "commanderAvatars.changed": "注册状态已更改，请重新打开页面。",
   "commanderAvatars.register": "前往批量注册指挥官",
   "commanderAvatars.missingPlayers": "请先注册全部8名指挥官，再重新获取头像。",

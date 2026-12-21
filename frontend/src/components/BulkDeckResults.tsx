@@ -384,7 +384,7 @@ export default function BulkDeckResults({
       if (!visible.length) return null;
       return <section key={target.id} className="min-w-0 space-y-2 rounded-xl border border-line p-3">
         <div className="flex min-w-0 items-center gap-2">
-          {avatars.resolve(target.id,target.icon_url) && <CommanderAvatarImage src={avatars.resolve(target.id,target.icon_url)} fallback={target.icon_url} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />}
+          <CommanderAvatarImage src={avatars.resolve(target.id,target.icon_url)} fallback={target.icon_url} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
           <h3 className="font-bold">{label(target.number)}</h3>
           {target.private_name && <p dir="auto" className="min-w-0 break-all text-sm">{target.private_name}</p>}
         </div>

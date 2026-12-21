@@ -621,6 +621,7 @@
   "commanderAvatars.notice": "Les icônes sont enregistrées dans ce navigateur et ne sont pas transférées vers les autres appareils.",
   "commanderAvatars.restore": "Récupérer uniquement les icônes",
   "commanderAvatars.saved": "Icônes locales enregistrées.",
+  "commanderAvatars.sessionChanged": "Votre session a changé. Rechargez cette page pour continuer.",
   "commanderAvatars.changed": "L’inscription a changé. Rouvrez la page.",
   "commanderAvatars.register": "Inscrire les commandants en groupe",
   "commanderAvatars.missingPlayers": "Inscrivez les huit commandants avant de récupérer les icônes.",

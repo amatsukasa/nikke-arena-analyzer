@@ -438,7 +438,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
               ref={header => { rowHeaders.current[row] = header; }}>
               <div className="flex items-start justify-between gap-2 lg:flex-col">
                 <div className="min-w-0">
-                  {avatars.resolve(target.id,target.icon_url) && <CommanderAvatarImage src={avatars.resolve(target.id,target.icon_url)} fallback={target.icon_url} alt="" className="mb-2 h-10 w-10 rounded-full object-cover" />}
+                  <CommanderAvatarImage src={avatars.resolve(target.id,target.icon_url)} fallback={target.icon_url} alt="" className="mb-2 h-10 w-10 rounded-full object-cover" />
                   <span className="text-sm">{targetLabel(row)}</span>
                   {target.private_name && <span dir="auto" className="block break-all text-xs font-normal text-muted">{target.private_name}</span>}
                 </div>

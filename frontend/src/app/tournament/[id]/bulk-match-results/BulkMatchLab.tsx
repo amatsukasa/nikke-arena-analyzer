@@ -394,7 +394,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const nodes=snapshot ? scopedNodes(snapshot,filter) : [];
   const stages=[...new Set(snapshot?.nodes.map(node=>node.stage) ?? [])].sort((a,b)=>b-a);
   const names=new Map(privateNames?.map(player=>[player.id,player.private_name]) ?? []);
-  const roster=new Map(snapshot?.roster.map(player=>[player.id,{...player,iconUrl:avatars.resolve(player.id,player.iconUrl),label:names.get(player.id) || player.label}]) ?? []);
+  const roster=new Map(snapshot?.roster.map(player=>[player.id,{...player,localIcon:avatars.resolve(player.id),label:names.get(player.id) || player.label}]) ?? []);
   const playerName=(id:number|null)=>id ? roster.get(id)?.label ?? String(id) : t("bulkMatch.unknown");
   const nodeLabel=(key:string)=>{
     const node=snapshot?.nodes.find(node=>node.key===key);

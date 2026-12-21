@@ -20,6 +20,7 @@ async function cropImage(source: string, area: Area): Promise<Blob> {
 
 interface Props {
   iconUrl?: string | null;
+  fallbackIconUrl?: string | null;
   disabled?: boolean;
   busy?: boolean;
   suggestedFile?: File | null;
@@ -31,7 +32,7 @@ interface Props {
   onCropSettingsChange: (settings: PlayerIconCropSettings) => void;
 }
 
-export default function PlayerIconEditor({ iconUrl, disabled, busy, suggestedFile, confirmLabel, onUpload, onDelete, onSkip, cropSettings, onCropSettingsChange }: Props) {
+export default function PlayerIconEditor({ iconUrl, fallbackIconUrl, disabled, busy, suggestedFile, confirmLabel, onUpload, onDelete, onSkip, cropSettings, onCropSettingsChange }: Props) {
   const {t} = useI18n();
   const [source, setSource] = useState<string | null>(null);
   const [area, setArea] = useState<Area | null>(null);
@@ -85,7 +86,7 @@ export default function PlayerIconEditor({ iconUrl, disabled, busy, suggestedFil
   return <section className="rounded-xl bg-tint/5 p-4">
     <h3 className="mb-3 font-bold text-heading">Player画像（任意）</h3>
     <div className="flex flex-wrap items-center gap-3">
-      {!confirmLabel && !disabled && <p className="basis-full text-sm text-subtle">{t("commanderAvatars.notice")}</p>}{iconUrl ? <CommanderAvatarImage src={iconUrl} alt="現在のPlayer画像" className="h-20 w-20 rounded-full border-2 border-blue-500/40 object-cover" /> : <div className="flex h-20 w-20 items-center justify-center rounded-full bg-surface-raised text-quiet">未登録</div>}
+      {!confirmLabel && !disabled && <p className="basis-full text-sm text-subtle">{t("commanderAvatars.notice")}</p>}<CommanderAvatarImage src={iconUrl} fallback={fallbackIconUrl} alt="現在のPlayer画像" className="h-20 w-20 rounded-full border-2 border-blue-500/40 object-cover" />
       {!disabled && <>{suggestedFile && <button type="button" disabled={busy} className="rounded-xl bg-surface-raised px-4 py-3 font-bold" onClick={() => choose(suggestedFile)}>元画像から再切り出し</button>}<label ref={chooserRef} tabIndex={0} className="cursor-pointer rounded-xl bg-surface-raised px-4 py-3 font-bold text-content-soft hover:bg-surface-hover"><ImagePlus className="mr-2 inline" size={18} />画像を選択<input className="hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { choose(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>{iconUrl && onDelete && <button type="button" disabled={busy||processing} onClick={() => void onDelete()} className="rounded-xl bg-danger-surface px-4 py-3 font-bold text-danger-bright"><Trash2 className="mr-2 inline" size={18} />削除</button>}{onSkip&&<button type="button" onClick={onSkip} className="rounded-xl border border-line px-4 py-3 font-bold text-muted">次へ（編成登録）</button>}</>}
     </div>
     {source && createPortal(

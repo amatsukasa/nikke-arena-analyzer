@@ -12,15 +12,16 @@ const EXPIRY = "expires";
 export type ReferenceSession = { accountId: number; active: () => boolean };
 
 // The session token remains in the closure and is never written to this database.
-export function referenceSession(accountId: number, token: string): ReferenceSession {
+export function referenceSession(accountId: number, token: string): ReferenceSession & { expires: number } {
   const expires=(()=>{
     try {
       const encoded=token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
-      const exp=JSON.parse(atob(encoded)).exp;
+      const {exp,sub}=JSON.parse(atob(encoded));
+      if (sub != null && String(sub) !== String(accountId)) return 0;
       return typeof exp==="number" && Number.isFinite(exp) ? exp*1000 : 0;
     } catch { return 0; }
   })();
-  return { accountId, active() {
+  return { accountId, expires, active() {
     try {
       return accountId > 0 && expires>Date.now() && localStorage.getItem("token") === token
         && JSON.parse(localStorage.getItem("user") ?? "null")?.id === accountId;

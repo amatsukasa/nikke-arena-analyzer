@@ -2,7 +2,7 @@
 
 import CommanderAvatarImage from "@/components/CommanderAvatarImage";
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Upload, User } from "lucide-react";
+import { Loader2, Upload } from "lucide-react";
 import TeamDisplay from "./TeamDisplay";
 import MatchRoundRow from "./MatchRoundRow";
 import { MatchEditorPlayer, MatchEditorResult, MatchSide, PreparedMatchResultImage, majoritySide, matchEditorResultKey, validateMatchEditorResult } from "../lib/matchRegistration";
@@ -50,7 +50,7 @@ export default function MatchResultEditor({attacker,defender,attackerTeams=[],de
     } catch {/* The parent displays the save error and keeps the edits. */}
   };
   const teams=(label:string,items:Team[])=><div className="space-y-1"><p className="text-xs font-bold text-subtle">{label}の5部隊</p>{items.length?[...items].sort((a,b)=>a.team_number-b.team_number).map(team=><div key={team.team_number} className="flex items-center gap-2 rounded-lg bg-surface-inset/50 p-2"><span className="w-7 text-xs font-black text-quiet">R{team.team_number}</span><TeamDisplay charIds={team.characters.map(c=>c.id??9999)} collectionLevels={team.characters.map(c=>c.collection_level)} allCharacters={characters as any}/></div>):<p className="text-xs text-quiet">編成情報を表示できません。</p>}</div>;
-  const player=(side:"攻撃側（左）"|"防衛側（右）",p:MatchEditorPlayer)=><div className="flex items-center gap-3 rounded-xl bg-surface-raised/70 p-3"><div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-surface-inset">{p.iconUrl?<CommanderAvatarImage src={p.iconUrl} alt="" className="h-full w-full object-cover"/>:<User size={18}/>}</div><div><p className="text-xs font-bold text-subtle">{side}</p><b>{p.name}</b>{p.detail&&<p className="text-xs text-subtle">{p.detail}</p>}</div></div>;
+  const player=(side:"攻撃側（左）"|"防衛側（右）",p:MatchEditorPlayer)=><div className="flex items-center gap-3 rounded-xl bg-surface-raised/70 p-3"><div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-surface-inset"><CommanderAvatarImage src={p.iconUrl} fallback={p.fallbackIconUrl} alt="" className="h-full w-full object-cover"/></div><div><p className="text-xs font-bold text-subtle">{side}</p><b>{p.name}</b>{p.detail&&<p className="text-xs text-subtle">{p.detail}</p>}</div></div>;
   return <section className="space-y-5" data-match-result-editor>
     <div className="grid gap-3 sm:grid-cols-2">{player("攻撃側（左）",attacker)}{player("防衛側（右）",defender)}</div>
     <div className="grid gap-4 lg:grid-cols-2">{teams(attacker.name,attackerTeams)}{teams(defender.name,defenderTeams)}</div>

@@ -17,6 +17,7 @@ export default function CommanderAvatarControls({tournamentId}: {tournamentId?: 
     } catch { setMessage(t("commanderAvatars.failed")); }
     finally { setBusy(false); }
   }
+  if (avatars.ended) return <p role="alert">{t("commanderAvatars.sessionChanged")}</p>;
   return <div className="inline-flex flex-wrap items-center gap-2">
     <button type="button" disabled={busy} onClick={() => void remove()} className="rounded-lg border border-line px-3 py-2 text-sm text-muted disabled:opacity-50">
       {t(tournamentId === undefined ? "commanderAvatars.deleteAll" : "commanderAvatars.deleteTournament")}

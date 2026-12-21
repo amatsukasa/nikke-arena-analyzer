@@ -621,6 +621,7 @@
   "commanderAvatars.notice": "Icons are saved in this browser and are not transferred to other devices.",
   "commanderAvatars.restore": "Restore icons only",
   "commanderAvatars.saved": "Local icons saved.",
+  "commanderAvatars.sessionChanged": "Your session has changed. Reload this page to continue.",
   "commanderAvatars.changed": "Registration changed. Please reopen the page.",
   "commanderAvatars.register": "Go to bulk commander registration",
   "commanderAvatars.missingPlayers": "Register all eight commanders before restoring icons.",

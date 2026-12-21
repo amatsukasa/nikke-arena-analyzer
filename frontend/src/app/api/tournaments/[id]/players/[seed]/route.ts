@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { commanderSessionMismatch } from '@/lib/commanderSession';
+
 const BACKEND_URL = process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string; seed: string }> }) {
   try {
     const { id, seed } = await params;
-    const body = await request.json();
     const token = request.cookies.get('auth_token')?.value;
+    if (commanderSessionMismatch(request.headers, token)) return new NextResponse(null, { status: 401 });
+    const body = await request.json();
 
     const res = await fetch(`${BACKEND_URL}/api/tournaments/${id}/players/${seed}`, {
       method: 'POST',

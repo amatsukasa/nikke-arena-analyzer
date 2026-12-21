@@ -272,6 +272,7 @@ class BulkReleasePostgresTest(unittest.TestCase):
             db.rollback()
             self.assertTrue(self.main.delete_character(27, self.actor, db)["ok"])
 
+    @patch.dict(os.environ, {"PLAYER_ICON_SERVER_STORAGE_ENABLED": "1"})
     def test_commander_file_failure_rolls_back_all_rows_and_new_files(self):
         tid = self.fixture("initial", "champion_8")
         with self.sessions() as db:
@@ -299,6 +300,7 @@ class BulkReleasePostgresTest(unittest.TestCase):
             self.assertEqual(self.main.persist_bulk_players(tid, 1, rows, icons, db, self.actor)["saved"], 8)
             self.assertEqual(len(list(self.icons.rglob("*.webp"))), 2)
 
+    @patch.dict(os.environ, {"PLAYER_ICON_SERVER_STORAGE_ENABLED": "1"})
     def test_commander_lost_commit_ack_preserves_referenced_icon(self):
         tid = self.fixture("initial", "champion_8")
         with self.sessions() as db:
@@ -324,6 +326,81 @@ class BulkReleasePostgresTest(unittest.TestCase):
             path = self.icons / f"tournament_{tid}" / player.icon_url.rsplit("/", 1)[1]
             self.assertEqual(path.read_bytes(), icons[1])
             self.assertEqual(self.main.persist_bulk_players(tid, 1, rows, icons, db, self.actor)["saved"], 8)
+
+    def local_avatar_roster(self):
+        self.enterContext(patch.dict(os.environ, {"PLAYER_ICON_SERVER_STORAGE_ENABLED": "0"}))
+        tid = self.fixture("initial", "champion_8")
+        path = self.icons / f"tournament_{tid}" / "seed_1.webp"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"existing-image")
+        with self.sessions.begin() as db:
+            players = db.query(self.models.Player).filter_by(tournament_id=tid).order_by(
+                self.models.Player.champion_slot).all()
+            players[0].icon_url = f"/api/uploads/player_icons/tournament_{tid}/{path.name}"
+            # Cover creation of missing players as well as updating an existing one.
+            for player in players[1:]:
+                db.delete(player)
+            db.flush()
+            targets = self.main.bulk_players.target_payload(
+                db.get(self.models.Tournament, tid), 1, db, self.main.auth_module.SECRET_KEY, self.icons)["targets"]
+        return tid, targets, path
+
+    def save_local_roster(self, tid, targets, db, name="Edited"):
+        rows = {t["position"]: SimpleNamespace(expected=t["expected"], private_name=name) for t in targets}
+        return self.main.persist_bulk_players(tid, 1, rows, {1: b"replacement", 2: b"new"}, db, self.actor)
+
+    def assert_local_roster(self, tid, path, name):
+        with self.sessions() as db:
+            players = db.query(self.models.Player).filter_by(tournament_id=tid).order_by(
+                self.models.Player.champion_slot).all()
+            self.assertEqual([p.champion_slot for p in players], list(range(1, 9)) if name else [1])
+            self.assertEqual([p.private_name for p in players], [name] * len(players))
+            self.assertEqual(players[0].icon_url, f"/api/uploads/player_icons/tournament_{tid}/{path.name}")
+            self.assertTrue(all(p.icon_url is None for p in players[1:]))
+            self.assertEqual([p for p in path.parent.rglob("*") if p.is_file()], [path])
+            self.assertEqual(path.read_bytes(), b"existing-image")
+            return {"saved": 8, "player_ids": [p.id for p in players]}
+
+    def test_local_icons_rollback_and_replay(self):
+        tid, targets, path = self.local_avatar_roster()
+        with self.sessions() as db:
+            with patch.object(db, "commit", side_effect=OSError("commit failed")), self.assertRaises(OSError):
+                self.save_local_roster(tid, targets, db)
+            self.assertFalse(db.in_transaction())
+            self.assert_local_roster(tid, path, None)
+            receipt = self.save_local_roster(tid, targets, db)
+            self.assertEqual(self.save_local_roster(tid, targets, db), receipt)
+        self.assertEqual(self.assert_local_roster(tid, path, "Edited"), receipt)
+
+    def test_local_icons_replay_after_lost_commit_ack(self):
+        tid, targets, path = self.local_avatar_roster()
+        with self.sessions() as db:
+            commit = db.commit
+
+            def lose_ack():
+                commit()
+                raise OSError("lost acknowledgement")
+
+            with patch.object(db, "commit", side_effect=lose_ack), self.assertRaises(OSError):
+                self.save_local_roster(tid, targets, db)
+        receipt = self.assert_local_roster(tid, path, "Edited")
+        with self.sessions() as db:
+            self.assertEqual(self.save_local_roster(tid, targets, db), receipt)
+        self.assertEqual(self.assert_local_roster(tid, path, "Edited"), receipt)
+
+    def test_local_icons_concurrent_registrations(self):
+        for name in ("Edited", "Conflicting"):
+            with self.subTest(second=name):
+                tid, targets, path = self.local_avatar_roster()
+                first, second = self.synchronized(
+                    tid, lambda db: self.save_local_roster(tid, targets, db),
+                    lambda db: self.save_local_roster(tid, targets, db, name))
+                receipt = self.assert_local_roster(tid, path, "Edited")
+                self.assertEqual(first, (200, receipt))
+                if name == "Edited":
+                    self.assertEqual(second, first)
+                else:
+                    self.assertEqual(second[0], 409)
 
     def test_reregistration_switch_blocks_every_bulk_stage_route_only(self):
         from fastapi.testclient import TestClient

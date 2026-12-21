@@ -97,6 +97,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, draft, close, 
 }) {
   const avatars = useCommanderAvatars(tournamentId);
   const {t} = useI18n();
+  const {sessionFetch, assertActive, isLoading, ended} = avatars;
   const base = "/api/tournaments/" + tournamentId + "/bulk-players/" + group;
   const scopeQuery = iconsOnly ? "?icons_only=1" : "";
   const [targets, setTargets] = useState<Target[]>([]);
@@ -119,13 +120,16 @@ export function BulkPlayerReview({ tournamentId, group, champion, draft, close, 
   const [missingPlayers, setMissingPlayers] = useState(false);
   const canSelectImage = !iconsOnly || (!missingPlayers && targets.length === 8);
   const request = useCallback(async <T,>(url: string, init: RequestInit) => {
-    const response = await fetch(url, init);
+    const response = await sessionFetch(url, init);
     // Restore requests return 409 if any of the eight players is missing.
     if (iconsOnly && response.status === 409 && !init.signal?.aborted) setMissingPlayers(true);
-    return body<T>(response);
-  }, [iconsOnly]);
+    const result = await body<T>(response);
+    assertActive();
+    return result;
+  }, [iconsOnly, sessionFetch, assertActive]);
 
   useEffect(() => {
+    if (isLoading || ended) return;
     const controller = new AbortController();
     request<{ targets: Target[] }>(base + scopeQuery, { signal: controller.signal, cache: "no-store" })
       .then(({ targets }) => {
@@ -133,9 +137,9 @@ export function BulkPlayerReview({ tournamentId, group, champion, draft, close, 
         if (iconsOnly && (targets.length !== 8 || targets.some(target => !target.player))) setMissingPlayers(true);
         else setTargets(targets);
       })
-      .catch(caught => { if (!controller.signal.aborted) setError(caught.message); });
+      .catch(caught => { if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "登録状況を取得できませんでした。"); });
     return () => { controller.abort(); active.current?.abort(); };
-  }, [base, scopeQuery, iconsOnly, request]);
+  }, [base, scopeQuery, iconsOnly, request, isLoading, ended]);
 
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -167,12 +171,13 @@ export function BulkPlayerReview({ tournamentId, group, champion, draft, close, 
       });
       const namePreviews = await cropNamePreviews(file, result).catch(() => []);
       if (controller.signal.aborted) return;
+      assertActive();
       setAnalysis({ ...result, namePreviews });
       setReviews(previous => previous.length ? previous : result.slots.map(slot => ({
         target: slot.position, name: null, useIcon: true,
       })));
     } catch (caught) {
-      if (!controller.signal.aborted) setError((caught as Error).message);
+      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : t("commanderAvatars.failed"));
     } finally {
       active.current = null; running.current = false; setBusy("");
     }
@@ -241,9 +246,9 @@ export function BulkPlayerReview({ tournamentId, group, champion, draft, close, 
           throw new Error(t("commanderAvatars.changed"));
         ids = Array.from({length: 8}, (_, i) => targets.find(target => target.position === i+1)!.player!.id);
       } else {
-        const receipt = await body<{player_ids: number[]}>(await fetch(base, {
+        const receipt = await request<{player_ids: number[]}>(base, {
           method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ players }),
-        }));
+        });
         committed.current = true;
         ids = receipt.player_ids;
       }
@@ -254,13 +259,13 @@ export function BulkPlayerReview({ tournamentId, group, champion, draft, close, 
         const images = reviews.flatMap((row, i) => row.useIcon ? [{playerId: ids[row.target-1], source: row.customIcon ?? analysis.slots[i].icon}] : []);
         if (images.length) await avatars.save(images);
       } catch (caught) {
-        if (iconsOnly) throw caught;
+        if (iconsOnly) throw new Error(t("commanderAvatars.failed"));
         setError(t("commanderAvatars.registrationSavedWarning"));
       }
       committed.current = true;
       setSaved(true); setAnalysis(null); setFile(null); setReviews([]); setTargets([]);
     } catch (caught) {
-      setError(committed.current ? "保存しました。大会画面を再読み込みしてください。" : (caught as Error).message);
+      setError(committed.current ? "保存しました。大会画面を再読み込みしてください。" : caught instanceof Error ? caught.message : t("commanderAvatars.failed"));
     } finally {
       running.current = false; setBusy("");
     }
@@ -280,15 +285,16 @@ export function BulkPlayerReview({ tournamentId, group, champion, draft, close, 
       <h2 id="bulk-player-title" className="text-xl font-bold">{iconsOnly ? t("commanderAvatars.restore") : "指揮官一括登録"} · {champion ? "チャンピオン対抗戦" : "タブ " + String(group).padStart(2, "0")}</h2>
       <button type="button" className={controls} disabled={busy === "save"} onClick={dismiss}>閉じる</button>
     </header>
-    {missingPlayers ? <div className="space-y-4">
+    {ended ? <p role="alert" className="rounded-lg bg-danger-surface p-3">{t("commanderAvatars.sessionChanged")}</p>
+      : missingPlayers ? <div className="space-y-4">
       <p role="alert">{t("commanderAvatars.missingPlayers")}</p>
       {draft && <a href={"?group=" + group} className="inline-block rounded-lg bg-action px-4 py-2 font-bold text-on-action">
         {t("commanderAvatars.register")}
       </a>}
     </div> : error ? <p role="alert" className="my-3 rounded-lg bg-danger-surface p-3">{error}</p>
       : !saved && !canSelectImage && <p role="status">{t("common.loading")}</p>}
-    {saved && <p role="status" className="rounded-lg bg-success-surface p-3">{iconsOnly ? t("commanderAvatars.saved") : "指揮官8人を保存しました。"}</p>}
-    {!saved && canSelectImage && <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-4">
+    {!ended && saved && <p role="status" className="rounded-lg bg-success-surface p-3">{iconsOnly ? t("commanderAvatars.saved") : "指揮官8人を保存しました。"}</p>}
+    {!ended && !isLoading && !saved && canSelectImage && <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label onDrop={event => choose(event.dataTransfer.files)}
           className="block cursor-pointer rounded-xl border-2 border-dashed border-control-line p-4 focus-within:ring-2 focus-within:ring-focus">
@@ -348,7 +354,7 @@ export function BulkPlayerReview({ tournamentId, group, champion, draft, close, 
               {target.player ? "既存 ID " + target.player.id + (champion ? " · 元シード " + (target.player.seed_number ?? "不明") : "") : "新規作成" + (champion ? " · 元シード不明" : "")}
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              {avatars.resolve(target.player?.id, target.player?.icon_url) && <CommanderAvatarImage src={avatars.resolve(target.player?.id, target.player?.icon_url)} fallback={target.player?.icon_url} alt="既存アイコン" className="h-12 w-12 rounded-full object-cover" />}
+              <CommanderAvatarImage src={avatars.resolve(target.player?.id, target.player?.icon_url)} fallback={target.player?.icon_url} alt="既存アイコン" className="h-12 w-12 rounded-full object-cover" />
               <img src={png(icon)} alt="切り出した指揮官アイコン" className="h-14 w-14 rounded-full object-cover" />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
