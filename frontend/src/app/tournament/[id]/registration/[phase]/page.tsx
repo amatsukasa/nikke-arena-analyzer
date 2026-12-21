@@ -9,6 +9,7 @@ import DeckRegistrationViewer from "@/components/DeckRegistrationViewer";
 import DeckRegistrationViewport from "@/components/DeckRegistrationViewport";
 import { usePrivatePlayerNames } from "@/hooks/usePrivatePlayerNames";
 import PrivatePlayerNameEditor from "@/components/PrivatePlayerNameEditor";
+import { useCommanderAvatars } from "@/hooks/useCommanderAvatars";
 import { useAuth } from "@/context/AuthContext";
 import { useCharacterCatalog } from "@/hooks/useCharacterCatalog";
 import { analyzeRegistrationDecks, saveRegistrationDecks } from "@/lib/deckRegistrationApi";
@@ -27,6 +28,7 @@ export default function PhaseRegistrationPage(){
   const requestedPlayer=search.get("player");
   const requestedPlayerId=requestedPlayer==null?null:/^[1-9]\d*$/.test(requestedPlayer)?Number(requestedPlayer):NaN;
   const tournamentId=Number(params.id);const phase=String(params.phase);const {characters,refreshCharacters}=useCharacterCatalog<any>();
+  const avatars=useCommanderAvatars(tournamentId);
   const privateNames=usePrivatePlayerNames(tournamentId);
   const [tournament,setTournament]=useState<{name:string;created_by:number;publication_status:string;deck_registration_phases:boolean;bulk_deck_reregistration_enabled?:boolean}|null>(null);
   const [data,setData]=useState<PhaseState|null>(null);const [playerId,setPlayerId]=useState<number|null>(null);
@@ -74,7 +76,7 @@ export default function PhaseRegistrationPage(){
       <h2 className="mb-4 text-2xl font-black text-content-soft">{t("arenaPhases.registrations")}: {t(`arenaPhases.${registrationStage(phase,data?.format) ?? "unknown"}`)}</h2><p className="mb-5 text-sm text-subtle">{t("arenaPhases.emptyNotice")}</p>
       {!eligible.length?<p className="text-warning-bright">{t("arenaPhases.noQualifiedPlayers")}</p>:<DeckRegistrationViewport>
         {requestedPlayerId==null&&<label className="mb-2 block text-sm font-medium text-subtle">{t("arenaPhases.name")}<select value={playerId??""} disabled={Boolean(busy)} onChange={event=>{if(discard()){setPlayerId(Number(event.target.value));setEditing(false);setDirty(false);setError("");}}} className="mt-2 w-full rounded-xl border border-control-line bg-surface-raised/50 px-4 py-3 text-field-ink">{eligible.map(r=><option key={r.player_id} value={r.player_id}>{privateNames.name(data.players.find(p=>p.id===r.player_id)??{id:r.player_id})} · {t(r.complete?"arenaPhases.complete":"arenaPhases.incomplete")}</option>)}</select></label>}
-        {entry&&player&&<><DeckRegistrationViewer playerName={privateNames.name(player)} playerDetail={t(`arenaPhases.${registrationStage(phase,data?.format) ?? "unknown"}`)} playerIconUrl={player.icon_url} teams={entry.teams} characters={characters} canEdit={writable&&!editing&&entry.complete} onEditTeams={()=>{setTeams(entry.teams.length?structuredClone(entry.teams):blankTeams());setEditing(true);}} />
+        {entry&&player&&<><DeckRegistrationViewer playerName={privateNames.name(player)} playerDetail={t(`arenaPhases.${registrationStage(phase,data?.format) ?? "unknown"}`)} playerIconUrl={avatars.resolve(player.id,player.icon_url)} fallbackIconUrl={player.icon_url} teams={entry.teams} characters={characters} canEdit={writable&&!editing&&entry.complete} onEditTeams={()=>{setTeams(entry.teams.length?structuredClone(entry.teams):blankTeams());setEditing(true);}} />
           {writable&&!editing&&!entry.complete&&<button onClick={()=>{setTeams(blankTeams());setEditing(true);}} className="my-5 w-full rounded-xl bg-blue-600 py-4 font-bold text-on-action">{t("arenaPhases.edit")}</button>}
           {editing&&<DeckRegistrationEditor key={`${playerId}:${phase}`} teams={teams} characters={characters} saved={entry.complete} saveLabel={t("arenaPhases.saveVersion")} disabled={!writable||Boolean(busy)} busy={busy} error={error} dirty={dirty} onTeamsChange={next=>{setTeams(next);setDirty(true);}} onAnalyze={analyze} onSave={save} onClose={()=>{setEditing(false);setDirty(false);}} />}
           {data.registrations.filter(r=>r.player_id===playerId&&r.phase!==phase&&r.teams.length).map(r=><details key={r.phase} className="mt-5 rounded-xl bg-tint/5 p-4"><summary>{t(`arenaPhases.${registrationStage(r.phase,data?.format) ?? "unknown"}`)}</summary><DeckRegistrationViewer playerName={privateNames.name(player)} playerDetail={t(`arenaPhases.${registrationStage(r.phase,data?.format) ?? "unknown"}`)} teams={r.teams} characters={characters}/></details>)}

@@ -617,5 +617,18 @@
   "bulkMatch.acceptRemaining": "Attribuer à ce match",
   "bulkMatch.needsReview": "À vérifier",
   "bulkMatch.remainingCandidate": "Il reste une image et un match. Vérifiez que cette image correspond à ce match.",
-  "bulkMatch.swapMatch": "Échanger les images avec {match}"
+  "bulkMatch.swapMatch": "Échanger les images avec {match}",
+  "commanderAvatars.notice": "Les icônes sont enregistrées dans ce navigateur et ne sont pas transférées vers les autres appareils.",
+  "commanderAvatars.restore": "Récupérer uniquement les icônes",
+  "commanderAvatars.saved": "Icônes locales enregistrées.",
+  "commanderAvatars.sessionChanged": "Votre session a changé. Rechargez cette page pour continuer.",
+  "commanderAvatars.changed": "L’inscription a changé. Rouvrez la page.",
+  "commanderAvatars.register": "Inscrire les commandants en groupe",
+  "commanderAvatars.missingPlayers": "Inscrivez les huit commandants avant de récupérer les icônes.",
+  "commanderAvatars.registrationSavedWarning": "Les commandants ont été inscrits, mais les icônes n’ont pas pu être enregistrées dans ce navigateur.",
+  "commanderAvatars.failed": "Impossible de traiter les icônes locales.",
+  "commanderAvatars.confirmDelete": "Supprimer les icônes sélectionnées de ce navigateur ? Les images du serveur et les données du tournoi restent inchangées.",
+  "commanderAvatars.deleted": "Icônes locales supprimées.",
+  "commanderAvatars.deleteAll": "Supprimer toutes les icônes locales",
+  "commanderAvatars.deleteTournament": "Supprimer les icônes locales du tournoi"
 }

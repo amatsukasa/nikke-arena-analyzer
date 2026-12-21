@@ -1,4 +1,5 @@
 import base64
+import os
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -36,6 +37,7 @@ def screenshot():
 
 class BulkPlayersTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"PLAYER_ICON_SERVER_STORAGE_ENABLED": "1"}))
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -119,6 +121,50 @@ class BulkPlayersTest(unittest.TestCase):
             self.assertEqual([p.champion_slot for p in db.query(models.Player).filter_by(tournament_id=2)
                               .order_by(models.Player.champion_slot)], list(range(1, 9)))
             self.assertIsNone(db.query(models.Player).filter_by(tournament_id=2, champion_slot=1).one().seed_number)
+
+    def test_disabled_server_storage_preserves_old_files_and_registers_all_slots(self):
+        root = self.root / "player_icons" / "tournament_1"
+        root.mkdir(parents=True)
+        prior = root / "seed_57.webp"
+        prior.write_bytes(b"legacy avatar")
+        old_url = "/api/uploads/player_icons/tournament_1/seed_57.webp"
+        with self.session() as db:
+            db.get(models.Player, 33).icon_url = old_url
+            db.commit()
+        with patch.dict(os.environ, {"PLAYER_ICON_SERVER_STORAGE_ENABLED": "0"}):
+            for tournament, group in [(1, n) for n in range(1, 9)] + [(2, 1)]:
+                url = self.base(tournament, group)
+                rows = self.payload(url)
+                for row in rows["players"]:
+                    row["icon"] = base64.b64encode(png(Image.new("RGB", (40, 40), "blue"))).decode("ascii")
+                result = self.client.put(url, json=rows)
+                self.assertEqual(result.status_code, 200, result.text)
+                targets = self.client.get(url).json()["targets"]
+                self.assertEqual(result.json()["player_ids"], [target["player"]["id"] for target in targets])
+        self.assertEqual(list((self.root / "player_icons").rglob("*.webp")), [prior])
+        self.assertEqual(prior.read_bytes(), b"legacy avatar")
+        with self.session() as db:
+            self.assertEqual(db.query(models.Player).count(), 72)
+            self.assertEqual(db.get(models.Player, 33).icon_url, old_url)
+            self.assertEqual(db.query(models.Player).filter(models.Player.icon_url.isnot(None)).count(), 1)
+
+    def test_published_icon_restore_is_read_only_and_authorized(self):
+        url = self.base(tid=2)
+        self.assertEqual(self.client.put(url, json=self.payload(url)).status_code, 200)
+        with self.session() as db:
+            db.get(models.Tournament, 2).publication_status = "published"
+            db.commit()
+        self.assertEqual(self.client.get(url).status_code, 409)
+        read = self.client.get(url + "?icons_only=1")
+        self.assertEqual(read.status_code, 200)
+        self.assertEqual(self.client.post(url + "/analyze?icons_only=1", content=screenshot(), headers={"content-type":"image/png"}).status_code, 200)
+        rows = {"players":[{"position": row["position"], "expected":row["expected"], "private_name":"new"} for row in read.json()["targets"]]}
+        self.assertEqual(self.client.put(url + "?icons_only=1", json=rows).status_code, 409)
+        self.actor.id = 999
+        self.assertEqual(self.client.get(url + "?icons_only=1").status_code, 403)
+        with self.session() as db:
+            self.assertEqual(db.query(models.Player).filter_by(tournament_id=2).count(), 8)
+            self.assertEqual(db.query(models.Player).filter_by(tournament_id=2, private_name="new").count(), 0)
 
     def test_file_failure_rolls_back_and_preserves_older_icon(self):
         url = self.base(group=8)

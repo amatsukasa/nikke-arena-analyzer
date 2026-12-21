@@ -2,7 +2,8 @@
 import {useEffect,useState} from "react";
 import {useI18n} from "@/i18n/I18nProvider";
 import {registrationErrorMessage} from "@/lib/deckRegistrationApi";
-export default function PrivatePlayerNameEditor({tournamentId,playerId,seedNumber,value,onSaved,disabled=false}:{
+export default function PrivatePlayerNameEditor({tournamentId,playerId,seedNumber,value,onSaved,disabled=false,sessionFetch}:{
+  sessionFetch:(url:string,init:RequestInit)=>Promise<Response>;
   tournamentId:number;playerId?:number;seedNumber?:number;value:string|null;onSaved:(created:boolean)=>Promise<void>;disabled?:boolean;
 }){
  const {t}=useI18n();const [name,setName]=useState(value??"");const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [saved,setSaved]=useState(false);
@@ -14,7 +15,7 @@ export default function PrivatePlayerNameEditor({tournamentId,playerId,seedNumbe
    setSaved(false);
    try {
      const target = playerId ? {player_id: playerId} : {seed_number: seedNumber};
-     const response = await fetch(`/api/tournaments/${tournamentId}/private-player-names`, {
+     const response = await sessionFetch(`/api/tournaments/${tournamentId}/private-player-names`, {
        method: "PUT",
        headers: {"Content-Type": "application/json"},
        body: JSON.stringify({...target, private_name: name.trim() || null}),

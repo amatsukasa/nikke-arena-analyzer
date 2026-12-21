@@ -617,5 +617,18 @@
   "bulkMatch.acceptRemaining": "Assign to this match",
   "bulkMatch.needsReview": "Check needed",
   "bulkMatch.remainingCandidate": "One image and one match remain. Check whether this image is for this match.",
-  "bulkMatch.swapMatch": "Swap images with {match}"
+  "bulkMatch.swapMatch": "Swap images with {match}",
+  "commanderAvatars.notice": "Icons are saved in this browser and are not transferred to other devices.",
+  "commanderAvatars.restore": "Restore icons only",
+  "commanderAvatars.saved": "Local icons saved.",
+  "commanderAvatars.sessionChanged": "Your session has changed. Reload this page to continue.",
+  "commanderAvatars.changed": "Registration changed. Please reopen the page.",
+  "commanderAvatars.register": "Go to bulk commander registration",
+  "commanderAvatars.missingPlayers": "Register all eight commanders before restoring icons.",
+  "commanderAvatars.registrationSavedWarning": "Commanders were registered, but icons could not be saved in this browser.",
+  "commanderAvatars.failed": "Could not process local icons.",
+  "commanderAvatars.confirmDelete": "Delete the selected icons in this browser? Server images and tournament data will not change.",
+  "commanderAvatars.deleted": "Local icons deleted.",
+  "commanderAvatars.deleteAll": "Delete all local icons",
+  "commanderAvatars.deleteTournament": "Delete local tournament icons"
 }

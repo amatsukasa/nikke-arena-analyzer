@@ -8,13 +8,14 @@ import { localizePath } from "@/i18n/config";
 
 export default function BulkPlayerPage() {
   const { id } = useParams<{ id: string }>();
-  const rawGroup = useSearchParams().get("group") ?? "";
+  const search = useSearchParams();
+  const rawGroup = search.get("group") ?? "";
   const group = Number(rawGroup);
   const { locale } = useI18n();
-  const [champion, setChampion] = useState<boolean | null>(null);
+  const [tournament, setTournament] = useState<{ champion: boolean; draft: boolean } | null>(null);
   const [error, setError] = useState("");
   const valid = /^[1-9]\d*$/.test(id) && /^[1-8]$/.test(rawGroup);
-  const back = localizePath("/tournament/" + id, locale) + (champion ? "" : "?tab=" + group);
+  const back = localizePath("/tournament/" + id, locale) + (tournament?.champion ? "" : "?tab=" + group);
 
   useEffect(() => {
     if (!valid) return;
@@ -23,7 +24,7 @@ export default function BulkPlayerPage() {
       .then(async result => {
         if (!result.ok) throw new Error("大会を開けませんでした。");
         const data = await result.json();
-        setChampion(data.registration_scope === "champion_8");
+        setTournament({ champion: data.registration_scope === "champion_8", draft: data.publication_status === "draft" });
       }).catch(caught => { if (!controller.signal.aborted) setError(caught.message); });
     return () => controller.abort();
   }, [id, valid]);
@@ -31,8 +32,9 @@ export default function BulkPlayerPage() {
   return <main className="mx-auto max-w-3xl p-6">
     <a href={back} className="text-info-bright underline">大会画面に戻る</a>
     {!valid || error ? <p role="alert">{error || "対象の大会とタブを指定してください。"}</p>
-      : champion === null ? <p role="status">大会情報を取得中…</p>
-      : <BulkPlayerReview tournamentId={Number(id)} group={group} champion={champion}
+      : tournament === null ? <p role="status">大会情報を取得中…</p>
+      : <BulkPlayerReview key={id+":"+group+":"+search.get("icons")} tournamentId={Number(id)} group={group} champion={tournament.champion}
+          draft={tournament.draft} iconsOnly={search.get("icons") === "1"}
           close={() => window.location.assign(back)} />}
   </main>;
 }

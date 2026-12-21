@@ -1,5 +1,6 @@
 "use client";
 
+import CommanderAvatarImage from "@/components/CommanderAvatarImage";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEventHandler } from "react";
 import { Check } from "lucide-react";
 import { useI18n } from "../i18n/I18nProvider";
@@ -12,6 +13,7 @@ import { BULK_DECK_CALIBRATION } from "../lib/bulkDeckProfile";
 import { useBulkDeckAnalysis, type BulkDeckAssignment } from "../hooks/useBulkDeckAnalysis";
 import BulkDeckResults from "./BulkDeckResults";
 import { bulkDeckPhaseLabel, bulkDeckQuery, type BulkDeckPhase } from "../lib/bulkDeckScope";
+import { useCommanderAvatars } from "@/hooks/useCommanderAvatars";
 import { useAuth } from "../context/AuthContext";
 import { BULK_MATCH_ENABLED, confirmedDeckProfiles } from "../lib/bulkMatchTypes";
 
@@ -74,6 +76,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
   tournamentId: number; group: number; targets: RegisteredDeckTarget[]; champion: boolean; phase: BulkDeckPhase; revision: string; back: string;
 }) {
   const { user, token } = useAuth();
+  const avatars=useCommanderAvatars(tournamentId);
   const playerCount = targets.length;
   const imageCount = playerCount * ROUNDS.length;
   const [items, setItems] = useState<Item[]>([]);
@@ -435,7 +438,7 @@ export function BulkDeckReview({ tournamentId, group, targets, champion, phase, 
               ref={header => { rowHeaders.current[row] = header; }}>
               <div className="flex items-start justify-between gap-2 lg:flex-col">
                 <div className="min-w-0">
-                  {target.icon_url && <img src={target.icon_url} alt="" className="mb-2 h-10 w-10 rounded-full object-cover" />}
+                  <CommanderAvatarImage src={avatars.resolve(target.id,target.icon_url)} fallback={target.icon_url} alt="" className="mb-2 h-10 w-10 rounded-full object-cover" />
                   <span className="text-sm">{targetLabel(row)}</span>
                   {target.private_name && <span dir="auto" className="block break-all text-xs font-normal text-muted">{target.private_name}</span>}
                 </div>

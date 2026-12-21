@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import CommanderAvatarControls from "@/components/CommanderAvatarControls";
 import Link from "next/link";
 import { ArrowLeft, Save, UserRound } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
@@ -85,6 +86,7 @@ export default function AccountPage() {
   return (
     <main className="min-h-screen px-4 py-8 md:py-12">
       <div className="max-w-2xl mx-auto">
+        <CommanderAvatarControls />
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-3">
             <div className="p-3 bg-blue-600 rounded-lg">

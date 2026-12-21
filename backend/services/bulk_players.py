@@ -17,7 +17,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import models
-from services.player_icons import encode_webp, icon_mutation_lock, InvalidIcon
+from services.player_icons import encode_webp, icon_mutation_lock, InvalidIcon, server_icon_storage_enabled
 
 ICON_BYTES = 256 * 1024
 SAVE_BYTES = 3 * 1024 * 1024
@@ -141,6 +141,8 @@ def icon_url(tournament_id, filename):
 
 def save_reviewed_roster(tournament, group, rows, icons, db, key, root, public_name):
     """Caller owns the tournament row lock. File paths are immutable by content."""
+    if not server_icon_storage_enabled():
+        icons = {}
     field, keys, players = current_players(tournament, group, db)
     target_dir = root / f"tournament_{tournament.id}"
     attempted_commit = False
@@ -161,7 +163,7 @@ def save_reviewed_roster(tournament, group, rows, icons, db, key, root, public_n
                 for position, player in players.items()
             )
             if replay:
-                return {"saved": 8, "player_ids": [player.id for player in players.values()]}
+                return {"saved": 8, "player_ids": [players[position].id for position in sorted(players)]}
             raise HTTPException(409, "登録内容が変更されました。最新の枠を読み直して確認してください。")
 
         if icons and os.environ.get("PLAYER_ICON_WRITES_PAUSED") == "1":
@@ -203,7 +205,7 @@ def save_reviewed_roster(tournament, group, rows, icons, db, key, root, public_n
                 finally:
                     os.close(descriptor)
 
-            ids = [player.id for player in players.values()]
+            ids = [players[position].id for position in sorted(players)]
             db.flush()
             attempted_commit = True
             db.commit()

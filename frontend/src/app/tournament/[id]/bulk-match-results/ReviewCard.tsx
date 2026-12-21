@@ -1,7 +1,8 @@
 "use client";
 
+import CommanderAvatarImage from "@/components/CommanderAvatarImage";
 import { useEffect, useRef, useState } from "react";
-import { Check, ImageIcon, UserRound } from "lucide-react";
+import { Check, ImageIcon } from "lucide-react";
 import MatchRoundRow from "@/components/MatchRoundRow";
 import { useI18n } from "@/i18n/I18nProvider";
 import { majorityOfRows } from "@/lib/bulkMatchAssignment";
@@ -13,7 +14,7 @@ import type { BracketSnapshot, CardFeatures, ImageSide } from "@/lib/bulkMatchTy
 export type ImageEntry={index:number;file:File;draft:ReviewDraft;thumbnail:Blob|null;
   winnerFeatures?:CardFeatures; observedOverall?:ImageSide|null};
 export type ReviewRow=ReturnType<typeof reviewEligibility>["rows"][number];
-export type Roster=Map<number,BracketSnapshot["roster"][number]>;
+export type Roster=Map<number,BracketSnapshot["roster"][number] & {localIcon?:string|null}>;
 const button="bulk-deck-button control-focus";
 
 export function PlayerPair({players,roster,labels}: {
@@ -27,8 +28,8 @@ export function PlayerPair({players,roster,labels}: {
       const name=player?.label ?? (id===null ? t("bulkMatch.unknown") : String(id));
       return <div key={index} className={`flex min-w-0 items-center gap-1.5 rounded-lg bg-surface-inset p-2 ${index===1 ? "col-start-3 row-start-1 flex-row-reverse text-right" : ""}`}>
         <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-surface-raised text-muted sm:h-10 sm:w-10">
-          {icon && /^\/(?![\/\\])/.test(icon) ? <img src={icon} width={40} height={40} alt="" className="h-full w-full object-cover" />
-            : <UserRound size={17} aria-hidden="true" />}
+          <CommanderAvatarImage src={player?.localIcon} fallback={icon && /^\/(?![\/\\])/.test(icon) ? icon : null}
+            width={40} height={40} alt="" className="h-full w-full object-cover" />
         </span>
         <span className="min-w-0"><span className="block text-[11px] leading-tight text-muted">{labels[index]}</span>
           <b title={name} className="block break-words text-xs leading-tight sm:text-sm">{name}</b></span>

@@ -1,5 +1,6 @@
 "use client";
 
+import CommanderAvatarImage from "@/components/CommanderAvatarImage";
 import TeamDisplay from "./TeamDisplay";
 
 interface ViewerCharacter {
@@ -20,6 +21,7 @@ interface Props {
   playerName: string;
   playerDetail?: string;
   playerIconUrl?: string | null;
+  fallbackIconUrl?: string | null;
   teams: ViewerTeam[];
   characters: ViewerCharacter[];
   canEdit?: boolean;
@@ -32,6 +34,7 @@ export default function DeckRegistrationViewer({
   playerName,
   playerDetail,
   playerIconUrl,
+  fallbackIconUrl,
   teams,
   characters,
   canEdit = false,
@@ -55,13 +58,11 @@ export default function DeckRegistrationViewer({
             {playerDetail && <p className="text-sm text-subtle">{playerDetail}</p>}
             {notice && <p className="mt-1 text-xs font-bold text-warning-bright">{notice}</p>}
           </div>
-          {playerIconUrl && (
-            <img
-              src={playerIconUrl}
+          <CommanderAvatarImage
+              src={playerIconUrl} fallback={fallbackIconUrl}
               alt={`${playerName}のPlayer画像`}
               className="h-16 w-16 rounded-full object-cover ring-2 ring-blue-500/50"
-            />
-          )}
+          />
         </div>
       </section>
 

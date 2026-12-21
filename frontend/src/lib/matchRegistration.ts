@@ -6,6 +6,7 @@ export interface MatchEditorPlayer {
   name: string;
   detail?: string;
   iconUrl?: string | null;
+  fallbackIconUrl?: string | null;
 }
 
 export interface MatchEditorRound {

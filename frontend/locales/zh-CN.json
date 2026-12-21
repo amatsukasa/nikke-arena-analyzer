@@ -617,5 +617,18 @@
   "bulkMatch.acceptRemaining": "分配到本场比赛",
   "bulkMatch.needsReview": "待核对",
   "bulkMatch.remainingCandidate": "只剩一张图片和一场比赛，请核对这张图片是否对应此场比赛。",
-  "bulkMatch.swapMatch": "与{match}交换图片"
+  "bulkMatch.swapMatch": "与{match}交换图片",
+  "commanderAvatars.notice": "头像保存在此浏览器中，不会同步到其他设备。",
+  "commanderAvatars.restore": "仅重新获取头像",
+  "commanderAvatars.saved": "本地头像已保存。",
+  "commanderAvatars.sessionChanged": "登录状态已更改，请刷新页面。",
+  "commanderAvatars.changed": "注册状态已更改，请重新打开页面。",
+  "commanderAvatars.register": "前往批量注册指挥官",
+  "commanderAvatars.missingPlayers": "请先注册全部8名指挥官，再重新获取头像。",
+  "commanderAvatars.registrationSavedWarning": "指挥官已注册，但无法在此浏览器中保存头像。",
+  "commanderAvatars.failed": "无法处理本地头像。",
+  "commanderAvatars.confirmDelete": "删除此浏览器中的目标头像？服务器图片和赛事数据不会更改。",
+  "commanderAvatars.deleted": "本地头像已删除。",
+  "commanderAvatars.deleteAll": "删除全部本地头像",
+  "commanderAvatars.deleteTournament": "删除本赛事的本地头像"
 }

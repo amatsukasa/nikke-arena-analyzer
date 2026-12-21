@@ -14,7 +14,8 @@ async function forward(request: NextRequest, context: Context) {
   if (analyze ? request.method !== "POST" : request.method !== "GET" && request.method !== "PUT") {
     return new Response(null, { status: 405 });
   }
-  const result = await proxyBackend(request, "/api/tournaments/" + tournament + "/bulk-players/" + tab + (analyze ? "/analyze" : ""),
+  const iconsOnly = request.method !== "PUT" && request.nextUrl.searchParams.get("icons_only") === "1";
+  const result = await proxyBackend(request, "/api/tournaments/" + tournament + "/bulk-players/" + tab + (analyze ? "/analyze" : "") + (iconsOnly ? "?icons_only=1" : ""),
     (analyze ? 10 : 3) * 1024 * 1024);
   result.headers.set("Cache-Control", "private, no-store");
   return result;

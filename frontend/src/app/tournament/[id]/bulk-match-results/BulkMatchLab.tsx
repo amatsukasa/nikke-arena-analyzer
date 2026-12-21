@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCheck, GitFork, RefreshCw } from "lucide-react";
 import Link from "@/components/LocalizedLink";
+import { useCommanderAvatars } from "@/hooks/useCommanderAvatars";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/i18n/I18nProvider";
 import { usePrivatePlayerNames } from "@/hooks/usePrivatePlayerNames";
@@ -62,6 +63,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   tournamentId:number;session:ReferenceSession;admin:boolean;initialGroup:number|null;initialStage:MatchStage|null;
 }) {
   const {t}=useI18n();
+  const avatars=useCommanderAvatars(tournamentId);
   const {players:privateNames,refresh:refreshNames}=usePrivatePlayerNames(tournamentId);
   const [snapshot,setSnapshot]=useState<BracketSnapshot|null>(null);
   const [filter,setFilter]=useState<MatchFilter>(blank);
@@ -392,7 +394,7 @@ function Workspace({tournamentId,session,admin,initialGroup,initialStage}: {
   const nodes=snapshot ? scopedNodes(snapshot,filter) : [];
   const stages=[...new Set(snapshot?.nodes.map(node=>node.stage) ?? [])].sort((a,b)=>b-a);
   const names=new Map(privateNames?.map(player=>[player.id,player.private_name]) ?? []);
-  const roster=new Map(snapshot?.roster.map(player=>[player.id,{...player,label:names.get(player.id) || player.label}]) ?? []);
+  const roster=new Map(snapshot?.roster.map(player=>[player.id,{...player,localIcon:avatars.resolve(player.id),label:names.get(player.id) || player.label}]) ?? []);
   const playerName=(id:number|null)=>id ? roster.get(id)?.label ?? String(id) : t("bulkMatch.unknown");
   const nodeLabel=(key:string)=>{
     const node=snapshot?.nodes.find(node=>node.key===key);

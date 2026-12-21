@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { commanderSessionMismatch } from "./commanderSession";
+
 const BACKEND_URL = process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 export const CHAMPION_PROXY_MAX_BODY_BYTES = 100 * 1024 * 1024;
 
@@ -33,6 +35,7 @@ class ProxyBodyTooLargeError extends Error {}
 export async function proxyBackend(request: NextRequest, path: string, bodyLimit = CHAMPION_PROXY_MAX_BODY_BYTES, signal?: AbortSignal) {
   try {
     const cookieToken = request.cookies.get("auth_token")?.value;
+    if (commanderSessionMismatch(request.headers, cookieToken)) return new NextResponse(null, { status: 401 });
     const incomingAuthorization = request.headers.get("authorization");
     const headers = new Headers();
     if (cookieToken) headers.set("Authorization", `Bearer ${cookieToken}`);

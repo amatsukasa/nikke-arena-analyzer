@@ -278,7 +278,7 @@ from services.upload_cleanup import (
     PLAYER_ICONS_DIR,
     _is_within,
 )
-from services.player_icons import (write_webp, icon_mutation_lock, InvalidIcon, IconTooLarge)
+from services.player_icons import (write_webp, icon_mutation_lock, InvalidIcon, IconTooLarge, decode_icon, server_icon_storage_enabled)
 from fastapi.responses import FileResponse, RedirectResponse
 
 
@@ -3002,6 +3002,16 @@ async def read_player_icon(image):
 
 
 def save_player_icon(data, player, final_path, icon_url, db):
+    if not server_icon_storage_enabled():
+        # Preserve the old reference; legacy clients can still register players.
+        try:
+            decode_icon(data)
+        except IconTooLarge as exc:
+            raise HTTPException(413, str(exc)) from exc
+        except InvalidIcon as exc:
+            raise HTTPException(422, str(exc)) from exc
+        db.commit()
+        return
     token = secrets.token_hex(8)
     upload_path, normalized_path, backup_path = champion_icon_temporary_paths(final_path, token)
     # The caller has already read the upload, so no awaits occur while locked.
@@ -3118,6 +3128,8 @@ def delete_champion_player_icon(
     _, player = require_locked_champion_player_manager(tournament_id, player_id, db, current_user)
     if os.environ.get("PLAYER_ICON_WRITES_PAUSED") == "1":
         raise HTTPException(status_code=503, detail="Player icon maintenance in progress")
+    if not server_icon_storage_enabled():
+        raise HTTPException(409, "Server player icon storage is disabled")
     final_path, _ = champion_player_icon_location(tournament_id, player.id)
     with icon_mutation_lock(PLAYER_ICONS_DIR):
         db.query(models.Player).filter(models.Player.id == player.id).populate_existing().with_for_update().one()
@@ -3958,7 +3970,7 @@ def _get_player_details_by_player(tournament_id: int, player: models.Player | No
 
 
 def validated_player_icon_reference(url, tournament_id, db, *, player_id=None):
-    if not url:
+    if not url or not server_icon_storage_enabled():
         return None
     if os.environ.get("PLAYER_ICON_WRITES_PAUSED") == "1":
         raise HTTPException(status_code=503, detail="Player icon maintenance in progress")
@@ -4266,7 +4278,7 @@ def persist_full64_player_icon(tournament_id, seed_number, data, db, current_use
     icon_url = f"/api/uploads/player_icons/tournament_{tournament_id}/seed_{seed_number}.webp"
     save_player_icon(data, player, file_path, icon_url, db)
     invalidate_dashboard_cache_safely(tournament_id)
-    return {"url": icon_url, "player_id": player.id}
+    return {"url": player.icon_url, "player_id": player.id}
 
 
 @app.post("/api/analyze/deck")
@@ -7034,10 +7046,16 @@ def update_private_player_name(
             "private_name": player.private_name, "created": created}
 
 
-def bulk_player_tournament(tournament_id, group, db, actor):
+def bulk_player_tournament(tournament_id, group, db, actor, *, icons_only=False):
     tournament = require_tournament_manager(tournament_id, db, actor)
-    require_unpublished_champion_edit(tournament)
+    if not icons_only:
+        require_unpublished_champion_edit(tournament)
     bulk_players.positions(tournament, group)
+    if icons_only:
+        # This read-only path cannot create a player or change a published result.
+        _, _, players = bulk_players.current_players(tournament, group, db)
+        if any(player is None for player in players.values()):
+            raise HTTPException(409, "All eight players must already be registered")
     return tournament
 
 
@@ -7048,9 +7066,9 @@ def bulk_player_response(payload):
 @app.get("/api/tournaments/{tournament_id}/bulk-players/{group}")
 def get_bulk_player_targets(
     tournament_id: int, group: int, db: Session = Depends(get_db),
-    actor: models.AppUser = Depends(auth_module.get_current_user),
+    actor: models.AppUser = Depends(auth_module.get_current_user), icons_only: bool = False,
 ):
-    tournament = bulk_player_tournament(tournament_id, group, db, actor)
+    tournament = bulk_player_tournament(tournament_id, group, db, actor, icons_only=icons_only)
     return bulk_player_response(bulk_players.target_payload(
         tournament, group, db, auth_module.SECRET_KEY, PLAYER_ICONS_DIR,
     ))
@@ -7060,9 +7078,9 @@ def get_bulk_player_targets(
 async def analyze_bulk_player_image(
     tournament_id: int, group: int, request: Request,
     db: Session = Depends(get_db), actor: models.AppUser = Depends(auth_module.get_current_user),
-    capacity: AnalysisReservation = Depends(require_analysis_capacity),
+    capacity: AnalysisReservation = Depends(require_analysis_capacity), icons_only: bool = False,
 ):
-    tournament = bulk_player_tournament(tournament_id, group, db, actor)
+    tournament = bulk_player_tournament(tournament_id, group, db, actor, icons_only=icons_only)
     mime = request.headers.get("content-type", "")
     if mime not in {"image/png", "image/jpeg", "image/webp"}:
         raise HTTPException(422, "PNG・JPEG・WebPの画像を指定してください。")
@@ -7365,7 +7383,7 @@ async def put_bulk_players(
     bulk_player_tournament(tournament_id, group, db, actor)
     rows = bulk_players.parse_reviewed_roster(await bulk_players.bounded_body(request, bulk_players.SAVE_BYTES))
     icons = {}
-    if any(row.icon is not None for row in rows.values()):
+    if server_icon_storage_enabled() and any(row.icon is not None for row in rows.values()):
         try:
             icons = await run_cpu_analysis(bulk_players.encode_icons, rows)
         except AnalysisBusyError:
