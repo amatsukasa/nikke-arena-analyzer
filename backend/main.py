@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Depends, UploadFile, File, Form, HTTPException, Request, Response, Query, BackgroundTasks
 import auth as auth_module
 import article_routes
+from services.team_share import router as team_share_router
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select, union_all
@@ -46,6 +47,7 @@ app = FastAPI(
 )
 
 article_routes.register_article_routes(app)
+app.include_router(team_share_router)
 
 _cors_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
 app.add_middleware(
@@ -4797,7 +4799,6 @@ def _compute_dashboard_stats(
             if sorted_chars not in team_usage:
                 team_usage[sorted_chars] = {
                     "count": 0, 
-                    "original_order": chars_valid,
                     "position_stats": {p: {"count": 0, "wins": 0, "total": 0, "players": set()} for p in range(1, 6)}
                 }
             team_usage[sorted_chars]["count"] += 1
@@ -5021,17 +5022,19 @@ def _compute_dashboard_stats(
             })
     char_list.sort(key=lambda x: x["count"], reverse=True)
     
+    metadata = team_statistics_display.metadata(
+        deck_sets, all_matches, player_result_cache, display_phase, {tournament_id: tournament}, all_players)
     team_list = []
     for sorted_chars, data in team_usage.items():
         count = data["count"]
-        original_order = data["original_order"]
+        canon_id = ",".join(map(str, sorted_chars))
+        display_order = metadata[canon_id]["character_ids"]
         team_chars = []
-        for c_id in original_order:
+        for c_id in display_order:
             char = character_by_id.get(c_id)
             if char:
                 team_chars.append({"id": char.id, "name": char.name, "rarity": char.rarity})
         
-        canon_id = ",".join(map(str, sorted_chars))
         m_stats = team_match_stats.get(canon_id, {"wins": 0, "total": 0})
         win_rate = (m_stats["wins"] / m_stats["total"] * 100) if m_stats["total"] > 0 else None
 
@@ -5086,7 +5089,7 @@ def _compute_dashboard_stats(
 
         team_list.append({
             "canonical_id": canon_id,
-            "character_ids": original_order,
+            "character_ids": display_order,
             "characters": team_chars,
             "count": count,
             "player_count": len(team_player_ids),
@@ -5098,8 +5101,7 @@ def _compute_dashboard_stats(
             "adopted_players": adopted_players,
             "position_stats": pos_stats_out
         })
-    team_statistics_display.annotate(team_list, team_statistics_display.metadata(
-        deck_sets, all_matches, player_result_cache, display_phase, {tournament_id: tournament}, all_players), display_phase)
+    team_statistics_display.annotate(team_list, metadata, display_phase)
     team_list.sort(key=lambda x: x["count"], reverse=True)
     
     return {
@@ -5742,12 +5744,13 @@ def _trends_stats(ids, db, phase, finish, *, shared_matches=None):
             eligible = {d.player_id for d in decks}
             denominator = len(eligible)
             characters = {c.id:c for c in db.query(models.Character).all()}
-            character_users, team_users, occurrences, first_orders = registration_adoption.trends_usage(decks, characters)
+            character_users, team_users, occurrences = registration_adoption.trends_usage(decks, characters)
+            metadata = team_statistics_display.metadata(decks, matches, results, phase, tournaments, players)
             rows = {key: {
-                "canonical_id": key, "character_ids": character_ids,
-                "characters": [{"id": cid, "name": characters[cid].name} for cid in character_ids if cid in characters],
+                "canonical_id": key, "character_ids": info["character_ids"],
+                "characters": [{"id": cid, "name": characters[cid].name} for cid in info["character_ids"] if cid in characters],
                 "win_count": 0, "total_matches": 0,
-            } for key, character_ids in first_orders.items()}
+            } for key, info in metadata.items()}
             for match in matches:
                 if not arena_phases.matches_analysis_phase(db,match,phase): continue
                 for pid in (match.attacker_id,match.defender_id):
@@ -5765,7 +5768,7 @@ def _trends_stats(ids, db, phase, finish, *, shared_matches=None):
             for row in teams:
                 key=row["canonical_id"];count=len(team_users[key]);total=row["total_matches"]
                 row.update(count=occurrences[key],player_count=count,adoption_rate=round(count/denominator*100,1) if denominator else 0,win_rate=round(row["win_count"]/total*100,1) if total else None)
-            team_statistics_display.annotate(teams,team_statistics_display.metadata(decks,matches,results,phase,tournaments,players),phase)
+            team_statistics_display.annotate(teams, metadata, phase)
             teams.sort(key=lambda row:(-row["player_count"],-row["count"],row["canonical_id"]))
             chars=[{"id":cid,"name":characters[cid].name,"count":len(users),"usage_rate":registration_adoption.trends_rate(len(users), denominator)} for cid,users in character_users.items()]
             chars.sort(key=lambda row:(-row["count"],row["id"]))
@@ -6077,7 +6080,6 @@ def _compute_cross_tournament_stats(tournament_ids_input: List[int], db: Session
             if sorted_chars not in team_usage:
                 team_usage[sorted_chars] = {
                     "count": 0,
-                    "original_order": chars_valid,
                     "position_stats": {p: {"count": 0, "wins": 0, "total": 0, "players": set()} for p in range(1, 6)}
                 }
             team_usage[sorted_chars]["count"] += 1
@@ -6311,17 +6313,19 @@ def _compute_cross_tournament_stats(tournament_ids_input: List[int], db: Session
     char_list.sort(key=lambda x: x["count"], reverse=True)
 
     # 編成リスト構築
+    metadata = team_statistics_display.metadata(
+        deck_sets, all_matches, {pid: result for results in per_tournament_results.values() for pid, result in results.items()}, display_phase, tournaments_by_id, scope_players)
     team_list = []
     for sorted_chars, data in team_usage.items():
         count = data["count"]
-        original_order = data["original_order"]
+        canon_id = ",".join(map(str, sorted_chars))
+        display_order = metadata[canon_id]["character_ids"]
         team_chars = []
-        for c_id in original_order:
+        for c_id in display_order:
             char = characters_by_id.get(c_id)
             if char:
                 team_chars.append({"id": char.id, "name": char.name, "rarity": char.rarity})
 
-        canon_id = ",".join(map(str, sorted_chars))
         m_stats = team_match_stats.get(canon_id, {"wins": 0, "total": 0})
         win_rate = (m_stats["wins"] / m_stats["total"] * 100) if m_stats["total"] > 0 else (0 if registration_phase == "initial" else None)
 
@@ -6370,7 +6374,7 @@ def _compute_cross_tournament_stats(tournament_ids_input: List[int], db: Session
 
         team_list.append({
             "canonical_id": canon_id,
-            "character_ids": original_order,
+            "character_ids": display_order,
             "characters": team_chars,
             "count": count,
             "player_count": len(team_player_ids),
@@ -6382,8 +6386,7 @@ def _compute_cross_tournament_stats(tournament_ids_input: List[int], db: Session
             "adopted_players": adopted_players,
             "position_stats": pos_stats_out
         })
-    team_statistics_display.annotate(team_list, team_statistics_display.metadata(
-        deck_sets, all_matches, {pid: result for results in per_tournament_results.values() for pid, result in results.items()}, display_phase, tournaments_by_id, scope_players), display_phase)
+    team_statistics_display.annotate(team_list, metadata, display_phase)
     team_list.sort(key=lambda x: x["count"], reverse=True)
 
     return {

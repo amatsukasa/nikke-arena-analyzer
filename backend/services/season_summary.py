@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 import models
 from services import arena_phases, composition_analytics, cross_analytics, season_adoption
-from services.team_statistics_display import canonical
+from services.team_statistics_display import canonical, preferred_order, slots
 
 
 PlayServer = Literal["JP", "GLOBAL", "KR", "NA", "SEA"]
@@ -69,7 +69,7 @@ def recorded_winners(match, sides):
                 yield number, sides[winner]
 
 
-def side_results(matches, legacy_decks):
+def side_results(matches, legacy_decks, *, played_orders=None):
     rounds_by_side, matches_by_side = Counter(), Counter()
     counts = {side: Counter() for side in BATTLE_SIDES}
     wins = {side: Counter() for side in BATTLE_SIDES}
@@ -103,6 +103,8 @@ def side_results(matches, legacy_decks):
                 if len(characters) == 5 and min(characters) > 0:
                     key = canonical(team)
                     team_counts[side][key] += 1
+                    if played_orders is not None:
+                        played_orders[side, key][slots(team)] += 1
                     team_wins[side][key] += int(side == winner_side)
 
     def totals(counter):
@@ -111,7 +113,7 @@ def side_results(matches, legacy_decks):
     return {"rounds": totals(rounds_by_side), "matches": totals(matches_by_side)}, counts, wins, team_counts, team_wins
 
 
-def side_leaders(counts, wins):
+def side_leaders(counts, wins, *, played_orders=None):
     leaders = {}
     for side in BATTLE_SIDES:
         eligible = ((key, total) for key, total in counts[side].items() if total >= MIN_SIDE_ROUNDS)
@@ -120,7 +122,9 @@ def side_leaders(counts, wins):
         if best:
             key, total = best
             leaders[side].append({
-                "canonical_id": key, "character_ids": [int(cid) for cid in key.split(",")],
+                "canonical_id": key,
+                "character_ids": (preferred_order(played_orders[side, key]) if played_orders is not None
+                                  else [int(cid) for cid in key.split(",")]),
                 "wins": wins[side][key], "losses": total - wins[side][key], "rounds": total,
                 "win_rate": rate(wins[side][key], total),
             })
@@ -135,6 +139,10 @@ def add_details_links(leaders, details_rows):
             if not row:
                 team["has_details"] = False
                 continue
+            # Prefer the same registration order as Details. Superseded teams
+            # with no current registrations retain an observed battle lineup.
+            if row.get("character_ids"):
+                team["character_ids"] = row["character_ids"]
             wins, rounds = row["attack_wins"], row["attack_matches"]
             if side == "defense":
                 wins, rounds = row["win_count"] - wins, row["total_matches"] - rounds
@@ -288,8 +296,9 @@ def highlights(db, bulk, ids, groups, stages, matches, catalog):
     legacy_decks = {}
     for deck in bulk.get("decks", []):
         legacy_decks.setdefault(deck.player_id, deck)
-    sides, counts, wins, team_counts, team_wins = side_results(matches, legacy_decks)
-    leaders = side_leaders(team_counts, team_wins)
+    played_orders = defaultdict(Counter)
+    sides, counts, wins, team_counts, team_wins = side_results(matches, legacy_decks, played_orders=played_orders)
+    leaders = side_leaders(team_counts, team_wins, played_orders=played_orders)
     if any(leaders[side] for side in BATTLE_SIDES):
         # Link only if Details can display the same recorded wins and rounds.
         details = composition_analytics.build(db, bulk, ids, None, matches=matches)

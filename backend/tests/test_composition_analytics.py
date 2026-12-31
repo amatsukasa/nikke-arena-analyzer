@@ -1,4 +1,5 @@
 """Composition API parity, exact adoption counts, and weighted round history."""
+from collections import Counter
 from copy import deepcopy
 from datetime import date
 from pathlib import Path
@@ -13,7 +14,7 @@ import auth
 from database import Base, SessionLocal, engine
 import main
 import models
-from services import arena_phases, cross_analytics
+from services import arena_phases, cross_analytics, composition_analytics, team_statistics_display as display
 
 TARGET = "1,2,3,4,5"
 OPPONENT = "6,7,8,9,10"
@@ -120,6 +121,29 @@ def seed_compositions(db, password):
     return owner, full, eight, hidden, beta
 
 
+class DisplayOrderTest(unittest.TestCase):
+    def test_tie_uses_an_observed_whole_order_including_empty_slots(self):
+        a = (4, 9999, 2, 9999, 1)
+        b = (2, 4, 9999, 1, 9999)
+        for votes in ([a, b], [b, a]):
+            self.assertEqual(display.preferred_order(Counter(votes)), list(b))
+
+    def test_combined_order_uses_all_votes_even_when_not_a_stage_winner(self):
+        a, b, c = (2, 3, 1, 5, 4), (5, 3, 1, 2, 4), (3, 2, 5, 4, 1)
+        rows = []
+        for phase, votes in (("league", [a] * 4 + [c] * 3), ("final", [b] * 4 + [c] * 3)):
+            row = composition_analytics.new_row(phase, TARGET)
+            row["order_counts"].update(votes)
+            row["registrations"] = len(votes)
+            row["adopters"] = {str(i): {"result": None} for i in range(len(votes))}
+            rows.append(row)
+        past = composition_analytics.new_row("championship", TARGET)
+        past.update(total_matches=100, win_count=80)
+        card = composition_analytics.finish([*rows, past], "all", {}, 7)
+        self.assertEqual(card["character_ids"], list(c))
+        self.assertEqual((card["registration_count"], card["count"], card["win_rate"]), (14, 7, 80.0))
+
+
 class CompositionAnalyticsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -202,6 +226,62 @@ class CompositionAnalyticsTest(unittest.TestCase):
         order = [(r["registration_phase"], r["attacker_team"] if r["canonical_attacker"] == TARGET else r["defender_team"]) for r in rows]
         self.assertIn(("championship", [1, 2, 3, 4, 5]), order)
         self.assertIn(("final", [5, 4, 3, 2, 1]), order)
+
+    def test_order_follows_selected_stage_including_details_choices(self):
+        for phase, ids in (("championship", [1, 2, 3, 4, 5]), ("final", [5, 4, 3, 2, 1]),
+                           ("all", [1, 2, 3, 4, 5])):
+            detail = self.cross([self.eight], phase, detail_team=TARGET)
+            self.assertEqual(detail["team"]["character_ids"], ids)
+            self.assertEqual([c["id"] for c in detail["team"]["characters"]], ids)
+            choice = next(row for row in detail["choices"] if row["canonical_id"] == TARGET)
+            self.assertEqual(choice["character_ids"], ids)
+            self.assertNotIn("order_counts", detail["team"])
+
+    def test_registration_majority_across_views_does_not_reorder_history_or_change_stats(self):
+        # The two beta players have a mirror in slot 2. Add a third voter without a match.
+        players = self.db.query(models.Player).filter_by(tournament_id=self.beta).order_by(models.Player.seed_number).all()
+        defender = self.db.query(models.DeckSet).filter_by(player_id=players[1].id).one()
+        extra = models.Player(name="Third", seed_number=3, tournament_id=self.beta)
+        self.db.add(extra)
+        self.db.flush()
+        deck = models.DeckSet(player_id=extra.id)
+        for team in defender.teams:
+            deck.teams.append(models.DeckTeam(team_number=team.team_number,
+                **{f"char{i}_id": cid for i, cid in enumerate(display.slots(team), 1)}))
+        self.db.add(deck)
+        self.db.flush()
+        key = "41,42,43,44,45"
+        def target(rows):
+            return next(row for row in rows if row["canonical_id"] == key)
+        try:
+            baseline = target(composition_analytics.load(self.db, [self.beta], None)["teams"]["all"])
+            majority = [45, 43, 42, 41, 44]
+            for registration in (defender, deck):
+                team = next(t for t in registration.teams if t.team_number == 2)
+                for i, cid in enumerate(majority, 1):
+                    setattr(team, f"char{i}_id", cid)
+            self.db.flush()
+            data = composition_analytics.load(self.db, [self.beta], None)
+            card = target(data["teams"]["all"])
+            self.assertEqual({**baseline, "character_ids": majority, "characters": card["characters"]}, card)
+            history = next(r for r in data["matchups"]["legacy"] if r["round_number"] == 2)
+            self.assertEqual(history["attacker_team"], [41, 42, 43, 44, 45])
+            self.assertEqual(history["defender_team"], majority)
+            owner = self.db.get(models.Tournament, self.beta).creator
+            for row in (card, target(main._trends_stats([self.beta], self.db, "legacy", "all")["team_usage"]),
+                        target(main._compute_dashboard_stats(self.beta, self.db, owner)["team_usage"]),
+                        target(main._cross_aggregate([self.beta], self.db, "legacy")["team_usage"])):
+                self.assertEqual(row["character_ids"], majority)
+                self.assertEqual([c["id"] for c in row["characters"]], majority)
+            snapshot = deepcopy(baseline)
+            display.annotate([snapshot], main._team_display_metadata([self.beta], self.db, "legacy"), "legacy")
+            self.assertEqual(snapshot["character_ids"], majority)
+            self.assertEqual(snapshot["characters"], card["characters"])
+            filtered = composition_analytics.load(self.db, [self.beta], 1)
+            self.assertEqual(target(filtered["teams"]["all"])["character_ids"], baseline["character_ids"])
+        finally:
+            self.db.rollback()
+            cross_analytics.clear_cache()
 
     def test_final_unique_teams_and_badges(self):
         final = self.cross([self.full], "final")

@@ -2,8 +2,10 @@
 import { CompositionBestResult, TeamRegistrationUsage, TeamUsageCounts } from "@/components/TeamStatisticsMeaning";
 import { useState, useEffect, useRef } from "react";
 import TeamDisplay from "./TeamDisplay";
+import { BookmarkStar } from "./TeamBookmarks";
+import { ShareButton } from "./TeamShare";
 import { useI18n } from "@/i18n/I18nProvider";
-import { localizedTournamentResult } from "@/lib/tournamentResult";
+import { readBrowserStorage } from "@/lib/browserStorage";
 
 interface PaginatedTeamListProps {
   tournamentIds?: number[];
@@ -68,7 +70,7 @@ export default function PaginatedTeamList({
     setLoading(true);
     setError(null);
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+      const token = readBrowserStorage("token");
       const authHeaders: any = token ? { "Authorization": `Bearer ${token}` } : {};
 
       const isSingle = mode === "single" || (mode !== "cross" && tournamentId !== undefined);
@@ -189,8 +191,13 @@ export default function PaginatedTeamList({
           const ids = team.character_ids || team.characters?.map((c:any)=>c.id) || [];
           const normalized = [...ids].map(Number).sort((a,b)=>a-b);
           const selected = selectedTeam && [team.canonical_id, normalized.join("-"), normalized.join(",")].includes(selectedTeam);
-          return <button type="button" key={team.canonical_id} onClick={()=>onTeamClick(team.canonical_id,team)} className={`flex w-full flex-wrap items-center gap-x-4 gap-y-4 rounded-xl p-4 text-left transition-colors ${selected ? "bg-surface-hover/80 ring-1 ring-emerald-500" : "bg-surface-raised/50 ring-1 ring-tint/5 hover:bg-surface-hover/60"}`}>
-            <div className="min-w-0 max-w-full flex-1 basis-60 space-y-2">
+          return <div key={team.canonical_id} className="relative">
+          <div className="absolute right-1 top-1 z-10 flex flex-col">
+            <BookmarkStar ids={ids} characters={allCharacters}/>
+            {!tournamentId && <ShareButton slots={ids} tournaments={tournamentIds} phase={registrationPhase} compact/>}
+          </div>
+          <button type="button" onClick={()=>onTeamClick(team.canonical_id,team)} className={`flex w-full flex-wrap items-center gap-x-4 gap-y-4 rounded-xl p-3 text-left transition-colors sm:p-4 sm:pr-14 ${selected ? "bg-surface-hover/80 ring-1 ring-emerald-500" : "bg-surface-raised/50 ring-1 ring-tint/5 hover:bg-surface-hover/60"}`}>
+            <div className="min-w-0 max-w-full flex-1 basis-60 space-y-2 pr-9 sm:pr-0">
               <TeamDisplay charIds={ids} allCharacters={allCharacters}/>
               <TeamRegistrationUsage team={team}/>
             </div>
@@ -210,7 +217,7 @@ export default function PaginatedTeamList({
 
             </div>
             </div>
-          </button>;
+          </button></div>;
         })}
       </div>
 
