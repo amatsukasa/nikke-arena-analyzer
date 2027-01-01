@@ -6518,6 +6518,7 @@ class CrossTournamentTeamsRequest(CrossAnalysisPhaseRequest):
     provider_game_start_date: Optional[date_type] = None
     detail_team: Optional[str] = None
     character_usage: bool = False
+    squad_stats: bool = False
     min_matches: Optional[int] = None
     min_usage: Optional[int] = None
     min_win_rate: Optional[float] = None
@@ -6616,6 +6617,7 @@ def get_dashboard_teams(
     sort_order: Literal["asc", "desc"] = "desc",
     detail_team: Optional[str] = None,
     character_usage: bool = False,
+    squad_stats: bool = False,
 ):
     tournament = require_tournament_dashboard_viewer(tournament_id, db, current_user)
     phase = (arena_phases.normalized_stage(tournament, "initial") if registration_phase == "initial"
@@ -6626,6 +6628,8 @@ def get_dashboard_teams(
     if character_usage:
         return {"character_usage": data["character_usage"]}
     teams = data["teams"].get(phase, [])
+    if squad_stats:
+        return composition_analytics.squad_stats(teams)
     if detail_team is not None:
         return composition_analytics.details(data, teams, phase, detail_team)
     included_ids = [int(value) for value in character_ids.split(",") if value.isdigit()] if character_ids else []
@@ -6647,6 +6651,8 @@ def get_cross_dashboard_teams(
         return {"character_usage": data["character_usage"]}
     phase = req.registration_phase
     teams = data["teams"].get(phase, [])
+    if req.squad_stats:
+        return composition_analytics.squad_stats(teams)
     if req.detail_team is not None:
         return composition_analytics.details(data, teams, phase, req.detail_team)
     return _select_composition_cards(teams, req.character_ids, req.excluded_character_ids,

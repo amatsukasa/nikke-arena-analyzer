@@ -225,6 +225,12 @@ def finish(rows, phase, catalog, population):
     }
 
 
+def squad_stats(teams):
+    """Compact public/private dashboard metrics, without adopters or match history."""
+    fields = ("canonical_id", "character_ids", "win_count", "total_matches", "adoption_rate", "composition_best_result")
+    return {"squad_stats": [{field: row[field] for field in fields} for row in teams]}
+
+
 def details(data, teams, phase, requested):
     phase_orders = {row["canonical_id"]: row["character_ids"] for row in teams}
     choices = [{"canonical_id": row["canonical_id"], "registration_phases": row["registration_phases"],
