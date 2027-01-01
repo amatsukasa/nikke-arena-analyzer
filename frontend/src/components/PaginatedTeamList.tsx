@@ -1,6 +1,6 @@
 "use client";
 import { CompositionBestResult, TeamRegistrationUsage, TeamUsageCounts } from "@/components/TeamStatisticsMeaning";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import TeamDisplay from "./TeamDisplay";
 import { validRow } from "@/lib/squadAuto";
 import { BookmarkStar } from "./TeamBookmarks";
@@ -28,6 +28,7 @@ interface PaginatedTeamListProps {
   commanderBestResult?: string;
   onTeamClick: (canonicalId: string, teamObj?: any) => void;
   selectedTeam?: string;
+  emptyAction?: ReactNode;
   choose?: {label:string; apply:(ids:number[])=>void};
 }
 
@@ -51,6 +52,7 @@ export default function PaginatedTeamList({
   commanderBestResult = "",
   onTeamClick,
   choose,
+  emptyAction,
   selectedTeam
 }: PaginatedTeamListProps) {
   const { t } = useI18n();
@@ -183,6 +185,7 @@ export default function PaginatedTeamList({
     return (
       <div className="text-center py-12 bg-surface-raised/30 rounded-2xl ring-1 ring-tint/5">
         <p className="text-subtle text-lg">{error || t('common.noData')}</p>
+        {!error&&emptyAction&&<div className="mt-4 px-3">{emptyAction}</div>}
       </div>
     );
   }

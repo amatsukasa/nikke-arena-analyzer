@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { conflicts, emptyBoard, newLibrary, parseSquads, place, positions, swap, writeSquads, SQUAD_KEY } from "./squadBuilder.ts";
+import { conflicts, selectionDraft, emptyBoard, newLibrary, parseSquads, place, positions, swap, writeSquads, SQUAD_KEY } from "./squadBuilder.ts";
+
+test("search drafts keep pick order and pad only open slots without using excluded Nikkes", () => {
+  assert.deepEqual(selectionDraft([9, 2], [5]), {slots:[9, 2, 9999, 9999, 9999], excluded:[5]});
+  assert.deepEqual(selectionDraft([9, 2, 3, 4, 1], [])?.slots, [9, 2, 3, 4, 1]);
+  for (const ids of [[], [5], [9999], [1, 1], [1, 2, 3, 4, 6, 7]]) {
+    assert.equal(selectionDraft(ids, [5]), undefined);
+  }
+});
 
 test("copy bookmarks, swap teams and slots without mutating the source", () => {
   const source = [5, 3, 4, 1, 2] as const;

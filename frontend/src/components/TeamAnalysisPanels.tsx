@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import type { SquadSearch } from "@/lib/squadBuilder";
+import { useState, type ReactNode } from "react";
+import { selectionDraft, type SquadSearch } from "@/lib/squadBuilder";
 import { useExclusions } from "./SquadExclusions";
-import { Trophy } from "lucide-react";
+import { Pencil, Trophy, Users } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ArenaCharacterDisplayMode } from "@/lib/synergyCharacters";
 import PaginatedTeamList from "./PaginatedTeamList";
@@ -106,7 +106,7 @@ export function TeamWinRatePanel({ scope, formal, allCharacters, selectedTeam, o
   );
 }
 
-type BuilderOptions = { excluded:number[]; choose?:{label:string; apply:(ids:number[])=>void} };
+type BuilderOptions = { excluded:number[]; emptyAction?:ReactNode; choose?:{label:string; apply:(ids:number[])=>void} };
 
 export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, onTeamClick, filters, builder,
   analysisKey, searchCandidates, includedCharacterIds, excludedCharacterIds, onSelectionChange }:
@@ -233,9 +233,25 @@ export function BuilderTeamSearch({ request, searchCandidates, onBack, ...props 
     onBack();
   }}:undefined;
   const labels = new Map(props.allCharacters.map(c=>[c.id,c.name]));
+  const selected=included.filter(id=>!excluded.includes(id)&&labels.has(id));
+  const selection=selectionDraft(selected,extra);
+  const applySelection=request.useSelection&&<button type="button" disabled={!selection}
+    className="control-focus inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white enabled:hover:bg-emerald-600 disabled:opacity-50"
+    onClick={()=>{if(selection){onBack();request.useSelection?.(selection)}}}>
+    <Users size={16} className="shrink-0"/>{t("builder.useSelection",{n:selected.length})}
+  </button>;
+  const emptyAction=selection&&applySelection&&<>
+    <p className="mb-3 text-sm text-subtle">{t("builder.selectionHint")}</p>
+    {applySelection}
+  </>;
   return <div className="space-y-5">
     <div className="rounded-2xl bg-violet-500/10 p-5 ring-1 ring-violet-500/30">
-      <button type="button" className="control-focus min-h-11 rounded-xl bg-violet-700 px-4 text-sm font-bold text-white hover:bg-violet-600" onClick={onBack}>← {t("auto.return")}</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="control-focus min-h-11 rounded-xl bg-violet-700 px-4 text-sm font-bold text-white hover:bg-violet-600" onClick={onBack}>← {t("auto.return")}</button>
+        {request.manual&&<button type="button" className="control-focus inline-flex min-h-11 items-center gap-2 rounded-xl bg-surface-raised px-4 text-sm font-bold text-analysis-bright ring-1 ring-violet-500/30 hover:bg-surface-hover"
+          onClick={()=>{onBack();request.manual?.()}}><Pencil size={16}/>{t("builder.manualTeam")}</button>}
+        {applySelection}
+      </div>
       <h2 className="mt-3 text-xl font-black text-heading">Team Search {choose&&" · "+t("builder.team",{n})}</h2>
       <p className="mt-2 text-sm leading-relaxed text-subtle">{choose?t("builder.searchFor",{n,used:request.used.length,personal:personal.size}):t("auto.searchHint",{n:excluded.length})}</p>
       {excluded.length>0&&<details className="mt-2 text-sm text-content">
@@ -244,8 +260,8 @@ export function BuilderTeamSearch({ request, searchCandidates, onBack, ...props 
       </details>}
     </div>
     <TeamSearchPanel {...props} filters={filters} analysisKey={JSON.stringify(props.scope)}
-      searchCandidates={searchCandidates} builder={{excluded,choose}}
-      includedCharacterIds={included.filter(id=>!excluded.includes(id))} excludedCharacterIds={extra.filter(id=>!excluded.includes(id))}
+      searchCandidates={searchCandidates} builder={{excluded,choose,emptyAction}}
+      includedCharacterIds={selected} excludedCharacterIds={extra.filter(id=>!excluded.includes(id))}
       onSelectionChange={(inc,exc)=>{setIncluded(inc);setExtra(exc)}}/>
   </div>;
 }
@@ -273,6 +289,7 @@ function SearchResults({ filters, analysisKey, includedCharacterIds, excludedCha
             characterIds={includedCharacterIds}
             excludedCharacterIds={excludedCharacterIds}
             choose={builder?.choose}
+            emptyAction={builder?.emptyAction}
             onTeamClick={canonicalId => onTeamClick(canonicalId)}
             selectedTeam={selectedTeam}
             sortBy={searchSort}

@@ -2,10 +2,20 @@ export const EMPTY_SLOT = 9999;
 export const SQUAD_KEY = "nikkeari.squads.v1";
 export const MAX_FILE = 2 * 1024 * 1024;
 export type Board = number[][];
+export type SquadSelection = { slots: number[]; excluded: number[] };
+
+export function selectionDraft(included: number[], excluded: number[]): SquadSelection | undefined {
+  if (!included.length || included.length > 5 || new Set(included).size !== included.length
+    || included.some(id => !Number.isSafeInteger(id) || id <= 0 || id === EMPTY_SLOT || excluded.includes(id))) return;
+  return { slots: [...included, ...Array(5 - included.length).fill(EMPTY_SLOT)], excluded: [...excluded] };
+}
+
 export type SquadSearch = {
   used: number[];
   target?: number;
   apply?: (ids: number[]) => void;
+  manual?: () => void;
+  useSelection?: (selection: SquadSelection) => void;
 };
 
 export function remainingUnits<T extends {id:number; name:string; is_arena_relevant?:boolean}>(
