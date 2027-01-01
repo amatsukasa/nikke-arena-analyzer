@@ -78,7 +78,7 @@ class Phase6CFrontendContractTest(unittest.TestCase):
         self.assertIn("entry.adoption_rate",helper)
         self.assertIn("entry.player_count",helper)
         self.assertIn("totalRegisteredPlayers",helper)
-        for path in ("frontend/src/app/page.tsx", "frontend/src/app/tournament/[id]/dashboard/page.tsx"):
+        for path in ("frontend/src/app/Dashboard.tsx", "frontend/src/app/tournament/[id]/dashboard/page.tsx"):
             source=self.read(path)
             self.assertNotIn("const totalPlayers = 64",source)
             self.assertIn("<TeamAdoptionRanking",source)
@@ -95,14 +95,14 @@ class Phase6CFrontendContractTest(unittest.TestCase):
         self.assertIn('${match.match_id}:${match.round_number}:${isAttacker ? "attacker" : "defender"}',helper)
         self.assertIn("match.attacker_player_id",helper)
         self.assertIn("match.defender_player_id",helper)
-        for path in ("frontend/src/app/page.tsx", "frontend/src/app/tournament/[id]/dashboard/page.tsx"):
+        for path in ("frontend/src/app/Dashboard.tsx", "frontend/src/app/tournament/[id]/dashboard/page.tsx"):
             source=self.read(path)
             self.assertIn("teamMatchupPerspective",source)
         history=self.read("frontend/src/components/TeamMatchupHistory.tsx")
         self.assertIn("match.participationKey",history)
 
     def test_cross_matchups_are_lazy_abortable_and_retryable(self):
-        source=self.read("frontend/src/app/page.tsx")
+        source=self.read("frontend/src/app/Dashboard.tsx")
         self.assertIn('if (activeTab !== "matchups") return;',source)
         self.assertNotIn('activeTab !== "matchups" && activeTab !== "team_winrate"',source)
         self.assertIn("new AbortController()",source)
@@ -114,7 +114,7 @@ class Phase6CFrontendContractTest(unittest.TestCase):
         self.assertIn('role="alert"',source)
 
     def test_shared_public_analysis_components_preserve_ui_contracts(self):
-        top=self.read("frontend/src/app/page.tsx")
+        top=self.read("frontend/src/app/Dashboard.tsx")
         tournament=self.read("frontend/src/app/tournament/[id]/dashboard/page.tsx")
         for source in (top,tournament):
             self.assertIn("<TeamPositionAnalysis",source)
@@ -132,7 +132,7 @@ class Phase6CFrontendContractTest(unittest.TestCase):
             self.assertIn(f'{code}: "{label}"',results)
 
     def test_public_analysis_tab_labels_change_without_changing_tab_ids(self):
-        for path in ("frontend/src/app/page.tsx", "frontend/src/app/tournament/[id]/dashboard/page.tsx"):
+        for path in ("frontend/src/app/Dashboard.tsx", "frontend/src/app/tournament/[id]/dashboard/page.tsx"):
             source=self.read(path)
             for tab_id,label in (("team_winrate","Win Rate"),("matchups","Details"),("search","Team Search"),("overview","Trends")):
                 self.assertIn(f'setActiveTab("{tab_id}")',source)
@@ -170,7 +170,7 @@ class Phase6CFrontendContractTest(unittest.TestCase):
     def test_matchup_history_formats_champion_stages_without_changing_match_identity(self):
         history=self.read("frontend/src/components/TeamMatchupHistory.tsx")
         formatter=self.read("frontend/src/lib/matchStageDisplay.ts")
-        top=self.read("frontend/src/app/page.tsx")
+        top=self.read("frontend/src/app/Dashboard.tsx")
         tournament=self.read("frontend/src/app/tournament/[id]/dashboard/page.tsx")
         self.assertIn("formatMatchStageForDisplay",history)
         self.assertIn("sortUniqueMatchStageDisplays",history)
@@ -221,7 +221,7 @@ class Phase6CFrontendContractTest(unittest.TestCase):
         self.assertIn("t('synergy.availableOnly')",picker)
         self.assertNotIn("includedCount === 1",picker)
         self.assertNotIn("※検索対象が1人だけの場合は、もう一度タップすると選択解除されます",picker)
-        for path in ("frontend/src/app/page.tsx", "frontend/src/app/tournament/[id]/dashboard/page.tsx"):
+        for path in ("frontend/src/app/Dashboard.tsx", "frontend/src/app/tournament/[id]/dashboard/page.tsx"):
             source=self.read(path)
             self.assertIn("<SynergyCharacterPicker",source)
             self.assertIn("<SynergyPickerInstructions />",source)

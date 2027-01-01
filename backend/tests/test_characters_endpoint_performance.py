@@ -198,7 +198,7 @@ class CharactersEndpointPerformanceTest(unittest.TestCase):
 
 class CharactersFrontendFetchContractTest(unittest.TestCase):
     def test_top_page_has_one_filter_independent_character_fetch(self):
-        source = (BACKEND_DIR.parent / "frontend/src/app/page.tsx").read_text(encoding="utf-8")
+        source = (BACKEND_DIR.parent / "frontend/src/app/Dashboard.tsx").read_text(encoding="utf-8")
         self.assertEqual(source.count('fetch("/api/characters"'), 1)
         self.assertNotIn("/api/characters?t=", source)
         self.assertIn("const fetchCharacters = async () =>", source)

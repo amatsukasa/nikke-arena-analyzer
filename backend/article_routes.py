@@ -58,6 +58,39 @@ def public_list(db, kind, championship_id=None):
     ).order_by(models.Article.published_at.desc(), models.Article.id.desc()))
 
 
+def article_excerpt(body, limit=140):
+    """A short text-only preview from published paragraphs, never image URLs or marks."""
+    def plain(node):
+        if node.get("type") == "text":
+            return node.get("text", "")
+        if node.get("type") == "hardBreak":
+            return " "
+        return "".join(plain(child) for child in node.get("content", []))
+
+    parts = []
+    for block in body.get("content", []):
+        if block.get("type") not in ("paragraph", "bulletList"):
+            continue
+        part = " ".join(plain(block).split())
+        if part:
+            parts.append(part)
+        if len(" ".join(parts)) > limit:
+            break
+    text = " ".join(parts)
+    return text[:limit].rstrip() + "…" if len(text) > limit else text
+
+
+def published_index(db: Session = Depends(get_db)):
+    # Project published columns only. Do not load the draft or join tournament data.
+    a = models.Article
+    rows = db.execute(select(a.id, a.published, a.published_kind, a.published_championship_id,
+                             a.published_at, a.published_updated_at).where(
+        a.published_at.is_not(None), a.published_kind.in_(("season", "guide")),
+        a.published.is_not(None),
+    ).order_by(a.published_at.desc(), a.id.desc()).execution_options(yield_per=32))
+    return [{**public_article(row), "excerpt": article_excerpt(row.published["body"])} for row in rows]
+
+
 def list_guides(db: Session = Depends(get_db)):
     return [public_article(article) for article in public_list(db, "guide")]
 
@@ -204,6 +237,7 @@ def register_article_routes(app: FastAPI):
     no_cache = [Depends(no_store)]
     admin_only = [Depends(require_admin), Depends(no_store)]
 
+    app.add_api_route(f"{public}/index", published_index, methods=["GET"], dependencies=no_cache)
     app.add_api_route(f"{public}/guides", list_guides, methods=["GET"], dependencies=no_cache)
     app.add_api_route(f"{public}/season/{{championship_id}}", season_articles, methods=["GET"], dependencies=no_cache)
     app.add_api_route(f"{public}/images/{{image_id}}", article_image, methods=["GET"])

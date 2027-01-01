@@ -34,6 +34,7 @@ test('public and shared routes do not inherit private metadata layouts', async (
 
   for (const file of [
     'src/app/page.tsx',
+    'src/app/Dashboard.tsx',
     'src/app/about/page.tsx',
     'src/app/tournament/[id]/page.tsx',
     'src/app/tournament/[id]/dashboard/page.tsx',

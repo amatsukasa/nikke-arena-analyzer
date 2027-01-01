@@ -15,7 +15,7 @@ export function proxy(request: NextRequest) {
   const isStaticAsset = pathname.startsWith("/_next/")
     || pathname.startsWith("/images/")
     || pathname.startsWith("/collection-badges/")
-    || ["/ads.txt", "/robots.txt", "/favicon.ico", "/sitemap.xml"].includes(pathname);
+    || ["/ads.txt", "/robots.txt", "/favicon.ico", "/sitemap.xml", "/article-cover"].includes(pathname);
   if (isStaticAsset) return NextResponse.next();
 
   const firstSegment = pathname.split("/")[1];

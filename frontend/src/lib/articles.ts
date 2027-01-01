@@ -30,6 +30,8 @@ export type ArticleSummary = {
   updated_at: string;
 };
 
+export type ArticlePreview = ArticleSummary & { excerpt: string };
+
 export type PublishedArticle = ArticleSummary & Pick<ArticleDraft, "body" | "character_ids" | "reference_scope">;
 export type SeasonArticles = { latest: PublishedArticle | null; earlier: ArticleSummary[] };
 

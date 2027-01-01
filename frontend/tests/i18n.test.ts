@@ -18,7 +18,7 @@ test('all locale dictionaries expose the same keys', () => {
 
 test('both Team Search pages use the shared arena display selector', async () => {
   const [topPage, tournamentPage, panels, picker] = await Promise.all([
-    readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app/Dashboard.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/tournament/[id]/dashboard/page.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../src/components/TeamAnalysisPanels.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../src/components/SynergyCharacterPicker.tsx', import.meta.url), 'utf8'),
@@ -74,14 +74,14 @@ test('champion arena public UI uses localized labels without changing stored res
 });
 
 test('tournament option callbacks do not shadow the translation function', async () => {
-  const page = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+  const page = await readFile(new URL('../src/app/Dashboard.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(page, /\.map\(t\s*=>\s*\([\s\S]{0,1000}t\('filter\./);
   assert.match(page, /\.map\(tournament\s*=>/);
   assert.match(page, /tournament\.provider_game_start_date\s*\?\s*t\('filter\.startedAt'/);
 });
 
 test('dashboard stops loading when the tournament request cannot provide a list', async () => {
-  const page = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+  const page = await readFile(new URL('../src/app/Dashboard.tsx', import.meta.url), 'utf8');
   assert.match(page, /if \(!res\.ok\) \{\s*setLoading\(false\);\s*return;/);
   assert.match(page, /if \(!Array\.isArray\(data\)\) \{\s*setLoading\(false\);\s*return;/);
 });
