@@ -12,7 +12,7 @@ def load(db, tournament_ids, seed):
     def compute():
         with arena_phases.analysis_scope(db, tournament_ids) as scope:
             return build(db, scope, tournament_ids, seed)
-    return cross_analytics.cached(db, tournament_ids, "all", f"compositions-v1:{seed}", compute)
+    return cross_analytics.cached(db, tournament_ids, "all", f"compositions-v2:{seed}", compute)
 
 
 def build(db, scope, tournament_ids, seed, *, matches=None):
@@ -42,6 +42,7 @@ def build(db, scope, tournament_ids, seed, *, matches=None):
     character_ids = set()
     sections, history, played_only = {}, {}, {}
     populations = {}
+    character_players = defaultdict(set)
     for phase in STAGES:
         applicable = {p.id for p in players.values() if arena_phases.analysis_applicable(tournaments[p.tournament_id], phase)}
         populations[phase] = {pid for tid, tournament in tournaments.items() if arena_phases.analysis_applicable(tournament, phase)
@@ -61,6 +62,9 @@ def build(db, scope, tournament_ids, seed, *, matches=None):
                 if key is None:
                     continue
                 character_ids.update(metadata[key]["character_ids"])
+                for cid in display.slots(team):
+                    if cid and cid != 9999:
+                        character_players[cid].add(player.id)
                 row = rows.setdefault(key, new_row(phase, key))
                 identity = f"{player.tournament_id}:{player.id}"
                 row["registrations"] += 1
@@ -102,6 +106,8 @@ def build(db, scope, tournament_ids, seed, *, matches=None):
                       for phase, rows in sections.items()},
                   "all": overall},
         "matchups": history,
+        # The same player may register a Nikke in several stages or teams.
+        "character_adoption": {cid: len(users) for cid, users in character_players.items()},
         "character_usage": [{"id": cid, "count": count} for cid, count in sorted(usage.items())],
     }
 

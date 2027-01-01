@@ -2,8 +2,36 @@ export const EMPTY_SLOT = 9999;
 export const SQUAD_KEY = "nikkeari.squads.v1";
 export const MAX_FILE = 2 * 1024 * 1024;
 export type Board = number[][];
+export type SquadSearch = {
+  used: number[];
+  target?: number;
+  apply?: (ids: number[]) => void;
+};
+
+export function remainingUnits<T extends {id:number; name:string; is_arena_relevant?:boolean}>(
+  characters:T[], used:Map<number,number[]>, excluded:ReadonlySet<number>,
+  filters:{arena:boolean; free:boolean; personal:boolean; query:string; adoption?:Record<number,number>}
+) {
+  const query=filters.query.trim().normalize("NFKC").toLowerCase();
+  const counts=filters.adoption;
+  return characters.filter(c=>c.id!==EMPTY_SLOT && (!filters.arena||c.is_arena_relevant===true)
+    && (!filters.free||!used.has(c.id)) && (!filters.personal||!excluded.has(c.id))
+    && c.name.normalize("NFKC").toLowerCase().includes(query))
+    .sort((a,b)=>(counts?.[b.id]??0)-(counts?.[a.id]??0)||a.name.localeCompare(b.name,"ja")||a.id-b.id);
+}
 export type Squad = { name: string; rows: Board };
 export type Squads = { format: "nikkeari-squads"; version: 1; selected: number; sets: Squad[] };
+
+export function availableSetName(sets: readonly Squad[], base: string) {
+  const names = new Set(sets.map(s => s.name));
+  if (!names.has(base)) return base;
+  const stem = base.replace(/ [0-9]+$/, "");
+  for (let i = 2; ; i++) {
+    const suffix = " " + i;
+    const candidate = stem.slice(0, 48 - suffix.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + suffix;
+    if (!names.has(candidate)) return candidate;
+  }
+}
 
 export function emptyBoard(): Board {
   return Array.from({ length: 5 }, () => Array(5).fill(EMPTY_SLOT));

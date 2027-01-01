@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { ArrowLeft, ArrowRight, ChartNoAxesColumn, Check, ChevronRight, Folder, Layers3, LockKeyhole, LockKeyholeOpen, Pencil, RefreshCw, Save, Scale, Search, Sparkles, Star, Trophy } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ArrowLeft, ArrowRight, ChartNoAxesColumn, Check, ChevronRight, Copy, Folder, Layers3, LockKeyhole, LockKeyholeOpen, Pencil, RefreshCw, Save, Scale, Search, Sparkles, Star, Trophy } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { BookmarkStar, useLibrary } from "./TeamBookmarks";
 import SquadBuilder, { Avatar } from "./SquadBuilder";
@@ -9,12 +10,12 @@ import { field, useSquads } from "./SquadLibrary";
 import { MetricLine, SquadActions, useBuilderStats } from "./SquadOverview";
 import { SquadExclusions, useExclusions } from "./SquadExclusions";
 import { allowed, compositionKey, fullBoard, lockBoard, readSharedBoard, validRow, type Plan, type Priority, type RequestPlan } from "@/lib/squadAuto";
-import { emptyBoard, positions } from "@/lib/squadBuilder";
+import { availableSetName, emptyBoard, place, positions, type Squad, type SquadSearch } from "@/lib/squadBuilder";
 
 type Props={
   characters:ComponentProps<typeof BookmarkStar>["characters"];tournaments:number[];privateId?:number;
   season?:string;shared?:string|null;onBrowse:()=>void;
-  onSearch?:(exclude:number[])=>void;
+  onSearch?:(request:SquadSearch)=>void;
 };
 const base="min-w-0 rounded-2xl bg-surface-raised/55 ring-1 ring-tint/10";
 const primary="control-focus inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-700 via-indigo-700 to-blue-700 px-4 py-3 text-sm font-extrabold text-white shadow-lg shadow-violet-700/20 hover:brightness-110 disabled:opacity-50";
@@ -39,14 +40,14 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
   const excluded=useExclusions();
   const [working,setWorking]=useState(false);
   const [error,setError]=useState("");
-  function nextName(){
-    const names=new Set(library.data.sets.map(s=>s.name));
-    let i=1;
-    while(names.has(t("auto.suggested")+" "+i))i++;
-    return t("auto.suggested")+" "+i;
-  }
-  const [name,setName]=useState(nextName);
-  const [saved,setSaved]=useState("");
+  // Keep an immutable copy of the save target, independent of the editable name
+  // and of which set happens to be selected in the manual editor.
+  const [saved,setSaved]=useState<Squad|null>(null);
+  const [draftName,setName]=useState<string|null>(null);
+  const [renaming,setRenaming]=useState(false);
+  const [copyName,setCopyName]=useState<string|null>(null);
+  const sets=library.data.sets;
+  const name=draftName??availableSetName(sets,t(sharedRows?"auto.shared":"auto.suggested"));
   const worker=useRef<Worker|null>(null);
   const resultPanel=useRef<HTMLDivElement>(null);
   const top=useRef<HTMLDivElement>(null);
@@ -72,7 +73,14 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
   const affected=rows.some(row=>!allowed(row,excluded));
   const fixed=lockBoard(rows,locks);
   const complete=fullBoard(rows);
-  const title=t(result?.source==="link"?"auto.shared":"auto.suggested");
+  const title=name.trim()||t("builder.set");
+  const targetIndex=sets.findIndex(s=>s.name===saved?.name);
+  const changedElsewhere=!!saved&&(targetIndex<0||JSON.stringify(sets[targetIndex].rows)!==JSON.stringify(saved.rows));
+  const isSaved=!!saved&&!changedElsewhere&&name.trim()===saved.name&&JSON.stringify(saved.rows)===JSON.stringify(rows);
+  const saveLabel=t(isSaved?"auto.saved":saved?"auto.overwrite":"auto.save");
+  function rename(value:string){
+    setName(value);library.report("");
+  }
   const unavailable=sharedRows&&characters.length>0&&sharedRows.flat().some(id=>!catalog.has(id))&&result?.source==="link";
   const showSearch=!!onSearch&&!!(privateId||tournaments.length);
   useEffect(()=>()=>worker.current?.terminate(),[]);
@@ -80,19 +88,24 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
     requestAnimationFrame(()=>ref.current?.scrollIntoView({block:"start",behavior:"smooth"}));
   }
   function manual(){
-    library.report("");setMode("manual");reveal(top);
+    library.report("");setRenaming(false);setMode("manual");reveal(top);
   }
   function auto(){
-    setMode("auto");setError("");reveal(top);
+    // Follow manual edits to the same saved set only if there was no pending draft.
+    if(saved&&changedElsewhere&&targetIndex>=0&&name.trim()===saved.name&&JSON.stringify(rows)===JSON.stringify(saved.rows)){
+      fromSaved(sets[targetIndex]);return;
+    }
+    setMode("auto");setError("");library.report("");reveal(top);
   }
-  function fromSaved(){
-    const source=library.current.rows;
+  function fromSaved(squad:Squad){
+    const source=squad.rows;
     const accepted=source.map((r,i)=>validRow(r)?[...r]:emptyBoard()[i]);
     setResult({source:"manual",rows:accepted,settings:"",limited:false,repeated:false});
     const counts=positions(accepted);
     // Keep complete, non-conflicting squads when filling a saved draft.
     const keep=accepted.flatMap((row,i)=>validRow(row)&&row.every(id=>counts.get(id)?.length===1)?[i]:[]);
-    setLocks(keep.length===5?[]:keep);setSaved("");setName(nextName());setMode("auto");setError("");reveal(resultPanel);
+    setLocks(keep.length===5?[]:keep);setSaved(squad);setName(squad.name);
+    setMode("auto");setError("");library.report("");reveal(resultPanel);
   }
   function toggle(i:number){
     if(working)return;
@@ -111,28 +124,40 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
         stop();
         setLocks(locks);
         setResult({...event.data,source:"auto",settings});
-        setSaved("");setName(nextName());reveal(resultPanel);
+        if(!result)setName(name);
+        reveal(resultPanel);
       };
       w.onerror=()=>{stop();setError(t("auto.failed"))};
       w.postMessage(plan);
     }catch{stop();setError(t("auto.failed"))}
   }
-  function save(edit:boolean){
-    const value=name.trim();
-    if(saved&&library.current.name===saved&&JSON.stringify(library.current.rows)===JSON.stringify(rows)){
-      if(edit)manual();
-      return;
-    }
-    const sets=library.data.sets;
-    if(!value||sets.some(s=>s.name===value)){library.report(t("builder.invalid"));return}
-    const next={...library.data,selected:sets.length,sets:[...sets,{name:value,rows:rows.map(row=>[...row])}]};
-    if(library.commit(next)){
-      setSaved(value);
+  function save(edit:boolean,copy=false){
+    const value=(copy?copyName??"":name).trim();
+    if(!copy&&changedElsewhere){library.report(t("auto.changed"));return}
+    const selected=copy||!saved?sets.length:targetIndex;
+    if(!value||sets.some((s,i)=>i!==selected&&s.name===value)){library.report(t("builder.invalid"));return}
+    const squad={name:value,rows:rows.map(row=>[...row])};
+    const next=sets.slice();
+    next[selected]=squad;
+    if((!copy&&isSaved&&library.data.selected===selected)||library.commit({...library.data,selected,sets:next})){
+      setSaved(squad);setName(value);setCopyName(null);
       if(edit)manual();
     }
   }
-  const isSaved=!!saved&&library.current.name===saved&&JSON.stringify(library.current.rows)===JSON.stringify(rows);
-  const search=()=>onSearch?.([...new Set([...used.keys(),...excluded])]);
+  function replaceTeam(target:number){
+    if(working||locks.includes(target))return;
+    onSearch?.({target,used:[...positions(rows,target).keys()],apply:ids=>{
+      setResult({source:"auto",settings,rows:place(rows,target,ids),limited:false,repeated:false,
+        supplemented:[...new Set([...(result?.supplemented??[]),target])]});
+      if(draftName===null)setName(name);
+      setError("");library.report("");
+    }});
+  }
+  const search=()=>{
+    const open=rows.findIndex(row=>!validRow(row));
+    if(open>=0)replaceTeam(open);
+    else onSearch?.({used:[...used.keys()]});
+  };
   const generateButton=<button type="button" className={primary+" w-full sm:text-base"} disabled={!stats||working||!hasCandidates||locks.length===5||!characters.length}
     onClick={run}>{working?<RefreshCw size={19} className="animate-spin"/>:<Sparkles size={20}/>}
     {t(working?"auto.working":!stats?"common.loading":result?"auto.reroll":"auto.run")}
@@ -144,9 +169,9 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
     {mode==="manual"?<>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button type="button" className={secondary} onClick={auto}><ArrowLeft size={16}/>{t("auto.back")}</button>
-        {library.current.rows.some(validRow)&&<button type="button" className={secondary} onClick={fromSaved}><LockKeyhole size={16}/>{t("auto.fromSaved")}</button>}
+        {library.current.rows.some(validRow)&&<button type="button" className={secondary} onClick={()=>fromSaved(library.current)}><LockKeyhole size={16}/>{t("auto.fromSaved")}</button>}
       </div>
-      <SquadBuilder characters={characters} info={info} library={library} onBrowse={onBrowse}/>
+      <SquadBuilder characters={characters} info={info} library={library} onBrowse={onBrowse} onSearch={showSearch?onSearch:undefined} excluded={excluded}/>
     </>:<>
       {(!sharedRows&&shared!=null||unavailable)&&<p role="alert" className="text-danger">{t("auto.invalid")}</p>}
       <div className={"flex gap-5 "+(result?.source==="link"?"flex-col-reverse":"flex-col")}>
@@ -200,8 +225,22 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
         </section>
         {result&&!unavailable&&<section ref={resultPanel} className="scroll-mt-36 space-y-4 md:scroll-mt-20">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-xl font-black text-heading">{title}</h2>
+            <div className="min-w-0 max-w-full">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {renaming?<input className={field+" w-full font-bold sm:w-72"} value={name} maxLength={48}
+                  aria-label={t("builder.set")} autoFocus onFocus={e=>e.currentTarget.select()}
+                  onChange={e=>rename(e.target.value)} onBlur={()=>setRenaming(false)}
+                  onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==="Enter")e.currentTarget.blur()}}/>:
+                  <h2 className="min-w-0 max-w-full text-xl font-black text-heading">
+                    <button type="button" className="control-focus flex min-h-11 max-w-full items-center gap-2 rounded-lg text-left hover:text-analysis-bright"
+                      title={t("bookmarks.rename")} onClick={()=>setRenaming(true)}>
+                      <span className="break-all">{title}</span><Pencil size={16} className="shrink-0 text-analysis-bright"/>
+                    </button>
+                  </h2>}
+                <span role="status" className={"inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold "+(isSaved?"bg-emerald-500/10 text-success-bright":"bg-amber-500/10 text-warning")}>
+                  {isSaved&&<Check size={14}/>}{t(isSaved?"auto.saved":"auto.unsaved")}
+                </span>
+              </div>
               <p role="status" className={"mt-1 text-sm font-bold "+(complete?"text-success-bright":"text-warning")}>
                 {complete?t("builder.done")+" · 25 / 25":t("builder.count",{n:filled})}
                 {conflict?" · "+t("builder.clash",{n:[...used.values()].filter(v=>v.length>1).length}):" · "+t("builder.clear")}
@@ -210,7 +249,7 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-xs text-subtle">{season}</span>
               {filled>0&&<button type="button" className={secondary} onClick={()=>reveal(actionsPanel)}>
-                <Save size={15}/>{t(isSaved?"auto.saved":"auto.save")}{complete&&!privateId?" / "+t("share.short"):""} ↓
+                <Save size={15}/>{saveLabel}{complete&&!privateId?" / "+t("share.short"):""} ↓
               </button>}
             </div>
           </div>
@@ -225,11 +264,14 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
           </div>}
           <div className="grid gap-3 xl:grid-cols-2">
             {rows.map((ids,i)=>{
-              if(!validRow(ids))return <div className="grid min-h-24 place-items-center rounded-2xl border border-dashed border-control-line text-sm font-bold text-muted" key={i}>{t("builder.team",{n:i+1})}　—</div>;
+              if(!validRow(ids))return <div id={"builder-row-"+i} className="grid min-h-24 place-content-center justify-items-center gap-2 rounded-2xl border border-dashed border-control-line text-sm font-bold text-muted" key={i}>
+                {t("builder.team",{n:i+1})}　—
+                {showSearch&&<button className={secondary} type="button" disabled={working} onClick={()=>replaceTeam(i)}><Search size={15}/>{t("auto.find")}</button>}
+              </div>;
               const locked=locks.includes(i);
               const fromSearch=result.supplemented?.includes(i);
               const overlaps=ids.some(id=>(used.get(id)?.length??0)>1);
-              return <article className={base+" p-3 sm:px-4 "+(locked?"ring-2 ring-violet-500":"")} key={i}>
+              return <article id={"builder-row-"+i} className={base+" p-3 sm:px-4 "+(locked?"ring-2 ring-violet-500":"")} key={i}>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <h3 className="text-sm font-bold text-heading">{t("builder.team",{n:i+1})}</h3>
@@ -246,6 +288,11 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
                 </div>
                 <div className="grid grid-cols-5 gap-2">{ids.map((id,j)=><Avatar key={j} id={id} unit={catalog.get(id)} warning={excluded.has(id)||(used.get(id)?.length??0)>1}/>)}</div>
                 <div className="mt-3 text-xs text-subtle">{!stats?t("common.loading"):stats.error?t("common.error"):<MetricLine metric={stats.metrics[compositionKey(ids)]}/>}</div>
+                {showSearch&&!locked&&<button type="button" disabled={working} onClick={()=>replaceTeam(i)}
+                  aria-label={t("builder.team",{n:i+1})+" "+t("builder.replace")}
+                  className="control-focus mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-violet-500/10 text-sm font-bold text-analysis-bright hover:bg-violet-500/20">
+                  <Search size={16}/>{t("builder.replace")}
+                </button>}
               </article>
             })}
           </div>
@@ -256,14 +303,37 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
             </div>
             {filled>0&&<>
               <div className="flex flex-wrap items-center gap-2 border-t border-tint/10 pt-4">
-                <input className={field+" w-full flex-auto basis-48 sm:max-w-xs"} value={name} maxLength={48} placeholder={t("builder.set")} aria-label={t("builder.set")} onChange={e=>{setName(e.target.value);setSaved("");library.report("")}}/>
-                <button type="button" className={primary} onClick={()=>save(false)} disabled={isSaved||working||library.broken}>
-                  {isSaved?<Check size={16}/>:<Save size={16}/>}{t(isSaved?"auto.saved":"auto.save")}</button>
-                <button type="button" className={secondary} onClick={()=>save(true)} disabled={working||library.broken}><Pencil size={16}/>{t(isSaved?"bookmarks.editButton":"auto.adjust")}</button>
+                <input className={field+" w-full flex-auto basis-48 sm:max-w-xs"} value={name} maxLength={48} placeholder={t("builder.set")} aria-label={t("builder.set")} onChange={e=>rename(e.target.value)}/>
+                <button type="button" className={primary} onClick={()=>save(false)} disabled={isSaved||working||library.broken||changedElsewhere}>
+                  {isSaved?<Check size={16}/>:<Save size={16}/>}{saveLabel}</button>
+                {saved&&<Dialog.Root open={copyName!==null} onOpenChange={open=>{
+                  library.report("");setCopyName(open?availableSetName(sets,name.trim()||saved.name):null);
+                }}>
+                  <Dialog.Trigger className={secondary} disabled={working||library.broken}><Copy size={16}/>{t("auto.saveAs")}</Dialog.Trigger>
+                  <Dialog.Portal>
+                    <Dialog.Overlay className="fixed inset-0 z-[100] bg-scrim/70 backdrop-blur-sm"/>
+                    <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[101] w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-dialog p-5 text-content shadow-2xl">
+                      <form className="grid gap-4" onSubmit={e=>{e.preventDefault();save(false,true)}}>
+                        <Dialog.Title className="text-lg font-bold">{t("auto.saveAs")}</Dialog.Title>
+                        <label className="grid gap-2">{t("builder.set")}
+                          <input autoFocus required maxLength={48} className={field} value={copyName??""} onFocus={e=>e.currentTarget.select()}
+                            onChange={e=>{setCopyName(e.target.value);library.report("")}}/>
+                        </label>
+                        {library.error&&<p role="alert" className="text-sm text-danger">{library.error}</p>}
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Dialog.Close type="button" className={secondary}>{t("common.close")}</Dialog.Close>
+                          <button type="submit" className={primary} disabled={library.broken}>{t("auto.saveAs")}</button>
+                        </div>
+                      </form>
+                    </Dialog.Content>
+                  </Dialog.Portal>
+                </Dialog.Root>}
+                <button type="button" className={secondary} onClick={()=>save(true)} disabled={working||library.broken||changedElsewhere}><Pencil size={16}/>{t(isSaved?"bookmarks.editButton":saved?"auto.overwriteEdit":"auto.adjust")}</button>
               </div>
-              {(library.error||library.broken)&&<p role="alert" className="text-sm text-danger">{library.error||t("bookmarks.storage")}</p>}
+              {saved&&!isSaved&&!changedElsewhere&&<p className="break-all text-xs text-subtle">{t("auto.target",{name:saved.name})}</p>}
+              {(changedElsewhere||library.broken||library.error&&copyName===null)&&<p role="alert" className="text-sm text-danger">{library.broken?t("bookmarks.storage"):changedElsewhere?t("auto.changed"):library.error}</p>}
               <div className="flex flex-wrap gap-2">
-                <SquadActions squad={{name:name.trim()||title,rows}} catalog={catalog} info={info}/>
+                <SquadActions squad={{name:title,rows}} catalog={catalog} info={info}/>
               </div>
             </>}
             <p className="text-xs text-muted">{t("builder.stats")}</p>

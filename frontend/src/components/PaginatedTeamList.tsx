@@ -2,6 +2,7 @@
 import { CompositionBestResult, TeamRegistrationUsage, TeamUsageCounts } from "@/components/TeamStatisticsMeaning";
 import { useState, useEffect, useRef } from "react";
 import TeamDisplay from "./TeamDisplay";
+import { validRow } from "@/lib/squadAuto";
 import { BookmarkStar } from "./TeamBookmarks";
 import { ShareButton } from "./TeamShare";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -27,6 +28,7 @@ interface PaginatedTeamListProps {
   commanderBestResult?: string;
   onTeamClick: (canonicalId: string, teamObj?: any) => void;
   selectedTeam?: string;
+  choose?: {label:string; apply:(ids:number[])=>void};
 }
 
 export default function PaginatedTeamList({
@@ -48,6 +50,7 @@ export default function PaginatedTeamList({
   compositionBestResult = "",
   commanderBestResult = "",
   onTeamClick,
+  choose,
   selectedTeam
 }: PaginatedTeamListProps) {
   const { t } = useI18n();
@@ -217,7 +220,13 @@ export default function PaginatedTeamList({
 
             </div>
             </div>
-          </button></div>;
+          </button>
+          {choose&&validRow(ids)&&!ids.some((id:number)=>excludedCharacterIds.includes(id))&&
+            <button type="button" disabled={loading} onClick={()=>choose.apply([...ids])}
+              className="control-focus mt-1 flex min-h-11 w-full items-center justify-center rounded-xl bg-violet-700 px-3 text-sm font-bold text-white hover:bg-violet-600 disabled:opacity-50">
+              ＋ {choose.label}
+            </button>}
+          </div>;
         })}
       </div>
 

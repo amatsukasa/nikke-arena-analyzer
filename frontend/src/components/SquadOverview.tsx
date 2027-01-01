@@ -12,8 +12,8 @@ import { readBrowserStorage } from "@/lib/browserStorage";
 import { postIntent } from "@/lib/teamShare";
 import { action, compact, field } from "./SquadLibrary";
 
-type Results = { scope:string; metrics:Metrics; error?:boolean };
-export function useBuilderStats(tournaments:number[],privateId?:number) {
+type Results = { scope:string; metrics:Metrics; adoption?:Record<number,number>; error?:boolean };
+export function useBuilderStats(tournaments:number[],privateId?:number):Results|null {
   const ids=tournaments.join(",");
   const scope=privateId?"private-"+privateId:ids;
   const [reply,setReply]=useState<Results>();
@@ -31,9 +31,9 @@ export function useBuilderStats(tournaments:number[],privateId?:number) {
           body:privateId?undefined:JSON.stringify({tournament_ids:ids.split(",").map(Number),registration_phase:"all",squad_stats:true})
         });
         if(!res.ok)throw new Error();
-        const {squad_stats:cards}=await res.json() as {squad_stats:Metric[]};
+        const {squad_stats:cards,character_adoption:adoption}=await res.json() as {squad_stats:Metric[];character_adoption?:Record<number,number>};
         const metrics=Object.fromEntries(cards.map(c=>[c.canonical_id,c]));
-        if(!controller.signal.aborted)setReply({scope,metrics});
+        if(!controller.signal.aborted)setReply({scope,metrics,adoption});
       }catch{if(!controller.signal.aborted)setReply({scope,metrics:{},error:true})}
     }
     void load();

@@ -4,6 +4,7 @@ import { tournamentResultClass } from "@/lib/tournamentResult";
 import { BuilderTeamSearch, TeamSearchPanel, TeamWinRatePanel, useTeamSearchFilters, useTeamWinRateFilters } from "@/components/TeamAnalysisPanels";
 import { BookmarkProvider, BookmarksPanel, BookmarksTab } from "@/components/TeamBookmarks";
 import { detailsKey, type Lineup } from "@/lib/teamBookmarks";
+import type { SquadSearch } from "@/lib/squadBuilder";
 import SquadAutoBuilder from "@/components/SquadAutoBuilder";
 import { BuilderTab } from "@/components/SquadBuilder";
 import CompositionDetails from "@/components/CompositionDetails";
@@ -111,16 +112,18 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
   // For team filters
   const winRateFilters = useTeamWinRateFilters(0);
   const searchFilters = useTeamSearchFilters();
-  const [builderSearch, setBuilderSearch] = useState<number[] | null>(null);
-  const fromBuilder = (ids:number[]) => {
-    setBuilderSearch(ids);
+  const [builderSearch, setBuilderSearch] = useState<SquadSearch | null>(null);
+  const fromBuilder = (request:SquadSearch) => {
+    setBuilderSearch(request);
     setActiveTab("search");
     window.scrollTo(0,0);
   };
   const backToBuilder = () => {
     setActiveTab("builder");
     setBuilderSearch(null);
-    window.scrollTo(0,0);
+    const target=builderSearch?.target;
+    if(target==null)window.scrollTo(0,0);
+    else requestAnimationFrame(()=>document.getElementById("builder-row-"+target)?.scrollIntoView({block:"center"}));
   };
   
   // For Character Modal
@@ -411,7 +414,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
 
 
 
-  const searchCandidates=useTeamSearchUsage(activeTab === "search" && builderSearch === null,[Number(id)],Number(id));
+  const searchCandidates=useTeamSearchUsage(activeTab === "search",[Number(id)],Number(id));
 
   if (authError) return (
     <div className="min-h-screen bg-surface-inset flex flex-col items-center justify-center p-4">
@@ -1435,7 +1438,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
         {/* SEARCH TAB */}
         {activeTab === "search" && builderSearch !== null && <BuilderTeamSearch scope={{ tournamentId: Number(id), tournamentIds: [Number(id)] }} formal={Boolean(tournament?.deck_registration_phases)}
           allCharacters={allCharacters} selectedTeam={selectedTeam} onTeamClick={handleTeamClick}
-          excluded={builderSearch} onBack={backToBuilder}/>}
+          request={builderSearch} searchCandidates={searchCandidates} onBack={backToBuilder}/>}
         {activeTab === "search" && builderSearch === null && <TeamSearchPanel scope={{ tournamentId: Number(id), tournamentIds: [Number(id)] }} formal={Boolean(tournament?.deck_registration_phases)}
           allCharacters={allCharacters} selectedTeam={selectedTeam} onTeamClick={handleTeamClick}
           filters={searchFilters} analysisKey={analysisKey} searchCandidates={searchCandidates}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readBrowserStorage } from "@/lib/browserStorage";
 
 export function useTeamSearchUsage(enabled: boolean, ids: number[], singleId?: number,
                                    playServer?: string, championshipId?: number) {
@@ -21,7 +22,8 @@ export function useTeamSearchUsage(enabled: boolean, ids: number[], singleId?: n
     const controller = new AbortController();
     const url = singleId ? `/api/tournaments/${singleId}/dashboard/teams?registration_phase=all&character_usage=true`
       : "/api/dashboard/cross-tournament/teams";
-    const options = singleId ? {} : { method: "POST", headers: { "Content-Type": "application/json" },
+    const token = singleId && readBrowserStorage("token");
+    const options = singleId ? (token ? { headers: { Authorization: "Bearer " + token } } : {}) : { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tournament_ids: key.split(",").map(Number), play_server: playServer,
         championship_id: championshipId, registration_phase: "all", character_usage: true }) };
     fetch(url, { ...options, cache: "no-store", signal: controller.signal }).then(response => {

@@ -234,7 +234,12 @@ class CompositionAnalyticsTest(unittest.TestCase):
             expected = {r["canonical_id"]: {k: r[k] for k in fields} for r in cards}
             for result in (self.cross([self.full], phase, squad_stats=True),
                            self.single(self.full, phase, squad_stats=True)):
-                self.assertEqual(set(result), {"squad_stats"})
+                if phase == "all":
+                    self.assertEqual(set(result), {"squad_stats", "character_adoption"})
+                    self.assertTrue(result["character_adoption"])
+                    self.assertNotIn(9999, result["character_adoption"])
+                else:
+                    self.assertEqual(set(result), {"squad_stats"})
                 self.assertEqual({r["canonical_id"]: r for r in result["squad_stats"]}, expected)
 
     def test_order_follows_selected_stage_including_details_choices(self):

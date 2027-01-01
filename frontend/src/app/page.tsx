@@ -5,6 +5,7 @@ import dynamicComponent from "next/dynamic";
 import { BuilderTeamSearch, TeamSearchPanel, TeamWinRatePanel, useTeamSearchFilters, useTeamWinRateFilters } from "@/components/TeamAnalysisPanels";
 import { BookmarkProvider, BookmarksPanel, BookmarksTab } from "@/components/TeamBookmarks";
 import { detailsKey, type Lineup } from "@/lib/teamBookmarks";
+import type { SquadSearch } from "@/lib/squadBuilder";
 import SquadAutoBuilder from "@/components/SquadAutoBuilder";
 import { BuilderTab } from "@/components/SquadBuilder";
 import CompositionDetails from "@/components/CompositionDetails";
@@ -125,16 +126,18 @@ function DashboardContent() {
   // For team filters
   const winRateFilters = useTeamWinRateFilters(10);
   const searchFilters = useTeamSearchFilters();
-  const [builderSearch, setBuilderSearch] = useState<number[] | null>(null);
-  const fromBuilder = (ids:number[]) => {
-    setBuilderSearch(ids);
+  const [builderSearch, setBuilderSearch] = useState<SquadSearch | null>(null);
+  const fromBuilder = (request:SquadSearch) => {
+    setBuilderSearch(request);
     setActiveTab("search");
     window.scrollTo(0,0);
   };
   const backToBuilder = () => {
     setActiveTab("builder");
     setBuilderSearch(null);
-    window.scrollTo(0,0);
+    const target=builderSearch?.target;
+    if(target==null)window.scrollTo(0,0);
+    else requestAnimationFrame(()=>document.getElementById("builder-row-"+target)?.scrollIntoView({block:"center"}));
   };
   
   // For Character Modal
@@ -359,7 +362,7 @@ function DashboardContent() {
     return () => controller.abort();
   }, []);
 
-  const searchCandidates=useTeamSearchUsage(activeTab === "search" && builderSearch === null, selectedTournamentIds, undefined, filterServer, selectedChampionshipId);
+  const searchCandidates=useTeamSearchUsage(activeTab === "search", selectedTournamentIds, undefined, filterServer, selectedChampionshipId);
 
   if (loading) return (
     <div className="flex h-screen items-center justify-center">
@@ -694,7 +697,7 @@ function DashboardContent() {
         {/* SEARCH TAB */}
         {activeTab === "search" && builderSearch !== null && <BuilderTeamSearch scope={{ tournamentIds: selectedTournamentIds, playServer: filterServer, championshipId: selectedChampionshipId }} formal={hasSelectedFormal}
           allCharacters={allCharacters} selectedTeam={selectedTeam} onTeamClick={handleTeamClick}
-          excluded={builderSearch} onBack={backToBuilder}/>}
+          request={builderSearch} searchCandidates={searchCandidates} onBack={backToBuilder}/>}
         {activeTab === "search" && builderSearch === null && <TeamSearchPanel scope={{ tournamentIds: selectedTournamentIds, playServer: filterServer, championshipId: selectedChampionshipId }} formal={hasSelectedFormal}
           allCharacters={allCharacters} selectedTeam={selectedTeam} onTeamClick={handleTeamClick}
           filters={searchFilters} analysisKey={analysisKey} searchCandidates={searchCandidates}
