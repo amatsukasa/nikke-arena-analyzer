@@ -10,7 +10,7 @@ import { field, useSquads } from "./SquadLibrary";
 import { MetricLine, SquadActions, useBuilderStats } from "./SquadOverview";
 import { SquadExclusions, useExclusions } from "./SquadExclusions";
 import { allowed, compositionKey, fullBoard, lockBoard, readSharedBoard, validRow, type Plan, type Priority, type RequestPlan } from "@/lib/squadAuto";
-import { availableSetName, emptyBoard, place, positions, type Squad, type SquadSearch } from "@/lib/squadBuilder";
+import { availableSetName, emptyBoard, place, positions, type Squad, type SquadSearch, type SquadSelection, type Board } from "@/lib/squadBuilder";
 
 type Props={
   characters:ComponentProps<typeof BookmarkStar>["characters"];tournaments:number[];privateId?:number;
@@ -31,6 +31,9 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
   const catalog=useMemo(()=>new Map(characters.map(c=>[c.id,c])),[characters]);
   const sharedRows=useMemo(()=>readSharedBoard(shared??null),[shared]);
   const [mode,setMode]=useState<"auto"|"manual">("auto");
+  const [editingTeam,setEditingTeam]=useState<{
+    index:number;rows:Board;selection?:SquadSelection;save?:(rows:Board)=>boolean;
+  }|null>(null);
   const [priority,setPriority]=useState<Priority>("balance");
   const [folder,setFolder]=useState("all");
   const [fill,setFill]=useState(true);
@@ -144,14 +147,57 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
       if(edit)manual();
     }
   }
+  function applyTeam(target:number,ids:number[],source:"search"|"manual"){
+    if(working||locks.includes(target)||!validRow(ids))return;
+    const usedElsewhere=positions(rows,target);
+    if(ids.some(id=>usedElsewhere.has(id))||ids.join()===rows[target].join())return;
+    const supplemented=(result?.supplemented??[]).filter(i=>i!==target);
+    if(source==="search")supplemented.push(target);
+    setResult({source:"auto",settings,rows:place(rows,target,ids),limited:false,repeated:false,supplemented});
+    if(draftName===null)setName(name);
+    setError("");library.report("");
+  }
+  function openTeam(index:number,selection?:SquadSelection){
+    if(working||(mode==="auto"&&locks.includes(index)))return;
+    // Keep the saved editor's original revision so another tab cannot be overwritten.
+    const source=mode==="manual"?{rows:library.current.rows,save:library.edit}:{rows};
+    library.report("");
+    setEditingTeam({index,selection,...source});reveal(top);
+  }
+  function searchFromRow(request:SquadSearch){
+    const index=request.target;
+    onSearch?.({...request,useSelection:index===undefined?undefined:selection=>openTeam(index,selection)});
+  }
+  function finishTeam(ids?:number[]){
+    if(!editingTeam)return;
+    const {index:target,save}=editingTeam;
+    if(ids){
+      if(save){
+        if(!save(place(editingTeam.rows,target,ids)))return;
+      }else applyTeam(target,ids,"manual");
+    }
+    library.report("");
+    setEditingTeam(null);
+    requestAnimationFrame(()=>document.getElementById("builder-row-"+target)?.scrollIntoView({block:"center"}));
+  }
   function replaceTeam(target:number){
     if(working||locks.includes(target))return;
-    onSearch?.({target,used:[...positions(rows,target).keys()],apply:ids=>{
-      setResult({source:"auto",settings,rows:place(rows,target,ids),limited:false,repeated:false,
-        supplemented:[...new Set([...(result?.supplemented??[]),target])]});
-      if(draftName===null)setName(name);
-      setError("");library.report("");
-    }});
+    searchFromRow({target,used:[...positions(rows,target).keys()],apply:ids=>applyTeam(target,ids,"search"),manual:()=>openTeam(target)});
+  }
+  function teamActions(i:number,blank=false){
+    const label=t("builder.team",{n:i+1})+" ";
+    const searchLabel=t(blank?"auto.find":"builder.replace");
+    const button="control-focus inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-bold disabled:opacity-50";
+    return <div className="mt-3 flex w-full flex-wrap gap-2">
+      {showSearch&&<button type="button" disabled={working} aria-label={label+searchLabel} onClick={()=>replaceTeam(i)}
+        className={button+" basis-52 bg-violet-500/10 text-analysis-bright hover:bg-violet-500/20"}>
+        <Search size={16} className="shrink-0"/>{searchLabel}
+      </button>}
+      <button type="button" disabled={working} aria-label={label+t("builder.manualTeam")} onClick={()=>openTeam(i)}
+        className={button+" basis-40 bg-sky-500/10 text-info-bright hover:bg-sky-500/20"}>
+        <Pencil size={16} className="shrink-0"/>{t("builder.manualTeam")}
+      </button>
+    </div>;
   }
   const search=()=>{
     const open=rows.findIndex(row=>!validRow(row));
@@ -166,12 +212,13 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
     <Search size={16}/>{t("auto.find")}<ChevronRight size={16}/></button>:null;
 
   return <div ref={top} className="scroll-mt-36 space-y-4 text-content md:scroll-mt-20">
-    {mode==="manual"?<>
+    {editingTeam!==null?<SquadBuilder characters={characters} info={info} library={library} onBrowse={onBrowse} excluded={excluded}
+      single={{index:editingTeam.index,rows:editingTeam.rows,selection:editingTeam.selection,finish:finishTeam}}/>:mode==="manual"?<>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button type="button" className={secondary} onClick={auto}><ArrowLeft size={16}/>{t("auto.back")}</button>
         {library.current.rows.some(validRow)&&<button type="button" className={secondary} onClick={()=>fromSaved(library.current)}><LockKeyhole size={16}/>{t("auto.fromSaved")}</button>}
       </div>
-      <SquadBuilder characters={characters} info={info} library={library} onBrowse={onBrowse} onSearch={showSearch?onSearch:undefined} excluded={excluded}/>
+      <SquadBuilder characters={characters} info={info} library={library} onBrowse={onBrowse} onSearch={showSearch?searchFromRow:undefined} excluded={excluded}/>
     </>:<>
       {(!sharedRows&&shared!=null||unavailable)&&<p role="alert" className="text-danger">{t("auto.invalid")}</p>}
       <div className={"flex gap-5 "+(result?.source==="link"?"flex-col-reverse":"flex-col")}>
@@ -264,9 +311,9 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
           </div>}
           <div className="grid gap-3 xl:grid-cols-2">
             {rows.map((ids,i)=>{
-              if(!validRow(ids))return <div id={"builder-row-"+i} className="grid min-h-24 place-content-center justify-items-center gap-2 rounded-2xl border border-dashed border-control-line text-sm font-bold text-muted" key={i}>
+              if(!validRow(ids))return <div id={"builder-row-"+i} className="flex min-h-24 flex-col items-center justify-center rounded-2xl border border-dashed border-control-line p-3 text-sm font-bold text-muted" key={i}>
                 {t("builder.team",{n:i+1})}　—
-                {showSearch&&<button className={secondary} type="button" disabled={working} onClick={()=>replaceTeam(i)}><Search size={15}/>{t("auto.find")}</button>}
+                {teamActions(i,true)}
               </div>;
               const locked=locks.includes(i);
               const fromSearch=result.supplemented?.includes(i);
@@ -288,11 +335,7 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
                 </div>
                 <div className="grid grid-cols-5 gap-2">{ids.map((id,j)=><Avatar key={j} id={id} unit={catalog.get(id)} warning={excluded.has(id)||(used.get(id)?.length??0)>1}/>)}</div>
                 <div className="mt-3 text-xs text-subtle">{!stats?t("common.loading"):stats.error?t("common.error"):<MetricLine metric={stats.metrics[compositionKey(ids)]}/>}</div>
-                {showSearch&&!locked&&<button type="button" disabled={working} onClick={()=>replaceTeam(i)}
-                  aria-label={t("builder.team",{n:i+1})+" "+t("builder.replace")}
-                  className="control-focus mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-violet-500/10 text-sm font-bold text-analysis-bright hover:bg-violet-500/20">
-                  <Search size={16}/>{t("builder.replace")}
-                </button>}
+                {!locked&&teamActions(i)}
               </article>
             })}
           </div>
