@@ -5,6 +5,7 @@ import dynamicComponent from "next/dynamic";
 import { TeamSearchPanel, TeamWinRatePanel, useTeamSearchFilters, useTeamWinRateFilters } from "@/components/TeamAnalysisPanels";
 import { BookmarkProvider, BookmarksPanel, BookmarksTab } from "@/components/TeamBookmarks";
 import { detailsKey, type Lineup } from "@/lib/teamBookmarks";
+import SquadBuilder, { BuilderTab } from "@/components/SquadBuilder";
 import CompositionDetails from "@/components/CompositionDetails";
 import TrendsRankings from "@/components/TrendsRankings";
 import {useTeamSearchUsage} from "@/hooks/useTeamSearchUsage";
@@ -37,8 +38,8 @@ const SERVER_LABELS: Record<string, string> = {
 
 const SeasonSummary = dynamicComponent(() => import("@/components/articles/SeasonSummary"));
 
-type DashboardTab = "bookmarks" | "my_dashboard" | "overview" | "winrate" | "team_winrate" | "matchups" | "search" | "best8" | "summary";
-const PUBLIC_TABS = new Set<DashboardTab>(["bookmarks", "team_winrate", "matchups", "search", "overview", "summary"]);
+type DashboardTab = "builder" | "bookmarks" | "my_dashboard" | "overview" | "winrate" | "team_winrate" | "matchups" | "search" | "best8" | "summary";
+const PUBLIC_TABS = new Set<DashboardTab>(["builder", "bookmarks", "team_winrate", "matchups", "search", "overview", "summary"]);
 
 function PlayerAvatar({ url, seed }: { url?: string | null; seed: number }) {
   const [failed, setFailed] = useState(false);
@@ -380,6 +381,10 @@ function DashboardContent() {
             <summary className="mb-4 cursor-pointer font-bold text-warning">{t("bookmarks.title")}</summary>
             <BookmarksPanel characters={allCharacters}/>
           </details>
+          <details className="mt-6 w-full min-w-0 text-left" open={activeTab==="builder"}>
+            <summary className="mb-3 cursor-pointer font-bold text-analysis-bright">Builder</summary>
+            <SquadBuilder characters={allCharacters} tournaments={[]} onBrowse={()=>setActiveTab("bookmarks")}/>
+          </details>
         </main>
       </div>
     );
@@ -609,6 +614,7 @@ function DashboardContent() {
               <span>Win Rate</span>
             </button>
             <BookmarksTab active={activeTab === "bookmarks"} onClick={() => setActiveTab("bookmarks")}/>
+            <BuilderTab active={activeTab === "builder"} onClick={() => setActiveTab("builder")}/>
             <button 
               onClick={() => setActiveTab("matchups")}
               aria-pressed={activeTab === "matchups"}
@@ -645,6 +651,9 @@ function DashboardContent() {
 
         {/* OVERVIEW TAB */}
         {activeTab === "overview" && <TrendsRankings formal={hasSelectedFormal} tournamentIds={selectedTournamentIds} allCharacters={allCharacters} onSelectCharacter={setSelectedCharId} onTeamClick={handleTeamClick}/>}
+
+        {activeTab === "builder" && <SquadBuilder characters={allCharacters} tournaments={selectedTournamentIds}
+          onBrowse={()=>setActiveTab("team_winrate")}/>}
 
         {activeTab === "bookmarks" && <BookmarksPanel characters={allCharacters} tournaments={selectedTournamentIds} onDetails={slots => {
           handleTeamClick(detailsKey(slots));

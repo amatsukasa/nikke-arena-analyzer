@@ -37,7 +37,7 @@ type Library = {
   toggle: (slots: Lineup, characters: Characters) => void;
 };
 const Context = createContext<Library | null>(null);
-function useLibrary() {
+export function useLibrary() {
   const library = useContext(Context);
   if (!library) throw new Error("Missing BookmarkProvider");
   return library;

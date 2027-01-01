@@ -4,6 +4,7 @@ import { tournamentResultClass } from "@/lib/tournamentResult";
 import { TeamSearchPanel, TeamWinRatePanel, useTeamSearchFilters, useTeamWinRateFilters } from "@/components/TeamAnalysisPanels";
 import { BookmarkProvider, BookmarksPanel, BookmarksTab } from "@/components/TeamBookmarks";
 import { detailsKey, type Lineup } from "@/lib/teamBookmarks";
+import SquadBuilder, { BuilderTab } from "@/components/SquadBuilder";
 import CompositionDetails from "@/components/CompositionDetails";
 import TrendsRankings from "@/components/TrendsRankings";
 import TournamentSummary from "@/components/TournamentSummary";
@@ -28,11 +29,12 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { localizedTournamentResult } from "@/lib/tournamentResult";
 import { readBrowserStorage, writeBrowserStorage } from "@/lib/browserStorage";
 
-type DashboardTab = "bookmarks" | "review" | "summary" | "my_dashboard" | "overview" | "winrate" | "team_winrate" | "matchups" | "search" | "best8";
+type DashboardTab = "builder" | "bookmarks" | "review" | "summary" | "my_dashboard" | "overview" | "winrate" | "team_winrate" | "matchups" | "search" | "best8";
 const TOURNAMENT_TABS = new Set<DashboardTab>([
   "review",
   "summary",
   "bookmarks",
+  "builder",
   "team_winrate",
   "matchups",
   "search",
@@ -233,7 +235,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
           `/api/tournaments/${tournamentId}/dashboard/best8-decks?t=${timestamp}`,
           `/api/tournaments/${tournamentId}/dashboard/stats?t=${timestamp}`
         ];
-        const requestedUrls = ["summary", "overview", "team_winrate", "search", "matchups", "bookmarks"].includes(activeTab) ? urls.slice(0,2) : !embedded && registrationMode === "all" && tournData.deck_registration_phases && !(["winrate","team_winrate","bookmarks","search","overview","matchups","best8","my_dashboard"].includes(activeTab)) ? urls.slice(0,2) : urls;
+        const requestedUrls = ["summary", "overview", "team_winrate", "search", "matchups", "bookmarks", "builder"].includes(activeTab) ? urls.slice(0,2) : !embedded && registrationMode === "all" && tournData.deck_registration_phases && !(["winrate","team_winrate","bookmarks","builder","search","overview","matchups","best8","my_dashboard"].includes(activeTab)) ? urls.slice(0,2) : urls;
         const responses = await Promise.all(requestedUrls.map(url => phaseFetch(url, { cache: 'no-store', headers: authHeaders, signal: controller.signal })));
 
         for (let i = 0; i < responses.length; i++) {
@@ -665,6 +667,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
           <span>Win Rate</span>
         </button>
         <BookmarksTab active={activeTab === "bookmarks"} onClick={() => setActiveTab("bookmarks")}/>
+            <BuilderTab active={activeTab === "builder"} onClick={() => setActiveTab("builder")}/>
         <button 
           onClick={() => setActiveTab("matchups")}
           aria-pressed={activeTab === "matchups"}
@@ -832,7 +835,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
         {!embedded && activeTab === "summary" && tournamentId && summaryHighlights && (
           <TournamentSummary key={tournamentId} tournamentId={tournamentId} data={summaryHighlights} characters={allCharacters} />
         )}
-        {showAllPhases && activeTab !== "review" && !(["summary","winrate","team_winrate","bookmarks","search","overview","matchups","best8","my_dashboard"].includes(activeTab)) ? <div className="space-y-10">
+        {showAllPhases && activeTab !== "review" && !(["summary","winrate","team_winrate","bookmarks","builder","search","overview","matchups","best8","my_dashboard"].includes(activeTab)) ? <div className="space-y-10">
           <p className="text-sm text-subtle">{t("arenaPhases.separateStatisticsNotice")}</p>
           {(tournament.registration_scope==="champion_8"?["championship","final"]:["league","championship","final"]).map(phase=><section key={phase} className="space-y-5 border-t border-tint/10 pt-6">
             <h2 className="text-xl font-black text-info-bright">{t(`arenaPhases.${phase}`)}</h2>
@@ -1158,6 +1161,9 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
 
           </div>
         )}
+
+        {activeTab === "builder" && <SquadBuilder characters={allCharacters} tournaments={[]} privateId={Number(id)}
+          onBrowse={()=>setActiveTab("team_winrate")}/>}
 
         {activeTab === "bookmarks" && <BookmarksPanel characters={allCharacters} onDetails={slots => {
           handleTeamClick(detailsKey(slots));
