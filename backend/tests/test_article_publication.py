@@ -98,6 +98,26 @@ class ArticlePublicationTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_index_shows_only_public_versions_of_both_kinds(self):
+        first = self.create(draft("Unpublished"))
+        url = f"{ARTICLE_URL}/index"
+        self.assertEqual(self.reader.get(url).json(), [])
+        first = self.save(first, draft("Season report"), True)
+        self.save(first, draft("Secret update"))
+        guide = draft("Guide", kind="guide", championship=None)
+        guide["body"]["content"][0]["content"][0]["text"] = "あ" * 200
+        self.save(self.create(guide), guide, True)
+        result = self.reader.get(url)
+        self.assertEqual(result.status_code, 200)
+        rows = result.json()
+        self.assertEqual([r["kind"] for r in rows], ["guide", "season"])
+        self.assertEqual(rows[0]["excerpt"], "あ" * 140 + "…")
+        self.assertEqual(rows[1]["title"], "Season report")
+        self.assertEqual(rows[1]["excerpt"], "Match results")
+        for private in ("Secret update", "Unpublished", "body", "marks", "draft"):
+            self.assertNotIn(private, result.text)
+        self.assertEqual(len(self.reader.get(f"{ARTICLE_URL}/guides").json()), 1)
+
     def test_preview_images_and_drafts_are_private_until_each_publication(self):
         first = self.upload()
         first_image = f"{ARTICLE_URL}/images/{first}"

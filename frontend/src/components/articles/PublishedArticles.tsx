@@ -49,15 +49,3 @@ export function PublishedArticleList({ articles }: { articles: ArticleSummary[] 
     </ul>
   );
 }
-
-export function GuideList({ articles }: { articles: ArticleSummary[] }) {
-  const { t } = useI18n();
-  return (
-    <main className="min-h-[calc(100dvh-4rem)] bg-surface-inset px-4 py-8 text-content">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <h1 className="text-3xl font-bold">{t("articles.guide")}</h1>
-        <PublishedArticleList articles={articles} />
-      </div>
-    </main>
-  );
-}

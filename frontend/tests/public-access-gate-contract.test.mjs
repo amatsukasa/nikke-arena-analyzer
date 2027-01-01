@@ -42,6 +42,7 @@ test('public access gate routes and cookie handling are removed', async () => {
 test('public pages remain outside private metadata and staff authentication routes remain protected', async () => {
   for (const path of [
     'src/app/page.tsx',
+    'src/app/Dashboard.tsx',
     'src/app/about/page.tsx',
     'src/app/guide/page.tsx',
     'src/app/contact/page.tsx',

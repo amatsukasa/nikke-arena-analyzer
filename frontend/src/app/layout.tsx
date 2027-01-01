@@ -3,6 +3,7 @@ import { headers } from 'next/headers'
 import { Inter } from 'next/font/google'
 import './globals.css'
 import { AuthProvider } from '../context/AuthContext'
+import { AdsProvider } from "@/components/ContentAds"
 import Navbar from '../components/Navbar'
 import { ThemeSync } from '../components/ThemeSettings'
 import { I18nProvider } from '../i18n/I18nProvider'
@@ -44,27 +45,24 @@ export default async function RootLayout({
   const messages = await getMessages(locale)
 
   const pathname = requestHeaders.get("x-nikke-pathname") ?? "";
-  // The bulk review opens as a fresh document and displays private image crops.
-  const showAds = process.env.NIKKE_LOCAL_BULK_TEST !== "1" && !/\/tournament\/[1-9]\d*\/bulk-(?:players|decks|match-results)\/?$/.test(pathname);
+  const adsEnabled = process.env.NIKKE_LOCAL_BULK_TEST !== "1";
 
   return (
     <html lang={locale} data-theme="dark" suppressHydrationWarning>
       <head>
         <script id="nikke-theme-init" dangerouslySetInnerHTML={{ __html: themeInitializationScript }} />
-        {showAds && <script
-          async
-          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9340334743814122"
-          crossOrigin="anonymous"
-        />}
+        {adsEnabled && pathname === "/" && <meta name="google-adsense-account" content="ca-pub-9340334743814122" />}
       </head>
 
       <body className={`${inter.className} min-h-screen antialiased`}>
         <ThemeSync />
         <I18nProvider locale={locale} messages={messages}>
-          <AuthProvider>
-            <Navbar />
-            {children}
-          </AuthProvider>
+          <AdsProvider enabled={adsEnabled}>
+            <AuthProvider>
+              <Navbar />
+              {children}
+            </AuthProvider>
+          </AdsProvider>
         </I18nProvider>
       </body>
     </html>
