@@ -228,7 +228,7 @@ class CompositionAnalyticsTest(unittest.TestCase):
         self.assertIn(("final", [5, 4, 3, 2, 1]), order)
 
     def test_builder_metrics_match_cards_without_history_or_user_data(self):
-        fields = {"canonical_id", "win_count", "total_matches", "adoption_rate", "composition_best_result"}
+        fields = {"canonical_id", "character_ids", "win_count", "total_matches", "adoption_rate", "composition_best_result"}
         for phase in ("all", "league", "final"):
             cards = self.cross([self.full], phase, limit=100)["teams"]
             expected = {r["canonical_id"]: {k: r[k] for k in fields} for r in cards}

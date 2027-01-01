@@ -55,3 +55,57 @@ test("Share URL contains only the tab and versioned 25 positions, rejects invali
   assert.deepEqual(readSharedBoard(value),first);
   for(const v of [null,value+"-1",value.replace("1.","2."),value.replace("5-","2-"),value.replace("5-","9999-"),"1.3-4"])assert.equal(readSharedBoard(v),null);
 });
+
+test("Zero bookmarks can produce 25 distinct Nikkes from tournament teams in each mode",()=>{
+  const a=stats(pool[0],5,20,99), b=stats(pool[1],18,20,5);
+  const metrics={[a.canonical_id]:a,[b.canonical_id]:b};
+  for(const priority of ["balance","wins","usage"] as const){
+    const result=generate({...plan,priority,metrics,pool:[],supplement:pool});
+    assert.ok(fullBoard(result.rows));
+    assert.deepEqual(result.supplemented,[0,1,2,3,4]);
+    assert.deepEqual(result.rows[0],priority==="usage"?pool[0]:pool[1]);
+  }
+});
+
+test("Preserve bookmark order and maximize saved teams before strength, even on reroll",()=>{
+  const other=stats(pool[5],100,100,99);
+  const input={...plan,pool:first.slice(0,4),supplement:[...pool.map(r=>[...r].reverse()),pool[5]],
+    metrics:{[other.canonical_id]:other}};
+  const chosen=generate(input);
+  assert.deepEqual(chosen.rows.slice(0,4),first.slice(0,4));
+  assert.deepEqual(chosen.supplemented,[4]);
+  assert.deepEqual(chosen.rows[4],[...pool[5]].reverse());
+  const reroll=generate({...input,previous:chosen.rows});
+  assert.deepEqual(reroll.rows.slice(0,4),first.slice(0,4));
+  assert.deepEqual(reroll.rows[4],[...pool[4]].reverse());
+  assert.equal(generate({...plan,supplement:pool,previous:first}).repeated,true);
+});
+
+test("Skip a blocking bookmark to finish five, but never replace a locked row",()=>{
+  const blocker=first.map(row=>row[0]);
+  const input={...plan,pool:[blocker,first[0]],supplement:first};
+  const chosen=generate(input);
+  assert.deepEqual(chosen.rows,first);
+  assert.deepEqual(chosen.supplemented,[1,2,3,4]);
+  const fixed=emptyBoard();
+  fixed[3]=blocker;
+  const partial=generate({...input,fixed});
+  assert.deepEqual(partial.rows,fixed);
+  assert.deepEqual(partial.supplemented,[]);
+});
+
+test("Fill only open positions and reject placeholder or duplicate Team Search members",()=>{
+  const fixed=lockBoard(first,[0,1,3,4]);
+  const invalid=[[0,2,3,4,5],[11,12,13,14,9999],[11,12,13,14,14]];
+  const result=generate({...plan,pool:[],supplement:[...invalid,...first],fixed});
+  assert.deepEqual(result.rows,first);
+  assert.deepEqual(result.supplemented,[2]);
+  assert.deepEqual(generate({...plan,pool:[],supplement:invalid,fixed}).rows,fixed);
+});
+
+test("Find a complete seed even if a crowded first branch hits the search limit",()=>{
+  const blockers=Array.from({length:200},(_,i)=>[1,6,11,16,100+i]);
+  const result=generate({...plan,pool:blockers,supplement:first},250);
+  assert.ok(fullBoard(result.rows));
+  assert.ok(result.limited);
+});

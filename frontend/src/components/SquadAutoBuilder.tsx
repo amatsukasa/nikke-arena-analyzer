@@ -1,18 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { ArrowLeft, ArrowRight, ChartNoAxesColumn, Check, ChevronRight, Folder, Layers3, LockKeyhole, LockKeyholeOpen, Pencil, RefreshCw, Save, Scale, Search, Sparkles, Star, Trophy } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
-import { useLibrary } from "./TeamBookmarks";
+import { BookmarkStar, useLibrary } from "./TeamBookmarks";
 import SquadBuilder, { Avatar } from "./SquadBuilder";
 import { field, useSquads } from "./SquadLibrary";
 import { MetricLine, SquadActions, useBuilderStats } from "./SquadOverview";
 import { compositionKey, fullBoard, lockBoard, readSharedBoard, validRow, type Plan, type Priority, type RequestPlan } from "@/lib/squadAuto";
 import { emptyBoard, positions } from "@/lib/squadBuilder";
-import type { Unit } from "@/lib/squadImage";
 
 type Props={
-  characters:Unit[];tournaments:number[];privateId?:number;
+  characters:ComponentProps<typeof BookmarkStar>["characters"];tournaments:number[];privateId?:number;
   season?:string;shared?:string|null;onBrowse:()=>void;
   onSearch?:(exclude:number[])=>void;
 };
@@ -32,6 +31,7 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
   const [mode,setMode]=useState<"auto"|"manual">("auto");
   const [priority,setPriority]=useState<Priority>("balance");
   const [folder,setFolder]=useState("all");
+  const [fill,setFill]=useState(true);
   const [result,setResult]=useState<(Plan&{source:"auto"|"link"|"manual";settings:string})|null>(()=>
     sharedRows?{rows:sharedRows,source:"link",limited:false,repeated:false,settings:""}:null);
   const [locks,setLocks]=useState<number[]>([]);
@@ -49,12 +49,18 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
   const resultPanel=useRef<HTMLDivElement>(null);
   const top=useRef<HTMLDivElement>(null);
   const actionsPanel=useRef<HTMLDivElement>(null);
-  const activeFolder=folder==="inbox"||bookmarks.data.folders.some(f=>f.id===folder)?folder:"all";
+  const activeFolder=folder==="none"||folder==="inbox"||bookmarks.data.folders.some(f=>f.id===folder)?folder:"all";
   const pool=useMemo(()=>bookmarks.data.teams.filter(b=>
       activeFolder==="all"||(activeFolder==="inbox"?!b.folders.length:b.folders.includes(activeFolder)))
     .map(b=>b.slots).filter(row=>validRow(row)&&row.every(id=>catalog.has(id))),[activeFolder,bookmarks.data,catalog]);
   const roster=useMemo(()=>new Set(pool.flat()).size,[pool]);
-  const settings=[activeFolder,priority,stats?.scope].join("/");
+  const searchPool=useMemo(()=>Object.values(stats?.metrics??{}).flatMap(card=>{
+    const ids=card.character_ids;
+    return ids&&validRow(ids)&&ids.every(id=>catalog.has(id))&&compositionKey(ids)===card.canonical_id?[ids]:[];
+  }),[stats?.metrics,catalog]);
+  const allowSearch=fill||!pool.length;
+  const hasCandidates=pool.length>0||(allowSearch&&searchPool.length>0);
+  const settings=[activeFolder,priority,stats?.scope,allowSearch,pool.map(r=>r.join(",")).join(";")].join("/");
   const rows=result?.rows??emptyBoard();
   const filled=rows.filter(validRow).length;
   const used=positions(rows);
@@ -88,9 +94,9 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
     setLocks(old=>old.includes(i)?old.filter(n=>n!==i):[...old,i]);
   }
   function run(){
-    if(working||!stats||!pool.length||locks.length===5)return;
+    if(working||!stats||!hasCandidates||locks.length===5)return;
     setError("");setWorking(true);library.report("");
-    const plan:RequestPlan={pool,priority,metrics:stats.metrics,fixed,
+    const plan:RequestPlan={pool,supplement:allowSearch?searchPool:[],priority,metrics:stats.metrics,fixed,
       previous:result?.source==="auto"&&result.settings===settings?rows:undefined};
     const stop=()=>{worker.current?.terminate();worker.current=null;setWorking(false)};
     try{
@@ -121,7 +127,7 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
   }
   const isSaved=!!saved&&library.current.name===saved&&JSON.stringify(library.current.rows)===JSON.stringify(rows);
   const search=()=>onSearch?.([...used.keys()]);
-  const generateButton=<button type="button" className={primary+" w-full sm:text-base"} disabled={!stats||working||!pool.length||locks.length===5||!characters.length}
+  const generateButton=<button type="button" className={primary+" w-full sm:text-base"} disabled={!stats||working||!hasCandidates||locks.length===5||!characters.length}
     onClick={run}>{working?<RefreshCw size={19} className="animate-spin"/>:<Sparkles size={20}/>}
     {t(working?"auto.working":!stats?"common.loading":result?"auto.reroll":"auto.run")}
     {!working&&<ArrowRight size={17}/>}</button>;
@@ -148,16 +154,26 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
           <h2 className="mt-3 text-xl font-black tracking-tight text-heading sm:text-2xl">{t("auto.heading")}</h2>
           <p className="mt-2 text-sm leading-relaxed text-subtle">{t("auto.hint")}</p>
           <div className="mt-5 flex flex-wrap items-end justify-between gap-3">
-            <label className="grid min-w-0 flex-1 basis-56 gap-2 text-xs font-bold text-subtle"><span className="flex items-center gap-2"><Folder size={15}/>{t("auto.folder")}</span>
+            {!!bookmarks.data.teams.length&&<label className="grid min-w-0 flex-1 basis-56 gap-2 text-xs font-bold text-subtle"><span className="flex items-center gap-2"><Folder size={15}/>{t("auto.folder")}</span>
               <select className={field+" w-full text-sm"} disabled={working} value={activeFolder} onChange={e=>setFolder(e.target.value)}>
-                <option value="all">{t("common.all")}</option><option value="inbox">{t("bookmarks.inbox")}</option>
+                <option value="all">{t("common.all")}</option>
+                <option value="none">{t("auto.searchOnly")}</option>
+                <option value="inbox">{t("bookmarks.inbox")}</option>
                 {bookmarks.data.folders.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
-            </label>
-            <div className="flex min-h-11 flex-wrap items-center gap-2 text-sm font-bold text-content">
-              <Star size={16} className="fill-current text-warning"/>{t("auto.pool",{n:pool.length,m:roster})}
+            </label>}
+            <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 text-sm font-bold text-content">
+              {!!pool.length&&<span className="flex items-center gap-2"><Star size={16} className="fill-current text-warning"/>{t("auto.pool",{n:pool.length,m:roster})}</span>}
+              {stats&&allowSearch&&searchPool.length>0&&<span className="flex items-center gap-2 text-info-bright">
+                <Search size={16}/>{t("auto.searchPool",{n:searchPool.length})}
+              </span>}
             </div>
           </div>
+          {pool.length>0&&searchPool.length>0&&<label className="mt-2 flex min-h-10 cursor-pointer items-center gap-2 text-sm text-subtle">
+            <input className="size-4 accent-violet-600" type="checkbox" checked={fill} disabled={working} onChange={e=>setFill(e.currentTarget.checked)}/>
+            {t("auto.fill")}
+          </label>}
+          {!pool.length&&searchPool.length>0&&<p className="mt-1 text-sm text-subtle">{t("auto.noSaved")}</p>}
           <div className="mt-5 grid grid-cols-3 gap-2">
             {planModes.map(([value,Icon])=><button key={value} type="button" aria-pressed={value===priority} disabled={working}
               onClick={()=>setPriority(value)} className="control-focus relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl bg-surface/60 px-1 py-3 text-xs font-bold text-subtle ring-1 ring-tint/10 hover:bg-surface-hover aria-pressed:bg-violet-500/15 aria-pressed:text-analysis-bright aria-pressed:ring-2 aria-pressed:ring-violet-500 sm:flex-row sm:gap-2 sm:text-sm">
@@ -165,8 +181,9 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
             </button>)}
           </div>
           <p className="my-3 text-xs leading-relaxed text-muted">{t("auto."+priority+"Help")}</p>
-          {bookmarks.broken?<p role="alert" className="text-danger">{t("bookmarks.storage")}</p>:!characters.length?<p role="status">{t("common.loading")}</p>:
-            !pool.length?<div className="grid justify-items-start gap-3 rounded-xl bg-surface/60 p-4 text-sm">
+          {bookmarks.broken&&<p role="alert" className="text-danger">{t("bookmarks.storage")}</p>}
+          {!characters.length||!stats?<p role="status">{t("common.loading")}</p>:
+            !hasCandidates?<div className="grid justify-items-start gap-3 rounded-xl bg-surface/60 p-4 text-sm">
               <p>{t("auto.empty")}</p>
               <div className="flex flex-wrap gap-2"><button className={primary} type="button" onClick={onBrowse}><Star size={17}/>Win Rate</button>{findButton}</div>
             </div>:generateButton}
@@ -189,6 +206,9 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
               </button>}
             </div>
           </div>
+          {result.source==="auto"&&!!result.supplemented?.length&&<p className="flex items-center gap-2 text-sm font-bold text-info-bright">
+            <Search size={16}/>{t("auto.added",{n:result.supplemented.length})}
+          </p>}
           {result.source==="link"&&<p className="text-sm text-subtle">{t("auto.received")}</p>}
           {result.limited&&<p className="text-sm text-warning">{t("auto.limited")}</p>}
           {result.repeated&&!result.limited&&<p role="status" className="text-sm text-info-bright">{t("auto.same")}</p>}
@@ -199,15 +219,22 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
             {rows.map((ids,i)=>{
               if(!validRow(ids))return <div className="grid min-h-24 place-items-center rounded-2xl border border-dashed border-control-line text-sm font-bold text-muted" key={i}>{t("builder.team",{n:i+1})}　—</div>;
               const locked=locks.includes(i);
+              const fromSearch=result.supplemented?.includes(i);
               const overlaps=ids.some(id=>(used.get(id)?.length??0)>1);
               return <article className={base+" p-3 sm:px-4 "+(locked?"ring-2 ring-violet-500":"")} key={i}>
-                <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-heading">{t("builder.team",{n:i+1})}</h3>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="text-sm font-bold text-heading">{t("builder.team",{n:i+1})}</h3>
+                    {fromSearch&&<span className="rounded-md bg-sky-500/10 px-1.5 py-1 text-[11px] font-bold text-info-bright">Team Search</span>}
+                  </div>
+                  <div className="flex items-center gap-1">
+                  <BookmarkStar ids={ids} characters={characters}/>
                   <button type="button" aria-pressed={locked} disabled={working||overlaps}
                     aria-label={t("builder.team",{n:i+1})+" "+t("auto.lock")} onClick={()=>toggle(i)}
                     className="control-focus inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-surface/70 px-3 text-xs font-extrabold text-subtle aria-pressed:bg-violet-500/20 aria-pressed:text-analysis-bright disabled:opacity-50">
                     {locked?<LockKeyhole size={16}/>:<LockKeyholeOpen size={16}/>}{t(locked?"auto.locked":"auto.lock")}
                   </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-5 gap-2">{ids.map((id,j)=><Avatar key={j} id={id} unit={catalog.get(id)} warning={(used.get(id)?.length??0)>1}/>)}</div>
                 <div className="mt-3 text-xs text-subtle">{!stats?t("common.loading"):stats.error?t("common.error"):<MetricLine metric={stats.metrics[compositionKey(ids)]}/>}</div>
@@ -217,7 +244,7 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
           <div ref={actionsPanel} className={base+" grid scroll-mt-36 gap-3 p-4 md:scroll-mt-20"}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="max-w-md text-sm text-subtle">{t("auto.lockHint",{n:locks.length})}</p>
-              <button type="button" className={secondary+" disabled:opacity-50"} disabled={working||!stats||!pool.length||locks.length===5} onClick={run}><RefreshCw size={16}/>{t(working?"auto.working":"auto.again")}</button>
+              <button type="button" className={secondary+" disabled:opacity-50"} disabled={working||!stats||!hasCandidates||locks.length===5} onClick={run}><RefreshCw size={16}/>{t(working?"auto.working":"auto.again")}</button>
             </div>
             {filled>0&&<>
               <div className="flex flex-wrap items-center gap-2 border-t border-tint/10 pt-4">
