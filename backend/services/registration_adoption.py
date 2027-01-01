@@ -9,7 +9,7 @@ EMPTY_SLOT = 9999
 
 
 def slot_ids(team):
-    return [getattr(team, f"char{slot}_id", None) for slot in range(1, 6)]
+    return list(team_statistics_display.slots(team))
 
 
 def trends_decks(db, players, stage):
@@ -19,7 +19,7 @@ def trends_decks(db, players, stage):
 
 def trends_usage(decks, characters):
     character_users, team_users = defaultdict(set), defaultdict(set)
-    occurrences, first_orders = Counter(), {}
+    occurrences = Counter()
     for deck in decks:
         for team in deck.teams:
             key = team_statistics_display.canonical(team)
@@ -30,8 +30,7 @@ def trends_usage(decks, characters):
                 character_users[cid].add(deck.player_id)
             team_users[key].add(deck.player_id)
             occurrences[key] += 1
-            first_orders.setdefault(key, ids)
-    return character_users, team_users, occurrences, first_orders
+    return character_users, team_users, occurrences
 
 
 def trends_rate(count, population):

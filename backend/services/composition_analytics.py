@@ -53,16 +53,15 @@ def build(db, scope, tournament_ids, seed, *, matches=None):
             decks = arena_phases.phase_deck_sets(db, applicable, phase) if applicable else []
         rows = {}
         stage_matches = matches_by_stage[phase]
-        metadata = display.metadata(decks, stage_matches, results, phase, tournaments, players.values())
+        metadata = display.metadata(decks, stage_matches, results, phase, tournaments, players.values(), include_orders=True)
         for deck in decks:
             player = players[deck.player_id]
             for team in sorted(deck.teams, key=lambda value: value.team_number):
                 key = display.canonical(team)
                 if key is None:
                     continue
-                ids = [getattr(team, f"char{i}_id") for i in range(1, 6)]
-                character_ids.update(ids)
-                row = rows.setdefault(key, new_row(phase, key, ids))
+                character_ids.update(metadata[key]["character_ids"])
+                row = rows.setdefault(key, new_row(phase, key))
                 identity = f"{player.tournament_id}:{player.id}"
                 row["registrations"] += 1
                 row["adopters"][identity] = {
@@ -75,7 +74,7 @@ def build(db, scope, tournament_ids, seed, *, matches=None):
         for key, row in rows.items():
             info = metadata[key]
             row.update({field: info[field] for field in (
-                "composition_best_result", "composition_result_ceiling", "commander_best_result",
+                "order_counts", "composition_best_result", "composition_result_ceiling", "commander_best_result",
                 "usage_history", "usage_history_status",
             )})
             for number, item in row["position_stats"].items():
@@ -111,9 +110,9 @@ def position(row, number):
     return row["position_stats"].setdefault(number, {"adopters": set(), "wins": 0, "total": 0})
 
 
-def new_row(phase, key, ids=()):
+def new_row(phase, key):
     return {
-        "canonical_id": key, "character_ids": ids, "registrations": 0, "adopters": {},
+        "canonical_id": key, "order_counts": Counter(), "registrations": 0, "adopters": {},
         "win_count": 0, "total_matches": 0, "attack_wins": 0, "attack_matches": 0,
         "position_stats": {}, "phase": phase, "composition_best_result": None,
         "composition_result_ceiling": max(display.RESULT_ORDER.values()),
@@ -175,6 +174,11 @@ def rate(wins, rounds):
 
 def finish(rows, phase, catalog, population):
     first = rows[0]
+    # Combine registration votes, not stage winners. Played-only rows have no votes.
+    orders = Counter()
+    for row in rows:
+        orders.update(row["order_counts"])
+    ids = display.preferred_order(orders)
     wins = sum(row["win_count"] for row in rows)
     rounds = sum(row["total_matches"] for row in rows)
     adopters = {key: adopter for row in rows for key, adopter in row["adopters"].items()}
@@ -202,8 +206,8 @@ def finish(rows, phase, catalog, population):
     attack_wins = sum(row["attack_wins"] for row in rows)
     attack_matches = sum(row["attack_matches"] for row in rows)
     return {
-        "canonical_id": first["canonical_id"], "character_ids": first["character_ids"],
-        "characters": [catalog[cid] for cid in first["character_ids"] if cid in catalog],
+        "canonical_id": first["canonical_id"], "character_ids": ids,
+        "characters": [catalog[cid] for cid in ids if cid in catalog],
         "registration_phase": phase, "registration_phases": [row["phase"] for row in rows if row["registrations"]],
         "count": len(adopters), "player_count": len(adopters),
         "adoption_rate": rate(len(adopters), population) or 0.0,
@@ -222,7 +226,9 @@ def finish(rows, phase, catalog, population):
 
 
 def details(data, teams, phase, requested):
-    choices = [{field: row[field] for field in ("canonical_id", "character_ids", "registration_phases")}
+    phase_orders = {row["canonical_id"]: row["character_ids"] for row in teams}
+    choices = [{"canonical_id": row["canonical_id"], "registration_phases": row["registration_phases"],
+                "character_ids": phase_orders.get(row["canonical_id"], row["character_ids"])}
                for row in data["teams"]["all"]]
     default_team = max(teams or data["teams"]["all"], key=lambda row: row["count"], default=None)
     selected = requested or (default_team["canonical_id"] if default_team else "")

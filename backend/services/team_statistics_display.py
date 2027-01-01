@@ -21,8 +21,17 @@ def highest(values):
     return min(known, key=lambda v: (RESULT_ORDER[v], v)) if known else None
 
 
+def slots(team):
+    return tuple(getattr(team, f'char{i}_id', None) for i in range(1, 6))
+
+
+def preferred_order(counts):
+    """Select a complete observed lineup. Ties compare whole tuples, never rearrange slots."""
+    return list(min(counts, key=lambda order: (-counts[order], order)))
+
+
 def canonical(team):
-    ids = [getattr(team, f'char{i}_id', None) for i in range(1, 6)]
+    ids = slots(team)
     return ','.join(map(str, sorted(ids))) if all(i is not None for i in ids) else None
 
 
@@ -65,7 +74,8 @@ def matches_registration(current, match, player_id, tournament, stored_phase):
     return signature is not None and saved_teams is not None and signature == arena_phases.exact_set_signature(saved_teams)
 
 
-def metadata(decks, matches, result_by_player, phase, tournaments, players):
+def metadata(decks, matches, result_by_player, phase, tournaments, players, *, include_orders=False):
+    orders = defaultdict(Counter)
     users, positions = defaultdict(set), defaultdict(set)
     keys_by_player = defaultdict(set)
     history, uncertain = defaultdict(Counter), set()
@@ -76,6 +86,7 @@ def metadata(decks, matches, result_by_player, phase, tournaments, players):
         for team in deck.teams:
             key = canonical(team)
             if key:
+                orders[key][slots(team)] += 1
                 users[key].add(deck.player_id)
                 keys_by_player[deck.player_id].add(key)
                 positions[(key, team.team_number)].add(deck.player_id)
@@ -142,6 +153,7 @@ def metadata(decks, matches, result_by_player, phase, tournaments, players):
             arena_phases.stored_analysis_phase(tournaments[players_by_id[pid].tournament_id], phase)) for pid in pids}
         display_stage = next(iter(stages)) if len(stages) == 1 else None
         data[key] = {
+            'character_ids': preferred_order(orders[key]),
             'registration_phase': display_stage,
             'composition_best_result': composition,
             'composition_result_ceiling': RESULT_ORDER[composition] if composition else ceiling_rank,
@@ -153,14 +165,23 @@ def metadata(decks, matches, result_by_player, phase, tournaments, players):
             'position_composition_results': {str(pos): (highest(per_player[pid] for pid in positions[(key, pos)]) if positions[(key, pos)] and all(per_player[pid] is not None for pid in positions[(key, pos)]) else None) for pos in range(1, 6)},
             'position_commander_results': {str(pos): finish_counts(positions[(key, pos)], result_by_player) for pos in range(1, 6)},
         }
+        if include_orders:
+            # Only the in-memory all-stage rollup needs individual vote counts.
+            data[key]['order_counts'] = orders[key]
     return data
 
 
 def annotate(teams, by_canonical, phase):
     for team in teams:
         data = by_canonical.get(team.get('canonical_id'), {})
+        # Legacy snapshots can carry a different order from the current selection.
+        ids = data.get('character_ids')
+        characters = team.get('characters')
+        if ids and isinstance(characters, list) and ids != team.get('character_ids'):
+            catalog = {c['id']: c for c in characters if isinstance(c, dict) and isinstance(c.get('id'), int)}
+            team['characters'] = [catalog[cid] for cid in ids if cid in catalog]
         team.update({k: v for k, v in data.items() if k not in (
-            'position_commander_results', 'position_composition_results', 'composition_result_ceiling')})
+            'order_counts', 'position_commander_results', 'position_composition_results', 'composition_result_ceiling')})
         team.setdefault('registration_phase', phase)
         team.setdefault('composition_best_result', None)
         team.setdefault('commander_best_result', result_code(team.get('best_result')))

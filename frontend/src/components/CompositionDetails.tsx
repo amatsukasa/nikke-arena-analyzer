@@ -3,13 +3,17 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { teamMatchupPerspective } from "@/lib/teamMatchupPerspective";
+import { detailsKey, type Lineup } from "@/lib/teamBookmarks";
 import type { RegistrationScope } from "@/lib/tournaments";
 import TeamDisplay from "./TeamDisplay";
+import { BookmarkStar } from "./TeamBookmarks";
+import { ShareButton } from "./TeamShare";
 import TeamMatchupHistory from "./TeamMatchupHistory";
 import TeamPositionAnalysis from "./TeamPositionAnalysis";
 import { CompositionBestResult, TeamRegistrationUsage, TeamStageFilter, TeamUsageCounts } from "./TeamStatisticsMeaning";
 
 type Props = {
+  savedLineup?: Lineup | null;
   tournamentId?: number;
   tournamentIds?: number[];
   playServer?: string;
@@ -27,7 +31,7 @@ type Props = {
 
 export default function CompositionDetails({
   tournamentId, tournamentIds, playServer, championshipId, phase, canonicalId, onPhaseChange,
-  onTeamChange, allCharacters, onSelectCharacter, registrationScopeByTournamentId, formal, legacyOnly = false,
+  onTeamChange, allCharacters, onSelectCharacter, registrationScopeByTournamentId, formal, legacyOnly = false, savedLineup,
 }: Props) {
   const { t } = useI18n();
   const [response, setResponse] = useState<{ key: string; scope: string; data?: any; failed?: boolean }>();
@@ -74,6 +78,8 @@ export default function CompositionDetails({
   const selectedKey = data?.canonical_id ?? selected;
   const label = (ids: number[]) => ids.map(id => id === 9999 ? t("character.emptySlot") : characterNames.get(id) ?? String(id)).join(" / ");
   const team = data?.team;
+  const fromBookmarks = savedLineup && detailsKey(savedLineup) === selectedKey;
+  const displayedIds = fromBookmarks ? [...savedLineup] : team?.character_ids;
   useEffect(() => {
     const target = window.location.hash;
     if (team && (target === "#detail-attack" || target === "#detail-defense")) {
@@ -102,11 +108,22 @@ export default function CompositionDetails({
       {t("error.matchHistory")}
       <button type="button" className="ml-3 underline" onClick={() => setAttempt(value => value + 1)}>{t("action.retry")}</button>
     </div>}
+    {fromBookmarks && <div className="space-y-2 text-sm text-subtle">
+      <p>{t("bookmarks.scope")}</p>
+      {!team && <div className="flex flex-wrap items-start gap-1 sm:gap-2">
+        <TeamDisplay charIds={displayedIds} allCharacters={allCharacters}/>
+        <BookmarkStar ids={displayedIds} characters={allCharacters}/>
+      </div>}
+    </div>}
     {data && !team && <p className="text-subtle">{t("stats.teamDataEmpty")}</p>}
     {team && <>
-      <div className="flex flex-wrap items-center gap-6 rounded-xl bg-surface-raised/50 p-4 ring-1 ring-tint/10">
+      <div className="flex flex-wrap items-center gap-6 rounded-xl bg-surface-raised/50 p-3 ring-1 ring-tint/10 sm:p-4">
         <div className="grow">
-          <TeamDisplay charIds={team.character_ids} allCharacters={allCharacters} onCharacterClick={onSelectCharacter}/>
+          <div className="flex flex-wrap items-start gap-1 sm:gap-2">
+            <TeamDisplay charIds={displayedIds} allCharacters={allCharacters} onCharacterClick={onSelectCharacter}/>
+            <BookmarkStar ids={displayedIds} characters={allCharacters}/>
+            {!tournamentId && tournamentIds && <ShareButton slots={displayedIds} tournaments={tournamentIds} phase={stage}/>}
+          </div>
           <TeamRegistrationUsage team={team}/>
           <p className="mt-2 text-sm text-muted"><TeamUsageCounts team={team}/></p>
         </div>

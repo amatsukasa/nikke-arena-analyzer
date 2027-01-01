@@ -1,6 +1,6 @@
 """Regression coverage for Summary scope, arithmetic, ranking and article references."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from types import SimpleNamespace
 from datetime import date
 from unittest import TestCase
@@ -57,22 +57,27 @@ class SeasonSummaryMathTest(TestCase):
 
         mirrors = [match(i, {1: attack, 2: defense}, "initial") for i in range(1, 11)]
         other = match(11, {1: next_attack, 2: partial_defense}, "final")
-        totals, character_counts, _, counts, wins = season_summary.side_results([*mirrors, mirrors[0], other], {})
+        played_orders = defaultdict(Counter)
+        totals, character_counts, _, counts, wins = season_summary.side_results(
+            [*mirrors, mirrors[0], other], {}, played_orders=played_orders)
         self.assertEqual(totals["rounds"], {"attack": 33, "defense": 22, "total": 55})
         self.assertEqual(character_counts["defense"][22], 5)
-        leaders = season_summary.side_leaders(counts, wins)
+        leaders = season_summary.side_leaders(counts, wins, played_orders=played_orders)
         self.assertEqual(leaders["minimum_rounds"], 50)
         attack_row, = leaders["attack"]
         defense_row, = leaders["defense"]
         self.assertEqual(attack_row["character_ids"], list(complete))
-        self.assertEqual(defense_row["character_ids"], list(complete))
+        self.assertEqual(defense_row["character_ids"], list(reversed(complete)))
         self.assertEqual((attack_row["wins"], attack_row["losses"], attack_row["win_rate"]), (30, 20, 60.0))
         self.assertEqual((defense_row["wins"], defense_row["losses"], defense_row["win_rate"]), (20, 30, 40.0))
 
         season_summary.add_details_links(leaders, [{
-            "canonical_id": "11,12,13,14,15", "attack_wins": 30, "attack_matches": 50,
+            "canonical_id": "11,12,13,14,15", "character_ids": [13, 11, 14, 15, 12],
+            "attack_wins": 30, "attack_matches": 50,
             "win_count": 60, "total_matches": 101,
         }])
+        for row in (attack_row, defense_row):
+            self.assertEqual(row["character_ids"], [13, 11, 14, 15, 12])
         self.assertTrue(attack_row["has_details"])
         self.assertFalse(defense_row["has_details"])
 

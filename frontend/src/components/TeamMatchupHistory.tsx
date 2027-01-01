@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import TeamDisplay from "./TeamDisplay";
+import { BookmarkStar } from "./TeamBookmarks";
 import { formatMatchStageForDisplay, localizedMatchStage, sortUniqueMatchStageDisplays } from "@/lib/matchStageDisplay";
 import { groupOpponentMatchups, matchupSideResults, type MatchupResult } from "@/lib/teamMatchupPerspective";
 import type { RegistrationScope } from "@/lib/tournaments";
@@ -130,6 +131,7 @@ export default function TeamMatchupHistory({
                     <div data-matchup-side="attacker" className={`col-start-2 row-start-1 w-fit max-w-full min-w-0 justify-self-center rounded-xl p-1 sm:p-2 xl:col-start-auto xl:row-start-auto xl:justify-self-auto ${match.isAttacker ? "bg-purple-500/10 ring-2 ring-purple-400/60" : "ring-1 ring-tint/5"}`}>
                       <div className="mb-2 flex items-center justify-center gap-2">
                         <span className="rounded bg-blue-500/20 px-2 py-0.5 text-[10px] font-bold text-info">{t('match.attack')}</span>
+                        <BookmarkStar ids={match.attackerTeam} characters={allCharacters}/>
                         {match.isAttacker && <span className="rounded bg-purple-500/20 px-2 py-0.5 text-[10px] font-black text-analysis-emphasis ring-1 ring-purple-400/40">{t('match.target')}</span>}
                       </div>
                       <div data-matchup-characters="attacker" className="flex min-w-0 justify-center [&>div]:justify-center">
@@ -143,6 +145,7 @@ export default function TeamMatchupHistory({
                     <div data-matchup-side="defender" className={`col-start-2 row-start-3 w-fit max-w-full min-w-0 justify-self-center rounded-xl p-1 sm:p-2 xl:col-start-auto xl:row-start-auto xl:justify-self-auto ${!match.isAttacker ? "bg-purple-500/10 ring-2 ring-purple-400/60" : "ring-1 ring-tint/5"}`}>
                       <div className="mb-2 flex items-center justify-center gap-2">
                         <span className="rounded bg-red-500/20 px-2 py-0.5 text-[10px] font-bold text-danger">{t('match.defense')}</span>
+                        <BookmarkStar ids={match.defenderTeam} characters={allCharacters}/>
                         {!match.isAttacker && <span className="rounded bg-purple-500/20 px-2 py-0.5 text-[10px] font-black text-analysis-emphasis ring-1 ring-purple-400/40">{t('match.target')}</span>}
                       </div>
                       <div data-matchup-characters="defender" className="flex min-w-0 justify-center [&>div]:justify-center">
