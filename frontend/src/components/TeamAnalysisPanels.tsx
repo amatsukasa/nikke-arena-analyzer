@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import type { SquadSearch } from "@/lib/squadBuilder";
+import { useExclusions } from "./SquadExclusions";
 import { Trophy } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ArenaCharacterDisplayMode } from "@/lib/synergyCharacters";
@@ -104,10 +106,13 @@ export function TeamWinRatePanel({ scope, formal, allCharacters, selectedTeam, o
   );
 }
 
-export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, onTeamClick, filters,
+type BuilderOptions = { excluded:number[]; choose?:{label:string; apply:(ids:number[])=>void} };
+
+export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, onTeamClick, filters, builder,
   analysisKey, searchCandidates, includedCharacterIds, excludedCharacterIds, onSelectionChange }:
   PanelProps & {
     filters: ReturnType<typeof useTeamSearchFilters>;
+    builder?: BuilderOptions;
     analysisKey: string | null;
     searchCandidates: { usage: { id: number; count: number }[]; state: "loading" | "ready" | "error" };
     includedCharacterIds: number[];
@@ -118,7 +123,7 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
   const { filterRarity, setFilterRarity, filterManufacturer, setFilterManufacturer, filterBurst, setFilterBurst,
     filterElement, setFilterElement, filterWeapon, setFilterWeapon, arenaCharacterDisplay, setArenaCharacterDisplay } = filters;
   const filteredCharacters = allCharacters.filter(c => {
-    if (c.id === 9999) return false;
+    if (c.id === 9999 || builder?.excluded.includes(c.id)) return false;
     if (filterRarity && c.rarity !== filterRarity) return false;
     if (filterManufacturer && c.manufacturer !== filterManufacturer) return false;
     if (filterElement && c.element !== filterElement) return false;
@@ -131,9 +136,8 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
     return true;
   });
 
-  return (
-  <div className="space-y-8 animate-in fade-in zoom-in-95 duration-300">
-    <div className="bg-emerald-500/10 p-6 rounded-2xl ring-1 ring-emerald-500/20">
+  const picker=(
+    <div className={builder?"px-4 pb-5":"bg-emerald-500/10 p-6 rounded-2xl ring-1 ring-emerald-500/20"}>
       <SynergyPickerInstructions />
 
       <ArenaCharacterDisplaySelect
@@ -199,35 +203,57 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
         )}
       </div>
     </div>
-
-    <SearchResults {...{ scope, formal, allCharacters, selectedTeam, onTeamClick, filters, analysisKey, includedCharacterIds, excludedCharacterIds }}/>
+  );
+  return (
+  <div className="space-y-8 animate-in fade-in zoom-in-95 duration-300">
+    {builder?<details className="rounded-2xl bg-emerald-500/10 ring-1 ring-emerald-500/20">
+      <summary className="cursor-pointer p-4 font-bold text-success-bright">{t("builder.refine")} ({includedCharacterIds.length}/5 · {t("search.exclude")} {excludedCharacterIds.length})</summary>
+      {picker}
+    </details>:picker}
+    <SearchResults {...{ scope, formal, allCharacters, selectedTeam, onTeamClick, filters, analysisKey, includedCharacterIds, builder }}
+      excludedCharacterIds={builder?[...builder.excluded,...excludedCharacterIds]:excludedCharacterIds}/>
   </div>
   );
 }
 
-export function BuilderTeamSearch({ excluded, onBack, ...props }: PanelProps & { excluded:number[]; onBack:()=>void }) {
+export function BuilderTeamSearch({ request, searchCandidates, onBack, ...props }: PanelProps & {
+  request:SquadSearch; onBack:()=>void;
+  searchCandidates: {usage:{id:number;count:number}[];state:"loading"|"ready"|"error"};
+}) {
   const { t } = useI18n();
   const filters = useTeamSearchFilters();
+  const personal=useExclusions();
+  const excluded=[...new Set([...request.used,...personal])];
+  const [included,setIncluded]=useState<number[]>([]);
+  const [extra,setExtra]=useState<number[]>([]);
+  const n=(request.target??0)+1;
+  const choose=request.apply?{label:t("builder.apply",{n}),apply:(ids:number[])=>{
+    if(ids.some(id=>excluded.includes(id))||!ids.every(id=>props.allCharacters.some(c=>c.id===id)))return;
+    request.apply?.(ids);
+    onBack();
+  }}:undefined;
   const labels = new Map(props.allCharacters.map(c=>[c.id,c.name]));
   return <div className="space-y-5">
     <div className="rounded-2xl bg-violet-500/10 p-5 ring-1 ring-violet-500/30">
       <button type="button" className="control-focus min-h-11 rounded-xl bg-violet-700 px-4 text-sm font-bold text-white hover:bg-violet-600" onClick={onBack}>← {t("auto.return")}</button>
-      <h2 className="mt-3 text-xl font-black text-heading">Team Search</h2>
-      <p className="mt-2 text-sm leading-relaxed text-subtle">{t("auto.searchHint",{n:excluded.length})}</p>
+      <h2 className="mt-3 text-xl font-black text-heading">Team Search {choose&&" · "+t("builder.team",{n})}</h2>
+      <p className="mt-2 text-sm leading-relaxed text-subtle">{choose?t("builder.searchFor",{n,used:request.used.length,personal:personal.size}):t("auto.searchHint",{n:excluded.length})}</p>
       {excluded.length>0&&<details className="mt-2 text-sm text-content">
         <summary className="cursor-pointer text-analysis-bright">{t("search.exclude")} ({excluded.length})</summary>
         <p className="mt-1">{excluded.map(id=>labels.get(id)??id).join(" / ")}</p>
       </details>}
     </div>
-    <SearchResults {...props} filters={filters} analysisKey={JSON.stringify(props.scope)}
-      includedCharacterIds={[]} excludedCharacterIds={excluded} builder/>
+    <TeamSearchPanel {...props} filters={filters} analysisKey={JSON.stringify(props.scope)}
+      searchCandidates={searchCandidates} builder={{excluded,choose}}
+      includedCharacterIds={included.filter(id=>!excluded.includes(id))} excludedCharacterIds={extra.filter(id=>!excluded.includes(id))}
+      onSelectionChange={(inc,exc)=>{setIncluded(inc);setExtra(exc)}}/>
   </div>;
 }
 
 function SearchResults({ filters, analysisKey, includedCharacterIds, excludedCharacterIds, builder,
   scope, formal, allCharacters, onTeamClick, selectedTeam }:PanelProps & {
     filters:ReturnType<typeof useTeamSearchFilters>; analysisKey:string|null;
-    includedCharacterIds:number[]; excludedCharacterIds:number[]; builder?:boolean;
+    includedCharacterIds:number[]; excludedCharacterIds:number[]; builder?:BuilderOptions;
   }) {
   const { t } = useI18n();
   const { searchStage, setSearchStage, searchSort, setSearchSort, searchComposition, setSearchComposition, searchWinRate, setSearchWinRate } = filters;
@@ -246,6 +272,7 @@ function SearchResults({ filters, analysisKey, includedCharacterIds, excludedCha
             allCharacters={allCharacters}
             characterIds={includedCharacterIds}
             excludedCharacterIds={excludedCharacterIds}
+            choose={builder?.choose}
             onTeamClick={canonicalId => onTeamClick(canonicalId)}
             selectedTeam={selectedTeam}
             sortBy={searchSort}

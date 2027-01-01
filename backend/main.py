@@ -6629,7 +6629,10 @@ def get_dashboard_teams(
         return {"character_usage": data["character_usage"]}
     teams = data["teams"].get(phase, [])
     if squad_stats:
-        return composition_analytics.squad_stats(teams)
+        result = composition_analytics.squad_stats(teams)
+        if phase == "all":
+            result["character_adoption"] = data["character_adoption"]
+        return result
     if detail_team is not None:
         return composition_analytics.details(data, teams, phase, detail_team)
     included_ids = [int(value) for value in character_ids.split(",") if value.isdigit()] if character_ids else []
@@ -6652,7 +6655,10 @@ def get_cross_dashboard_teams(
     phase = req.registration_phase
     teams = data["teams"].get(phase, [])
     if req.squad_stats:
-        return composition_analytics.squad_stats(teams)
+        result = composition_analytics.squad_stats(teams)
+        if phase == "all":
+            result["character_adoption"] = data["character_adoption"]
+        return result
     if req.detail_team is not None:
         return composition_analytics.details(data, teams, phase, req.detail_team)
     return _select_composition_cards(teams, req.character_ids, req.excluded_character_ids,

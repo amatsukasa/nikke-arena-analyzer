@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, GripVertical, Layers3, Plus, Search, ShieldCheck, Star, Trash2, Undo2, UserRound, X } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
-import { EMPTY_SLOT, conflicts, place, positions, swap } from "@/lib/squadBuilder";
+import { EMPTY_SLOT, conflicts, place, positions, swap, remainingUnits, type SquadSearch } from "@/lib/squadBuilder";
 import { getCharIconUrl } from "@/utils/charIcon";
 import { type Unit } from "@/lib/squadImage";
 import { useLibrary } from "./TeamBookmarks";
@@ -44,13 +44,13 @@ export function Avatar({unit,id,warning}:{unit?:Unit;id:number;warning?:boolean}
   </span>;
 }
 
-type Props={characters:Unit[];info:ScopeInfo;onBrowse:()=>void;library:ReturnType<typeof useSquads>};
+type Props={characters:(Unit & {is_arena_relevant?:boolean})[];excluded:ReadonlySet<number>;onSearch?:(request:SquadSearch)=>void;info:ScopeInfo;onBrowse:()=>void;library:ReturnType<typeof useSquads>};
 type Source={team:number;slot?:number};
 const panel="min-w-0 rounded-2xl bg-surface-raised/60 ring-1 ring-tint/10";
 const tab="control-focus flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-bold text-muted aria-pressed:bg-surface-raised aria-pressed:text-heading aria-pressed:shadow-sm";
 const empty=EMPTY_SLOT;
 
-export default function SquadBuilder({characters,info,library,onBrowse}:Props){
+export default function SquadBuilder({characters,info,library,onBrowse,onSearch,excluded}:Props){
   const {t}=useI18n();
   const bookmarks=useLibrary();
   const {current,broken}=library;
@@ -62,6 +62,10 @@ export default function SquadBuilder({characters,info,library,onBrowse}:Props){
   const showPicker=expanded??rows[team].every(id=>id===empty);
   const [folder,setFolder]=useState("all");
   const [free,setFree]=useState(false);
+  const [arena,setArena]=useState(true);
+  const [unused,setUnused]=useState(true);
+  const [personal,setPersonal]=useState(true);
+  const [byUsage,setByUsage]=useState(true);
   const [search,setSearch]=useState("");
   const [limit,more]=useState(30);
   const drag=useRef<Source|null>(null);
@@ -81,8 +85,14 @@ export default function SquadBuilder({characters,info,library,onBrowse}:Props){
   const candidates=bookmarks.data.teams.filter(item=>
     (activeFolder==="all"||(activeFolder==="inbox"?!item.folders.length:item.folders.includes(activeFolder)))
     && (!free||!conflicts(item.slots,exclude).length));
-  const units=characters.filter(c=>c.id!==empty&&(!free||!unitUse.has(c.id))&&
-    c.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const units=remainingUnits(characters,unitUse,excluded,{
+    arena,free:unused,personal,query:search,adoption:byUsage?info.stats?.adoption:undefined
+  });
+  const switches=[
+    [t("search.displayArenaOnly"),arena,setArena],
+    [t("builder.unused"),unused,setUnused],
+    [t("builder.personal"),personal,setPersonal]
+  ] as const;
   const reset=(index=0)=>{setTeam(index);setSlot(null);setSearch("");more(30)};
   function select(i:number){
     reset(i);setExpanded(true);
@@ -125,9 +135,9 @@ export default function SquadBuilder({characters,info,library,onBrowse}:Props){
   const picker=<aside className={panel+" content-start gap-3 p-3 sm:p-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-5 lg:row-start-1 "+(showPicker?"grid":"hidden lg:grid")}>
     <div className="flex flex-wrap items-center justify-between gap-1">
       <h3 className="text-sm font-black text-analysis-bright">{label(team)} {mode==="units"&&target>=0&&" / "+t("builder.slot",{n:target+1})}</h3>
-      <label className="flex min-h-10 cursor-pointer items-center gap-2 text-xs font-bold text-subtle">
+      {mode==="teams"&&<label className="flex min-h-10 cursor-pointer items-center gap-2 text-xs font-bold text-subtle">
         <input type="checkbox" checked={free} className="size-4 accent-violet-600" onChange={e=>{setFree(e.target.checked);more(30)}}/>{t("builder.free")}
-      </label>
+      </label>}
     </div>
     <div className="flex items-center gap-1 rounded-xl bg-surface-inset/80 p-1">
       <button type="button" className={tab} aria-pressed={mode==="teams"} onClick={()=>{reset(team);setMode("teams")}}><Star size={16} className="fill-current text-warning"/>Bookmarks</button>
@@ -166,6 +176,18 @@ export default function SquadBuilder({characters,info,library,onBrowse}:Props){
         <label className="relative min-w-0 flex-1"><Search className="absolute left-3 top-3 text-muted" size={17}/>
           <input aria-label={t("articles.searchCharacters")} placeholder={t("articles.searchCharacters")} className={field+" w-full pl-9"} type="search" value={search} onChange={e=>{setSearch(e.target.value);more(30)}}/></label>
         {slot!==null&&<button type="button" className={compact} aria-label={t("articles.cancel")} onClick={()=>setSlot(null)}><X size={18}/></button>}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 text-xs font-bold text-subtle">
+        {switches.map(([title,checked,set])=><label key={title} className="flex min-h-9 cursor-pointer items-center gap-1.5">
+          <input type="checkbox" className="size-4 accent-violet-600" checked={checked} onChange={e=>{set(e.target.checked);more(30)}}/>{title}
+        </label>)}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
+        <span className="font-bold text-analysis-bright" role="status">{t("builder.available",{n:units.length})}</span>
+        <select aria-label={t("builder.sort")} className={field+" text-xs"} value={byUsage&&info.stats?.adoption?"usage":"name"} onChange={e=>{setByUsage(e.target.value==="usage");more(30)}}>
+          <option value="usage" disabled={!info.stats?.adoption}>{t("builder.byUsage")}</option>
+          <option value="name">{t("builder.byName")}</option>
+        </select>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-subtle">
         <span>{t(target<0?"builder.choose":slot==null?"builder.fill":"builder.swap")}</span>
@@ -215,7 +237,7 @@ export default function SquadBuilder({characters,info,library,onBrowse}:Props){
           const active=i===team;
           const blank=ids.every(id=>id===empty);
           return <Fragment key={i}>
-            <article className={"min-w-0 rounded-2xl p-2 ring-1 transition-colors sm:p-3 lg:col-start-1 "+(active?"bg-violet-500/10 ring-violet-500":"bg-surface-raised/50 ring-tint/10")}
+            <article id={"builder-row-"+i} className={"min-w-0 rounded-2xl p-2 ring-1 transition-colors sm:p-3 lg:col-start-1 "+(active?"bg-violet-500/10 ring-violet-500":"bg-surface-raised/50 ring-tint/10")}
               onDragOver={e=>{if(drag.current?.slot==null&&drag.current)e.preventDefault()}} onDrop={e=>drop(e,i)}>
               <div className="mb-1 flex flex-wrap items-center gap-1">
                 <button type="button" draggable className={"control-focus flex min-h-11 items-center gap-1 rounded-xl px-1 text-sm font-bold hover:bg-tint/10 sm:gap-2 "+(active?"text-analysis-bright":"text-subtle")}
@@ -240,6 +262,11 @@ export default function SquadBuilder({characters,info,library,onBrowse}:Props){
                   </button>)}
                 </div>}
               {validRow(ids)&&<div className="mt-2 px-1 text-xs text-subtle">{!info.stats?t("common.loading"):info.stats.error?t("common.error"):<MetricLine metric={info.stats.metrics[compositionKey(ids)]}/>}</div>}
+              {onSearch&&<button type="button" aria-label={label(i)+" "+t(blank?"auto.find":"builder.replace")}
+                className="control-focus mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-violet-500/10 text-sm font-bold text-analysis-bright hover:bg-violet-500/20"
+                onClick={()=>onSearch({target:i,used:[...positions(rows,i).keys()],apply:ids=>pickTeam(i,ids)})}>
+                <Search size={15}/>{t(blank?"auto.find":"builder.replace")}
+              </button>}
             </article>
             {active&&picker}
           </Fragment>;
