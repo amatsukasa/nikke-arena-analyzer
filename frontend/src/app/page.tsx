@@ -2,10 +2,11 @@
 
 import { tournamentResultClass } from "@/lib/tournamentResult";
 import dynamicComponent from "next/dynamic";
-import { TeamSearchPanel, TeamWinRatePanel, useTeamSearchFilters, useTeamWinRateFilters } from "@/components/TeamAnalysisPanels";
+import { BuilderTeamSearch, TeamSearchPanel, TeamWinRatePanel, useTeamSearchFilters, useTeamWinRateFilters } from "@/components/TeamAnalysisPanels";
 import { BookmarkProvider, BookmarksPanel, BookmarksTab } from "@/components/TeamBookmarks";
 import { detailsKey, type Lineup } from "@/lib/teamBookmarks";
-import SquadBuilder, { BuilderTab } from "@/components/SquadBuilder";
+import SquadAutoBuilder from "@/components/SquadAutoBuilder";
+import { BuilderTab } from "@/components/SquadBuilder";
 import CompositionDetails from "@/components/CompositionDetails";
 import TrendsRankings from "@/components/TrendsRankings";
 import {useTeamSearchUsage} from "@/hooks/useTeamSearchUsage";
@@ -124,6 +125,17 @@ function DashboardContent() {
   // For team filters
   const winRateFilters = useTeamWinRateFilters(10);
   const searchFilters = useTeamSearchFilters();
+  const [builderSearch, setBuilderSearch] = useState<number[] | null>(null);
+  const fromBuilder = (ids:number[]) => {
+    setBuilderSearch(ids);
+    setActiveTab("search");
+    window.scrollTo(0,0);
+  };
+  const backToBuilder = () => {
+    setActiveTab("builder");
+    setBuilderSearch(null);
+    window.scrollTo(0,0);
+  };
   
   // For Character Modal
   const [selectedCharId, setSelectedCharId] = useState<number | null>(null);
@@ -347,7 +359,7 @@ function DashboardContent() {
     return () => controller.abort();
   }, []);
 
-  const searchCandidates=useTeamSearchUsage(activeTab === "search", selectedTournamentIds, undefined, filterServer, selectedChampionshipId);
+  const searchCandidates=useTeamSearchUsage(activeTab === "search" && builderSearch === null, selectedTournamentIds, undefined, filterServer, selectedChampionshipId);
 
   if (loading) return (
     <div className="flex h-screen items-center justify-center">
@@ -383,7 +395,7 @@ function DashboardContent() {
           </details>
           <details className="mt-6 w-full min-w-0 text-left" open={activeTab==="builder"}>
             <summary className="mb-3 cursor-pointer font-bold text-analysis-bright">Builder</summary>
-            <SquadBuilder characters={allCharacters} tournaments={[]} onBrowse={()=>setActiveTab("bookmarks")}/>
+            <SquadAutoBuilder characters={allCharacters} shared={searchParams.get("squad")} tournaments={[]} onBrowse={()=>setActiveTab("bookmarks")}/>
           </details>
         </main>
       </div>
@@ -614,7 +626,7 @@ function DashboardContent() {
               <span>Win Rate</span>
             </button>
             <BookmarksTab active={activeTab === "bookmarks"} onClick={() => setActiveTab("bookmarks")}/>
-            <BuilderTab active={activeTab === "builder"} onClick={() => setActiveTab("builder")}/>
+            <BuilderTab active={activeTab === "builder"} onClick={backToBuilder}/>
             <button 
               onClick={() => setActiveTab("matchups")}
               aria-pressed={activeTab === "matchups"}
@@ -625,7 +637,7 @@ function DashboardContent() {
             </button>
 
             <button 
-              onClick={() => setActiveTab("search")}
+              onClick={() => { setBuilderSearch(null); setActiveTab("search"); }}
               aria-pressed={activeTab === "search"}
               className="dashboard-tab control-focus flex snap-start items-center space-x-1.5 px-3 py-2.5 text-xs md:space-x-2 md:px-6 md:py-3 md:text-base rounded-md md:rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-emerald-700"
             >
@@ -652,8 +664,11 @@ function DashboardContent() {
         {/* OVERVIEW TAB */}
         {activeTab === "overview" && <TrendsRankings formal={hasSelectedFormal} tournamentIds={selectedTournamentIds} allCharacters={allCharacters} onSelectCharacter={setSelectedCharId} onTeamClick={handleTeamClick}/>}
 
-        {activeTab === "builder" && <SquadBuilder characters={allCharacters} tournaments={selectedTournamentIds}
-          onBrowse={()=>setActiveTab("team_winrate")}/>}
+        {(activeTab === "builder" || builderSearch !== null) && <div hidden={activeTab !== "builder"}>
+          <SquadAutoBuilder characters={allCharacters} tournaments={selectedTournamentIds}
+            season={seasonLabel} shared={searchParams.get("squad")} onSearch={fromBuilder}
+            onBrowse={()=>setActiveTab("team_winrate")}/>
+        </div>}
 
         {activeTab === "bookmarks" && <BookmarksPanel characters={allCharacters} tournaments={selectedTournamentIds} onDetails={slots => {
           handleTeamClick(detailsKey(slots));
@@ -677,7 +692,10 @@ function DashboardContent() {
           registrationScopeByTournamentId={detailsScopes}/>}
 
         {/* SEARCH TAB */}
-        {activeTab === "search" && <TeamSearchPanel scope={{ tournamentIds: selectedTournamentIds, playServer: filterServer, championshipId: selectedChampionshipId }} formal={hasSelectedFormal}
+        {activeTab === "search" && builderSearch !== null && <BuilderTeamSearch scope={{ tournamentIds: selectedTournamentIds, playServer: filterServer, championshipId: selectedChampionshipId }} formal={hasSelectedFormal}
+          allCharacters={allCharacters} selectedTeam={selectedTeam} onTeamClick={handleTeamClick}
+          excluded={builderSearch} onBack={backToBuilder}/>}
+        {activeTab === "search" && builderSearch === null && <TeamSearchPanel scope={{ tournamentIds: selectedTournamentIds, playServer: filterServer, championshipId: selectedChampionshipId }} formal={hasSelectedFormal}
           allCharacters={allCharacters} selectedTeam={selectedTeam} onTeamClick={handleTeamClick}
           filters={searchFilters} analysisKey={analysisKey} searchCandidates={searchCandidates}
           includedCharacterIds={includedCharacterIds} excludedCharacterIds={excludedCharacterIds}

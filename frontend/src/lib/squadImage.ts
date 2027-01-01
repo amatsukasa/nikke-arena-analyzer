@@ -22,8 +22,9 @@ async function portrait(unit?: Unit) {
   try { await img.decode(); return img; } catch { return; }
 }
 
-// Render entirely on the current device. Only include the set name and visible slots.
-export async function downloadSquad(squad: Squad, catalog: Map<number, Unit>) {
+// Render on the current device. Never include bookmark notes or folder names.
+export async function downloadSquad(squad: Squad, catalog: Map<number, Unit>, season:string,
+    metrics:(import("./squadAuto").Metric|undefined)[]) {
   const counts = positions(squad.rows);
   const images = new Map(await Promise.all([...counts.keys()].map(async id =>
     [id, await portrait(catalog.get(id))] as const)));
@@ -45,13 +46,19 @@ export async function downloadSquad(squad: Squad, catalog: Map<number, Unit>) {
   rect(0,0,1200,9,0,"#9c89ff");
   label("///   NIKKE ARENA ANALYZER",46,65,28,"#8de5ff",560);
   label("SQUAD BUILDER",864,65,28,"#c3b5ff",295);
-  label(squad.name,45,131,46,"#f2f7ff",1100);
+  label(squad.name,45,131,42,"#f2f7ff",690);
+  label(season,765,129,26,"#b5c9e0",390);
   squad.rows.forEach((row,i)=>{
     const y=163+i*214;
     rect(36,y,1128,200,22,"#19243b");
-    label("0"+(i+1),96,y+115,48,"#bbaaff",90,true);
+    label("0"+(i+1),101,y+71,44,"#bbaaff",90,true);
+    const card=metrics[i];
+    if(card?.total_matches){
+      label((100*card.win_count/card.total_matches).toFixed(1)+"%",101,y+121,29,"#68ecd2",117,true);
+      label(card.win_count+"W "+(card.total_matches-card.win_count)+"L",101,y+155,18,"#b5c9e0",116,true);
+    }
     row.forEach((id,j)=>{
-      const x=260+197*j;
+      const x=271+195*j;
       const img=images.get(id);
       const conflict=(counts.get(id)?.length??0)>1;
       rect(x-74,y+10,148,148,16,conflict?"#ff7488":"#293957");
@@ -65,6 +72,7 @@ export async function downloadSquad(squad: Squad, catalog: Map<number, Unit>) {
     });
   });
   label("nikkeari.cc",48,1260,20,"#b5c9e0",250);
+  label("WIN RATE   /   ALL POSITIONS & PHASES",712,1260,19,"#b5c9e0",435);
   const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
   if (!blob) throw new Error("Image unavailable");
   downloadBlob(blob,"nikkeari-squad.png");

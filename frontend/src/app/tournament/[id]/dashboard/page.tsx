@@ -1,10 +1,11 @@
 "use client";
 
 import { tournamentResultClass } from "@/lib/tournamentResult";
-import { TeamSearchPanel, TeamWinRatePanel, useTeamSearchFilters, useTeamWinRateFilters } from "@/components/TeamAnalysisPanels";
+import { BuilderTeamSearch, TeamSearchPanel, TeamWinRatePanel, useTeamSearchFilters, useTeamWinRateFilters } from "@/components/TeamAnalysisPanels";
 import { BookmarkProvider, BookmarksPanel, BookmarksTab } from "@/components/TeamBookmarks";
 import { detailsKey, type Lineup } from "@/lib/teamBookmarks";
-import SquadBuilder, { BuilderTab } from "@/components/SquadBuilder";
+import SquadAutoBuilder from "@/components/SquadAutoBuilder";
+import { BuilderTab } from "@/components/SquadBuilder";
 import CompositionDetails from "@/components/CompositionDetails";
 import TrendsRankings from "@/components/TrendsRankings";
 import TournamentSummary from "@/components/TournamentSummary";
@@ -110,6 +111,17 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
   // For team filters
   const winRateFilters = useTeamWinRateFilters(0);
   const searchFilters = useTeamSearchFilters();
+  const [builderSearch, setBuilderSearch] = useState<number[] | null>(null);
+  const fromBuilder = (ids:number[]) => {
+    setBuilderSearch(ids);
+    setActiveTab("search");
+    window.scrollTo(0,0);
+  };
+  const backToBuilder = () => {
+    setActiveTab("builder");
+    setBuilderSearch(null);
+    window.scrollTo(0,0);
+  };
   
   // For Character Modal
   const [selectedCharId, setSelectedCharId] = useState<number | null>(null);
@@ -399,7 +411,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
 
 
 
-  const searchCandidates=useTeamSearchUsage(activeTab === "search",[Number(id)],Number(id));
+  const searchCandidates=useTeamSearchUsage(activeTab === "search" && builderSearch === null,[Number(id)],Number(id));
 
   if (authError) return (
     <div className="min-h-screen bg-surface-inset flex flex-col items-center justify-center p-4">
@@ -667,7 +679,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
           <span>Win Rate</span>
         </button>
         <BookmarksTab active={activeTab === "bookmarks"} onClick={() => setActiveTab("bookmarks")}/>
-            <BuilderTab active={activeTab === "builder"} onClick={() => setActiveTab("builder")}/>
+            <BuilderTab active={activeTab === "builder"} onClick={backToBuilder}/>
         <button 
           onClick={() => setActiveTab("matchups")}
           aria-pressed={activeTab === "matchups"}
@@ -677,7 +689,7 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
           <span>Details</span>
         </button>
         <button 
-          onClick={() => setActiveTab("search")}
+          onClick={() => { setBuilderSearch(null); setActiveTab("search"); }}
           aria-pressed={activeTab === "search"}
           className="dashboard-tab control-focus flex items-center space-x-2 px-6 py-3 rounded-xl font-bold transition-all whitespace-nowrap aria-pressed:bg-emerald-700"
         >
@@ -1162,8 +1174,11 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
           </div>
         )}
 
-        {activeTab === "builder" && <SquadBuilder characters={allCharacters} tournaments={[]} privateId={Number(id)}
-          onBrowse={()=>setActiveTab("team_winrate")}/>}
+        {(activeTab === "builder" || builderSearch !== null) && <div hidden={activeTab !== "builder"}>
+          <SquadAutoBuilder characters={allCharacters} tournaments={[]} privateId={Number(id)}
+            season={tournament?.name} onSearch={fromBuilder}
+            onBrowse={()=>setActiveTab("team_winrate")}/>
+        </div>}
 
         {activeTab === "bookmarks" && <BookmarksPanel characters={allCharacters} onDetails={slots => {
           handleTeamClick(detailsKey(slots));
@@ -1418,7 +1433,10 @@ function DashboardView({phaseOverride,embedded=false,activeTabOverride,selectedS
         )}
 
         {/* SEARCH TAB */}
-        {activeTab === "search" && <TeamSearchPanel scope={{ tournamentId: Number(id), tournamentIds: [Number(id)] }} formal={Boolean(tournament?.deck_registration_phases)}
+        {activeTab === "search" && builderSearch !== null && <BuilderTeamSearch scope={{ tournamentId: Number(id), tournamentIds: [Number(id)] }} formal={Boolean(tournament?.deck_registration_phases)}
+          allCharacters={allCharacters} selectedTeam={selectedTeam} onTeamClick={handleTeamClick}
+          excluded={builderSearch} onBack={backToBuilder}/>}
+        {activeTab === "search" && builderSearch === null && <TeamSearchPanel scope={{ tournamentId: Number(id), tournamentIds: [Number(id)] }} formal={Boolean(tournament?.deck_registration_phases)}
           allCharacters={allCharacters} selectedTeam={selectedTeam} onTeamClick={handleTeamClick}
           filters={searchFilters} analysisKey={analysisKey} searchCandidates={searchCandidates}
           includedCharacterIds={includedCharacterIds} excludedCharacterIds={excludedCharacterIds}

@@ -116,8 +116,7 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
   }) {
   const { t } = useI18n();
   const { filterRarity, setFilterRarity, filterManufacturer, setFilterManufacturer, filterBurst, setFilterBurst,
-    filterElement, setFilterElement, filterWeapon, setFilterWeapon, arenaCharacterDisplay, setArenaCharacterDisplay,
-    searchStage, setSearchStage, searchSort, setSearchSort, searchComposition, setSearchComposition, searchWinRate, setSearchWinRate } = filters;
+    filterElement, setFilterElement, filterWeapon, setFilterWeapon, arenaCharacterDisplay, setArenaCharacterDisplay } = filters;
   const filteredCharacters = allCharacters.filter(c => {
     if (c.id === 9999) return false;
     if (filterRarity && c.rarity !== filterRarity) return false;
@@ -201,10 +200,42 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
       </div>
     </div>
 
+    <SearchResults {...{ scope, formal, allCharacters, selectedTeam, onTeamClick, filters, analysisKey, includedCharacterIds, excludedCharacterIds }}/>
+  </div>
+  );
+}
+
+export function BuilderTeamSearch({ excluded, onBack, ...props }: PanelProps & { excluded:number[]; onBack:()=>void }) {
+  const { t } = useI18n();
+  const filters = useTeamSearchFilters();
+  const labels = new Map(props.allCharacters.map(c=>[c.id,c.name]));
+  return <div className="space-y-5">
+    <div className="rounded-2xl bg-violet-500/10 p-5 ring-1 ring-violet-500/30">
+      <button type="button" className="control-focus min-h-11 rounded-xl bg-violet-700 px-4 text-sm font-bold text-white hover:bg-violet-600" onClick={onBack}>← {t("auto.return")}</button>
+      <h2 className="mt-3 text-xl font-black text-heading">Team Search</h2>
+      <p className="mt-2 text-sm leading-relaxed text-subtle">{t("auto.searchHint",{n:excluded.length})}</p>
+      {excluded.length>0&&<details className="mt-2 text-sm text-content">
+        <summary className="cursor-pointer text-analysis-bright">{t("search.exclude")} ({excluded.length})</summary>
+        <p className="mt-1">{excluded.map(id=>labels.get(id)??id).join(" / ")}</p>
+      </details>}
+    </div>
+    <SearchResults {...props} filters={filters} analysisKey={JSON.stringify(props.scope)}
+      includedCharacterIds={[]} excludedCharacterIds={excluded} builder/>
+  </div>;
+}
+
+function SearchResults({ filters, analysisKey, includedCharacterIds, excludedCharacterIds, builder,
+  scope, formal, allCharacters, onTeamClick, selectedTeam }:PanelProps & {
+    filters:ReturnType<typeof useTeamSearchFilters>; analysisKey:string|null;
+    includedCharacterIds:number[]; excludedCharacterIds:number[]; builder?:boolean;
+  }) {
+  const { t } = useI18n();
+  const { searchStage, setSearchStage, searchSort, setSearchSort, searchComposition, setSearchComposition, searchWinRate, setSearchWinRate } = filters;
+  return (
     <div className="space-y-4">
       <h3 className="font-bold text-heading mb-4">{t('search.results')}</h3>
       <TeamSearchFilters sort={searchSort} onSortChange={setSearchSort} stage={searchStage} onStageChange={setSearchStage} composition={searchComposition} onCompositionChange={setSearchComposition} winRate={searchWinRate} onWinRateChange={setSearchWinRate} formal={formal}/>
-      {includedCharacterIds.length === 0 ? (
+      {!builder && includedCharacterIds.length === 0 ? (
         <p className="text-subtle text-center py-12">{t('search.selectOne')}</p>
       ) : (
         <div className="space-y-3">
@@ -224,6 +255,5 @@ export function TeamSearchPanel({ scope, formal, allCharacters, selectedTeam, on
         </div>
       )}
     </div>
-  </div>
   );
 }

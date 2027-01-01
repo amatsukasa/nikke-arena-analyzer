@@ -1,14 +1,15 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, GripVertical, ImageDown, Layers3, Plus, Search, ShieldCheck, Star, Trash2, Undo2, UserRound, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, GripVertical, Layers3, Plus, Search, ShieldCheck, Star, Trash2, Undo2, UserRound, X } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { EMPTY_SLOT, conflicts, place, positions, swap } from "@/lib/squadBuilder";
 import { getCharIconUrl } from "@/utils/charIcon";
-import { downloadSquad, type Unit } from "@/lib/squadImage";
+import { type Unit } from "@/lib/squadImage";
 import { useLibrary } from "./TeamBookmarks";
 import { action, compact, field, LibraryControls, useSquads } from "./SquadLibrary";
-import SquadStats from "./SquadStats";
+import { MetricLine, SquadActions, type ScopeInfo } from "./SquadOverview";
+import { compositionKey, validRow } from "@/lib/squadAuto";
 
 export function BuilderTab({active,onClick}:{active:boolean;onClick:()=>void}){
   const tabRef=useRef<HTMLButtonElement>(null);
@@ -26,7 +27,7 @@ export function BuilderTab({active,onClick}:{active:boolean;onClick:()=>void}){
   </button>;
 }
 
-function Avatar({unit,id,warning}:{unit?:Unit;id:number;warning?:boolean}){
+export function Avatar({unit,id,warning}:{unit?:Unit;id:number;warning?:boolean}){
   const {t}=useI18n();
   const url=getCharIconUrl(unit);
   const [failed,setFailed]=useState("");
@@ -43,17 +44,16 @@ function Avatar({unit,id,warning}:{unit?:Unit;id:number;warning?:boolean}){
   </span>;
 }
 
-type Props={characters:Unit[];tournaments:number[];privateId?:number;onBrowse:()=>void};
+type Props={characters:Unit[];info:ScopeInfo;onBrowse:()=>void;library:ReturnType<typeof useSquads>};
 type Source={team:number;slot?:number};
 const panel="min-w-0 rounded-2xl bg-surface-raised/60 ring-1 ring-tint/10";
 const tab="control-focus flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-bold text-muted aria-pressed:bg-surface-raised aria-pressed:text-heading aria-pressed:shadow-sm";
 const empty=EMPTY_SLOT;
 
-export default function SquadBuilder({characters,tournaments,privateId,onBrowse}:Props){
+export default function SquadBuilder({characters,info,library,onBrowse}:Props){
   const {t}=useI18n();
   const bookmarks=useLibrary();
-  const library=useSquads();
-  const {current,broken,report}=library;
+  const {current,broken}=library;
   const rows=current.rows;
   const [team,setTeam]=useState(0);
   const [slot,setSlot]=useState<number|null>(null);
@@ -64,7 +64,6 @@ export default function SquadBuilder({characters,tournaments,privateId,onBrowse}
   const [free,setFree]=useState(false);
   const [search,setSearch]=useState("");
   const [limit,more]=useState(30);
-  const [busy,setBusy]=useState(false);
   const drag=useRef<Source|null>(null);
   const catalog=useMemo(()=>new Map(characters.map(c=>[c.id,c])),[characters]);
   const used=positions(rows);
@@ -121,10 +120,7 @@ export default function SquadBuilder({characters,tournaments,privateId,onBrowse}
     if(src.slot==null){if(src.team!==i)move(src.team,i)}
     else if(i!==src.team||j!==src.slot)move(src.team,i,src.slot,j);
   }
-  async function image(){
-    setBusy(true);report("");
-    try{await downloadSquad(current,catalog)}catch{report(t("common.error"))}finally{setBusy(false)}
-  }
+
 
   const picker=<aside className={panel+" content-start gap-3 p-3 sm:p-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-5 lg:row-start-1 "+(showPicker?"grid":"hidden lg:grid")}>
     <div className="flex flex-wrap items-center justify-between gap-1">
@@ -196,7 +192,7 @@ export default function SquadBuilder({characters,tournaments,privateId,onBrowse}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button className={action} type="button" disabled={!library.canUndo} onClick={()=>{if(library.undo()){reset(team);setExpanded(null)}}}><Undo2 size={16}/>{t("bookmarks.undo")}</button>
-        <button type="button" disabled={!total||busy} onClick={image} className="control-focus inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-2 text-sm font-bold text-on-action enabled:hover:bg-violet-600 disabled:opacity-50"><ImageDown size={17}/>{t(busy?"common.loading":"share.download")}</button>
+        <SquadActions squad={current} catalog={catalog} info={info}/>
       </div>
     </div>
     <div className={panel+" flex flex-wrap items-center justify-between gap-3 p-3 sm:px-4"}>
@@ -243,7 +239,7 @@ export default function SquadBuilder({characters,tournaments,privateId,onBrowse}
                     <Avatar id={id} unit={catalog.get(id)} warning={(used.get(id)?.length??0)>1}/>
                   </button>)}
                 </div>}
-              {!blank&&<div className="mt-2 px-1 text-xs text-subtle"><SquadStats ids={ids} tournaments={tournaments} privateId={privateId}/></div>}
+              {validRow(ids)&&<div className="mt-2 px-1 text-xs text-subtle">{!info.stats?t("common.loading"):info.stats.error?t("common.error"):<MetricLine metric={info.stats.metrics[compositionKey(ids)]}/>}</div>}
             </article>
             {active&&picker}
           </Fragment>;
