@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { emptyBoard, positions } from "./squadBuilder.ts";
-import { compositionKey, fullBoard, generate, lockBoard, rank, readSharedBoard, squadPath, validRow, type RequestPlan } from "./squadAuto.ts";
+import { allowed, exclusionIds, compositionKey, fullBoard, generate, lockBoard, rank, readSharedBoard, squadPath, validRow, type RequestPlan } from "./squadAuto.ts";
 
 const pool = Array.from({ length: 6 }, (_,i)=>[5,2,4,3,1].map(n=>n+5*i));
 const first = pool.slice(0,5);
@@ -108,4 +108,16 @@ test("Find a complete seed even if a crowded first branch hits the search limit"
   const result=generate({...plan,pool:blockers,supplement:first},250);
   assert.ok(fullBoard(result.rows));
   assert.ok(result.limited);
+});
+
+test("Exclusions survive storage, filter both pools and release conflicting locks",()=>{
+  const excluded=new Set(exclusionIds(JSON.stringify([1,1,9999,0,"2",null,-1])));
+  assert.deepEqual([...excluded],[1]);
+  assert.deepEqual(exclusionIds("corrupt"),[]);
+  const keep=(row:readonly number[])=>allowed(row,excluded);
+  const fixed=lockBoard(first,[0,1].filter(i=>keep(first[i])));
+  const {rows}=generate({...plan,fixed,pool:first.filter(keep),supplement:pool.filter(keep)});
+  assert.ok(fullBoard(rows));
+  assert.deepEqual(rows[1],first[1]);
+  assert.ok(!rows.flat().includes(1));
 });

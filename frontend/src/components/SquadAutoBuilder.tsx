@@ -7,7 +7,8 @@ import { BookmarkStar, useLibrary } from "./TeamBookmarks";
 import SquadBuilder, { Avatar } from "./SquadBuilder";
 import { field, useSquads } from "./SquadLibrary";
 import { MetricLine, SquadActions, useBuilderStats } from "./SquadOverview";
-import { compositionKey, fullBoard, lockBoard, readSharedBoard, validRow, type Plan, type Priority, type RequestPlan } from "@/lib/squadAuto";
+import { SquadExclusions, useExclusions } from "./SquadExclusions";
+import { allowed, compositionKey, fullBoard, lockBoard, readSharedBoard, validRow, type Plan, type Priority, type RequestPlan } from "@/lib/squadAuto";
 import { emptyBoard, positions } from "@/lib/squadBuilder";
 
 type Props={
@@ -34,7 +35,8 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
   const [fill,setFill]=useState(true);
   const [result,setResult]=useState<(Plan&{source:"auto"|"link"|"manual";settings:string})|null>(()=>
     sharedRows?{rows:sharedRows,source:"link",limited:false,repeated:false,settings:""}:null);
-  const [locks,setLocks]=useState<number[]>([]);
+  const [requestedLocks,setLocks]=useState<number[]>([]);
+  const excluded=useExclusions();
   const [working,setWorking]=useState(false);
   const [error,setError]=useState("");
   function nextName(){
@@ -50,21 +52,24 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
   const top=useRef<HTMLDivElement>(null);
   const actionsPanel=useRef<HTMLDivElement>(null);
   const activeFolder=folder==="none"||folder==="inbox"||bookmarks.data.folders.some(f=>f.id===folder)?folder:"all";
-  const pool=useMemo(()=>bookmarks.data.teams.filter(b=>
+  const savedPool=useMemo(()=>bookmarks.data.teams.filter(b=>
       activeFolder==="all"||(activeFolder==="inbox"?!b.folders.length:b.folders.includes(activeFolder)))
     .map(b=>b.slots).filter(row=>validRow(row)&&row.every(id=>catalog.has(id))),[activeFolder,bookmarks.data,catalog]);
+  const pool=useMemo(()=>savedPool.filter(row=>allowed(row,excluded)),[savedPool,excluded]);
   const roster=useMemo(()=>new Set(pool.flat()).size,[pool]);
   const searchPool=useMemo(()=>Object.values(stats?.metrics??{}).flatMap(card=>{
     const ids=card.character_ids;
-    return ids&&validRow(ids)&&ids.every(id=>catalog.has(id))&&compositionKey(ids)===card.canonical_id?[ids]:[];
-  }),[stats?.metrics,catalog]);
-  const allowSearch=fill||!pool.length;
+    return ids&&validRow(ids)&&allowed(ids,excluded)&&ids.every(id=>catalog.has(id))&&compositionKey(ids)===card.canonical_id?[ids]:[];
+  }),[stats?.metrics,catalog,excluded]);
+  const allowSearch=fill||!savedPool.length;
   const hasCandidates=pool.length>0||(allowSearch&&searchPool.length>0);
-  const settings=[activeFolder,priority,stats?.scope,allowSearch,pool.map(r=>r.join(",")).join(";")].join("/");
+  const settings=[activeFolder,priority,stats?.scope,allowSearch,[...excluded].join(","),pool.map(r=>r.join(",")).join(";")].join("/");
   const rows=result?.rows??emptyBoard();
   const filled=rows.filter(validRow).length;
   const used=positions(rows);
   const conflict=[...used.values()].some(list=>list.length>1);
+  const locks=requestedLocks.filter(i=>allowed(rows[i],excluded));
+  const affected=rows.some(row=>!allowed(row,excluded));
   const fixed=lockBoard(rows,locks);
   const complete=fullBoard(rows);
   const title=t(result?.source==="link"?"auto.shared":"auto.suggested");
@@ -104,6 +109,7 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
       worker.current=w;
       w.onmessage=(event:MessageEvent<Plan>)=>{
         stop();
+        setLocks(locks);
         setResult({...event.data,source:"auto",settings});
         setSaved("");setName(nextName());reveal(resultPanel);
       };
@@ -126,7 +132,7 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
     }
   }
   const isSaved=!!saved&&library.current.name===saved&&JSON.stringify(library.current.rows)===JSON.stringify(rows);
-  const search=()=>onSearch?.([...used.keys()]);
+  const search=()=>onSearch?.([...new Set([...used.keys(),...excluded])]);
   const generateButton=<button type="button" className={primary+" w-full sm:text-base"} disabled={!stats||working||!hasCandidates||locks.length===5||!characters.length}
     onClick={run}>{working?<RefreshCw size={19} className="animate-spin"/>:<Sparkles size={20}/>}
     {t(working?"auto.working":!stats?"common.loading":result?"auto.reroll":"auto.run")}
@@ -169,11 +175,13 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
               </span>}
             </div>
           </div>
-          {pool.length>0&&searchPool.length>0&&<label className="mt-2 flex min-h-10 cursor-pointer items-center gap-2 text-sm text-subtle">
+          {savedPool.length>0&&searchPool.length>0&&<label className="mt-2 flex min-h-10 cursor-pointer items-center gap-2 text-sm text-subtle">
             <input className="size-4 accent-violet-600" type="checkbox" checked={fill} disabled={working} onChange={e=>setFill(e.currentTarget.checked)}/>
             {t("auto.fill")}
           </label>}
-          {!pool.length&&searchPool.length>0&&<p className="mt-1 text-sm text-subtle">{t("auto.noSaved")}</p>}
+          {!pool.length&&allowSearch&&searchPool.length>0&&<p className="mt-1 text-sm text-subtle">{t("auto.noSaved")}</p>}
+          <SquadExclusions characters={characters} excluded={excluded} disabled={working}/>
+          {affected&&<p role="status" className="mt-2 text-sm text-warning">{t("auto.excludeConflict")}</p>}
           <div className="mt-5 grid grid-cols-3 gap-2">
             {planModes.map(([value,Icon])=><button key={value} type="button" aria-pressed={value===priority} disabled={working}
               onClick={()=>setPriority(value)} className="control-focus relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl bg-surface/60 px-1 py-3 text-xs font-bold text-subtle ring-1 ring-tint/10 hover:bg-surface-hover aria-pressed:bg-violet-500/15 aria-pressed:text-analysis-bright aria-pressed:ring-2 aria-pressed:ring-violet-500 sm:flex-row sm:gap-2 sm:text-sm">
@@ -184,7 +192,7 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
           {bookmarks.broken&&<p role="alert" className="text-danger">{t("bookmarks.storage")}</p>}
           {!characters.length||!stats?<p role="status">{t("common.loading")}</p>:
             !hasCandidates?<div className="grid justify-items-start gap-3 rounded-xl bg-surface/60 p-4 text-sm">
-              <p>{t("auto.empty")}</p>
+              <p>{t(excluded.size?"auto.noneAllowed":"auto.empty")}</p>
               <div className="flex flex-wrap gap-2"><button className={primary} type="button" onClick={onBrowse}><Star size={17}/>Win Rate</button>{findButton}</div>
             </div>:generateButton}
           {stats?.error&&<p role="alert" className="mt-3 text-sm text-warning">{t("auto.offline")}</p>}
@@ -229,14 +237,14 @@ export default function SquadAutoBuilder({characters,tournaments,privateId,seaso
                   </div>
                   <div className="flex items-center gap-1">
                   <BookmarkStar ids={ids} characters={characters}/>
-                  <button type="button" aria-pressed={locked} disabled={working||overlaps}
+                  <button type="button" aria-pressed={locked} disabled={working||overlaps||!allowed(ids,excluded)}
                     aria-label={t("builder.team",{n:i+1})+" "+t("auto.lock")} onClick={()=>toggle(i)}
                     className="control-focus inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-surface/70 px-3 text-xs font-extrabold text-subtle aria-pressed:bg-violet-500/20 aria-pressed:text-analysis-bright disabled:opacity-50">
                     {locked?<LockKeyhole size={16}/>:<LockKeyholeOpen size={16}/>}{t(locked?"auto.locked":"auto.lock")}
                   </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-5 gap-2">{ids.map((id,j)=><Avatar key={j} id={id} unit={catalog.get(id)} warning={(used.get(id)?.length??0)>1}/>)}</div>
+                <div className="grid grid-cols-5 gap-2">{ids.map((id,j)=><Avatar key={j} id={id} unit={catalog.get(id)} warning={excluded.has(id)||(used.get(id)?.length??0)>1}/>)}</div>
                 <div className="mt-3 text-xs text-subtle">{!stats?t("common.loading"):stats.error?t("common.error"):<MetricLine metric={stats.metrics[compositionKey(ids)]}/>}</div>
               </article>
             })}

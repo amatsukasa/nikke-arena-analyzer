@@ -1,5 +1,15 @@
 import { emptyBoard, EMPTY_SLOT, type Board } from "./squadBuilder.ts";
 
+export const EXCLUSIONS_KEY="nikkeari.squadExclusions.v1";
+export function exclusionIds(raw:string|null):number[] {
+  try {
+    const values:unknown=JSON.parse(raw??"[]");
+    return Array.isArray(values)?[...new Set<number>(values.filter(id=>
+      Number.isSafeInteger(id)&&id>0&&id<=2147483647&&id!==EMPTY_SLOT))]:[];
+  } catch {return []}
+}
+export const allowed=(row:readonly number[],excluded:ReadonlySet<number>)=>!row.some(id=>excluded.has(id));
+
 export type Priority = "balance" | "wins" | "usage";
 export type Metric = {
   canonical_id:string; character_ids?:number[]; win_count:number; total_matches:number;
