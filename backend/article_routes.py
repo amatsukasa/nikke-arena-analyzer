@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, File, HTTPException, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -149,12 +149,17 @@ def edit_article(article_id: UUID, db: Session = Depends(get_db)):
     return admin_article(get_article(db, article_id))
 
 
-def upload_image(file: UploadFile = File(), db: Session = Depends(get_db)):
+def upload_image(file: UploadFile = File(), db: Session = Depends(get_db), reuse_identical: bool = Form(False)):
     data = file.file.read(MAX_BYTES + 1)
     try:
         with article_image_cleanup.image_transaction(db):
-            image_id = store_article_image(data)
-            article_image_cleanup.track(db, {image_id}, datetime.now(timezone.utc))
+            image_id = store_article_image(data, reuse_identical=reuse_identical)
+            tracked = db.get(models.ArticleImageLifecycle, image_id) if reuse_identical else None
+            # Reusing an image must not start cleanup while a draft or publication references it.
+            if tracked is None:
+                article_image_cleanup.track(db, {image_id}, datetime.now(timezone.utc))
+            elif tracked.unreferenced_since is not None:
+                tracked.unreferenced_since = datetime.now(timezone.utc)
             db.commit()
     except IconTooLarge as exc:
         raise HTTPException(413, "Image is too large") from exc

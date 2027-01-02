@@ -98,6 +98,25 @@ class ArticlePublicationTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_package_retry_reuses_images_and_preserves_references(self):
+        payload = get_png()
+
+        def send():
+            response = self.admin.post(f"{ADMIN_URL}/images", data={"reuse_identical": "true"},
+                                       files={"file": ("import.png", payload, "image/png")})
+            self.assertEqual(response.status_code, 201, response.text)
+            return response.json()["image_id"]
+
+        image = send()
+        self.assertEqual(send(), image)
+        self.assertEqual(len(list(self.root.glob("*.webp"))), 1)
+        self.create(draft(image=image))
+        self.assertEqual(send(), image)
+        with self.session() as db:
+            self.assertIsNone(db.get(ArticleImageLifecycle, UUID(image)).unreferenced_since)
+        self.assertEqual(self.reader.get(f"{ARTICLE_URL}/images/{image}").status_code, 404)
+        self.assertNotEqual(self.upload(), image)
+
     def test_index_shows_only_public_versions_of_both_kinds(self):
         first = self.create(draft("Unpublished"))
         url = f"{ARTICLE_URL}/index"
