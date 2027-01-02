@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import LocalizedLink from "@/components/LocalizedLink";
+import ArticleImporter from "@/components/articles/ArticleImporter";
 import ArticleBody from "@/components/articles/ArticleBody";
 import ArticleReferenceScope, { ReferenceScopeText } from "@/components/articles/ArticleReferenceScope";
 import type { PlayServer } from "@/lib/seasonSummary";
@@ -25,17 +26,22 @@ const endpoint = "/api/admin/articles";
 type Championship = { id: number; name: string };
 type Character = { id: number; name: string };
 
-function ArticleForm({ initial, onBack }: { initial: AdminArticle | null; onBack: () => void }) {
+function ArticleForm({ initial, imported, onImport, onBack }: {
+  initial: AdminArticle | null;
+  imported: ArticleDraft | null;
+  onImport: (draft: ArticleDraft) => void;
+  onBack: () => void;
+}) {
   const { t } = useI18n();
   const [saved, setSaved] = useState(initial);
-  const [draft, setDraft] = useState(() => initial?.draft ?? blank);
+  const [draft, setDraft] = useState(() => initial?.draft ?? imported ?? blank);
   const [championships, setChampionships] = useState<Championship[]>([]);
   const [titlesError, setTitlesError] = useState(false);
   const [search, setSearch] = useState("");
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState(!!imported);
   const [pending, setPending] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!!imported);
   const [notice, setNotice] = useState("");
   const [referenceServer, setReferenceServer] = useState<PlayServer | null>(null);
   const [error, setError] = useState("");
@@ -100,6 +106,8 @@ function ArticleForm({ initial, onBack }: { initial: AdminArticle | null; onBack
           </LocalizedLink>
         )}
       </div>
+      <ArticleImporter enabled={!saved && !dirty && !preview && !pending && !uploading} onReady={onImport} />
+      {imported && !saved && <p role="status" className="text-sm text-info-bright">{t("import.ready")}</p>}
       <fieldset disabled={pending} className="min-w-0 space-y-5">
         <div hidden={preview} className="space-y-5">
           <div className="grid gap-5 sm:grid-cols-2">
@@ -207,6 +215,14 @@ export default function ArticleAdminPage() {
   const { user, isLoading } = useAuth();
   const [articles, setArticles] = useState<AdminArticleSummary[]>();
   const [form, setForm] = useState<AdminArticle | null>();
+  const [imported, setImported] = useState<ArticleDraft | null>(null);
+
+  function openImport(draft: ArticleDraft) {
+    setImported(draft);
+    setForm(null);
+    setError("");
+  }
+
   const [listVersion, refreshList] = useState(0);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
@@ -259,7 +275,8 @@ export default function ArticleAdminPage() {
         <h1 className="text-3xl font-bold">{t("articles.admin")}</h1>
         {error && <p role="alert" className="text-loss-bright">{t(error)}</p>}
         {form !== undefined ? (
-          <ArticleForm key={form?.id ?? "new"} initial={form} onBack={() => {
+          <ArticleForm key={form?.id ?? (imported ? "import" : "new")} initial={form} imported={imported} onImport={openImport} onBack={() => {
+            setImported(null);
             setForm(undefined);
             setArticles(undefined);
             refreshList(version => version + 1);
@@ -267,6 +284,7 @@ export default function ArticleAdminPage() {
         ) : articles ? (
           <section className="space-y-4">
             <button type="button" className={primary} onClick={() => setForm(null)} disabled={opening}>{t("articles.new")}</button>
+            <ArticleImporter enabled={!opening} onReady={openImport} />
             {!articles.length && <p className="text-subtle">{t("articles.noDrafts")}</p>}
             <ul className="divide-y divide-tint/10">
               {articles.map(article => (
