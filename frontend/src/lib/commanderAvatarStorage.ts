@@ -3,6 +3,11 @@ import type { ReferenceSession } from "./bulkMatchStorage";
 const DB = "nikke-commander-avatars";
 const STORE = "avatars";
 export type CommanderAvatar = { accountId: number; tournamentId: number; playerId: number; blob: Blob; updatedAt: number; version: 1 };
+// Canvas may return PNG when the browser cannot encode WebP.
+function isAvatarBlob(blob: unknown): blob is Blob {
+  return blob instanceof Blob && blob.size > 0 &&
+    (blob.type === "image/webp" || blob.type === "image/png");
+}
 function assertActive(session: ReferenceSession) {
   if (!session.active()) throw new Error("Avatar session ended");
 }
@@ -49,13 +54,13 @@ export function listCommanderAvatars(session: ReferenceSession, tournamentId: nu
   return transaction<CommanderAvatar[]>(session, "readonly", (store, set) => {
     const request = store.index("tournament").getAll([session.accountId, tournamentId]);
     request.onsuccess = () => set(request.result.filter((record: CommanderAvatar) =>
-      record.version === 1 && record.blob instanceof Blob && record.blob.type === "image/webp"));
+      record.version === 1 && isAvatarBlob(record.blob)));
   }, factory);
 }
 export function saveCommanderAvatars(session: ReferenceSession, tournamentId: number,
   images: {playerId: number; blob: Blob}[], factory = indexedDB) {
   if (!validId(tournamentId) || !validId(session.accountId) || images.some(image =>
-    !validId(image.playerId) || image.blob.type !== "image/webp" || !image.blob.size)) throw new Error("Invalid avatar");
+    !validId(image.playerId) || !isAvatarBlob(image.blob))) throw new Error("Invalid avatar");
   return transaction<void>(session, "readwrite", (store, set) => {
     for (const image of images) store.put({...image, accountId: session.accountId, tournamentId, updatedAt: Date.now(), version: 1});
     set(undefined);
@@ -86,8 +91,8 @@ export async function avatarWebP(source: Blob | string): Promise<Blob> {
     if (!context) throw new Error("Avatar canvas unavailable");
     context.drawImage(bitmap, 0, 0);
     return await new Promise<Blob>((resolve, reject) => canvas.toBlob(result => {
-      if (result?.type === "image/webp") resolve(result);
-      else reject(new Error("WebP encoding unavailable"));
+      if (isAvatarBlob(result)) resolve(result);
+      else reject(new Error("Avatar encoding failed"));
     }, "image/webp", .8));
   } finally { bitmap.close(); canvas.width = canvas.height = 0; }
 }
